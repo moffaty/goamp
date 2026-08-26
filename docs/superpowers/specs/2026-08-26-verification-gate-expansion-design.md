@@ -45,27 +45,54 @@ Measured 2026-08-26 against `master` at `917c759`:
 | In `GATE_COMMANDS` | 14 |
 | Ungated | 94 |
 
+A raw `grep -c '#\[tauri::command\]'` reports 113, not 108. Three of those
+are the string appearing in comments in `verify/registration.rs`, and
+`commands/window.rs` declares `cursor_position` and `window_send_to_back`
+twice each behind `#[cfg(windows)]` / `#[cfg(not(windows))]` — two names,
+four attributes. 113 − 3 − 2 = 108. `verify::registration` parses the tree
+properly and is the authority; anyone re-counting by hand will land on 113
+and should stop here rather than "correcting" the spec.
+
 Ungated commands by what they depend on:
 
 | Dependency | Count | Notes |
 |---|---|---|
-| Database only | 74 | same pattern as the existing 14 |
-| Network | 11 | see reclassification note below |
+| Database only | ~59 | same pattern as the existing 14 |
+| Go sidecar (`:7472`) | 15 | 10 account + 4 p2p + `sync_profile` |
+| External HTTP | ~11 | five distinct hosts, see below |
+| yt-dlp subprocess | 7 | four download, three metadata-only |
 | Filesystem | 5 | radio cache, segments, genre lists |
-| OS window | 3 | `cursor_position`, `update_tray_tooltip`, `window_send_to_back` |
-| Go sidecar | 1 | `sync_profile` |
+| OS window / tray | 3 | `cursor_position`, `update_tray_tooltip`, `window_send_to_back` |
 
-Of the 74 database-only commands, 41 take `tauri::AppHandle` — a concrete
-`AppHandle<Wry>` — and cannot compile under `MockRuntime` until their
-signature is made generic over `R: tauri::Runtime`. The other 33 take `State<Db>`,
-another managed state, or need no injection.
+Counts are approximate and overlap: a command can hit both the database and
+the network. What is exact, because it was counted by parsing signatures:
 
-**Reclassification note.** The dependency table above comes from a crude
-body scan and overstates the network column. `lastfm_get_auth_url`, for
-example, only reads an API key from the database and formats a string — it
-matches on the literal `https://` in its output, not on any request it
-makes. Each subsystem's own spec draws the real boundary for its commands
-by reading them; this table is a starting estimate, not the contract.
+- **54** commands take a concrete `tauri::AppHandle` (`AppHandle<Wry>`) and
+  will not compile under `MockRuntime` until made generic over
+  `R: tauri::Runtime`.
+- **10** are already generic — the edit has been applied before and is known
+  to work.
+- **46** take `State<Db>`, another managed state, or need no injection.
+
+**Reclassification note.** The dependency split comes from reading
+signatures and bodies, and it corrects two errors in the first estimate,
+in both directions:
+
+- The network column was *overstated*. `lastfm_get_auth_url` only reads an
+  API key from the database and formats a string — it matched on the literal
+  `https://` in its output, not on any request it makes.
+- The sidecar column was *understated*, badly: the first pass called it one
+  command (`sync_profile`). All ten `account_*`/`remote_*` commands hit
+  `NODE_BASE = "http://127.0.0.1:7472"`, and all four `p2p_*` commands hit
+  `http://localhost:{NODE_PORT}`. Fifteen commands, not one.
+
+That second correction changes the plan, not just the table: the account
+cycle is **entirely** sidecar-dependent — not one of its ten commands can be
+gated before the sidecar stand exists. It is a consumer of the foundation,
+not an independent cycle.
+
+Each subsystem's own spec still draws the final boundary for its commands by
+reading them.
 
 ## Coverage Definition
 
@@ -122,6 +149,19 @@ account (10) → youtube (12) → the remainder (survey, mood, recommend, p2p).
 Risk order means: where the gate has already found defects, or where the
 frontend swallows errors in `.catch()`.
 
+Two facts from the measurement shape this order, and neither was visible
+when it was chosen:
+
+- **Playlists needs no genericization at all.** All twelve take
+  `State<Db>`; none takes `AppHandle`. The first cycle can therefore start
+  the moment the file split lands, without waiting on the 54-signature
+  batch. Good: it makes the first cycle a cheap proof that the shape works.
+- **Account cannot start until the sidecar stand exists.** All ten of its
+  commands talk to `:7472` and none touches the database. It is not an
+  independent cycle; it is the first real consumer of foundation item 3, and
+  it should be scheduled after that item is proven, not merely after the
+  foundation is declared done.
+
 ### Foundation contents
 
 **1. Shared managed-state parity.**
@@ -129,8 +169,25 @@ frontend swallows errors in `.catch()`.
 Production registers `radio::RadioStreamState`, `node::NodeProcess` and —
 on non-Android — `media_keys::MediaControlsState` on the builder, and
 registers `Db` separately inside `db::init(app)` in the `setup` closure. The
-mock app registers only `Db`. Half of radio's commands take
-`State<RadioStreamState>` and will not compile in the mock as it stands.
+mock app registers only `Db`.
+
+**The failure mode is a runtime panic, not a compile error.** No command
+takes `State<RadioStreamState>` as a parameter; six radio commands take
+`AppHandle` and reach for the state inside the body:
+
+```rust
+pub async fn radio_play(app: tauri::AppHandle, station_json: String) -> Result<String, String> {
+    let state = app.state::<RadioStreamState>();
+```
+
+`app.state::<T>()` panics when `T` was never managed. So an unmanaged state
+does not stop the build — it kills the test process the moment the gate
+invokes that command. Loud enough to catch, but it surfaces per-command at
+runtime rather than once at compile time, and a command never added to the
+gate hides the gap indefinitely. The same applies to `update_media_metadata`
+and `update_media_playback` against `MediaControlsState`, which production
+registers only on non-Android — the extracted function must carry that
+`cfg` with it.
 
 Extract the three builder-registered states into one function both builders
 call:
@@ -163,7 +220,7 @@ cannot compile.
 
 **2. Batch signature genericization.**
 
-The 41 `AppHandle` commands become `AppHandle<R>`:
+The 54 concrete-`AppHandle` commands become `AppHandle<R>`:
 
 ```rust
 // before
@@ -176,10 +233,28 @@ pub fn get_playlist_tracks<R: tauri::Runtime>(
 ```
 
 Signature only; bodies are untouched. This exact edit has already been
-applied to 15 commands. It is mechanical and belongs in one batched task,
-not 41.
+applied to 10 commands and is known to work. It is mechanical and belongs in
+a small number of batched tasks — split by file, not one task per command.
 
 **3. External-world stand.**
+
+The surface is wider than one address. Measured: five distinct external
+hosts, plus the sidecar duplicated across six call sites in two spellings.
+
+| Host | Sites |
+|---|---|
+| `ws.audioscrobbler.com/2.0/` | `scrobble.rs`, `recommend.rs`, `track_features.rs` |
+| `musicbrainz.org/ws/2` | `track_id.rs` |
+| `api.listenbrainz.org/1` | `scrobble.rs` |
+| `de1.api.radio-browser.info/json` | `radio.rs` |
+| `github.com/.../yt-dlp.exe` | `youtube.rs` (binary download) |
+| sidecar `:7472` | `youtube.rs` (`localhost`), `account.rs` (`127.0.0.1`), `p2p.rs`, `aggregator.rs`, `node_client.rs`, `node.rs` |
+
+The sidecar row is a consolidation job before it is a stand job: one address
+written six times, two of them disagreeing on `localhost` versus
+`127.0.0.1`. Collapse it to a single accessor first, then make that one
+accessor overridable. Doing it the other way round means six overrides that
+can drift apart again.
 
 Hardcoded base addresses become environment-readable, with today's value as
 the default:
@@ -194,13 +269,20 @@ fn mb_api_url() -> String {
 }
 ```
 
-Same for the sidecar port (`NODE_PORT = 7472`). Production behaviour is
-unchanged to the byte: no variable is set, so the default is taken.
+Production behaviour is unchanged to the byte: no variable is set, so the
+default is taken.
+
+`src-tauri/src/http.rs` already holds one shared `reqwest::Client` that every
+caller uses. It is tempting as a single injection point, but a client cannot
+rewrite a host without middleware, so per-host base accessors stay the
+cheaper mechanism. The plan should confirm that with a five-minute check
+rather than assume it.
 
 The stand is a plain `tokio` HTTP listener bound to port 0 — the kernel
 assigns a free port — answering recorded bodies by request path. Roughly 60
-lines, no new dependency; `wiremock` would add a dependency for less than it
-saves here.
+lines *for the listener*; the six accessors and the sidecar consolidation are
+the real cost of this item, and the plan must budget them separately. No new
+dependency; `wiremock` would add one for less than it saves here.
 
 Sidecar fixture bodies are captured once from a running `goamp-node` and
 committed beside the golden files. Same principle as the golden responses:
@@ -214,8 +296,8 @@ touch the developer's home directory.
 **5. File layout.**
 
 `scenarios.rs` is 210 lines holding 4 scenarios; `golden.rs::cases()` holds
-11 entries. After eight cycles that becomes roughly 20 scenarios and
-about 100 entries. Split before the growth, not during it:
+11 entries. When every cycle has landed that becomes roughly 20 scenarios
+and about 100 entries. Split before the growth, not during it:
 
 ```
 verify/scenarios/mod.rs        shared seed helpers
@@ -234,16 +316,25 @@ Declared outside the gate, with the reason recorded in README:
 
 | Commands | Reason |
 |---|---|
-| `download_track`, `extract_audio`, `extract_audio_url`, `extract_audio_stream_url` | spawn `yt-dlp` as a subprocess and download a file; in the gate that is minutes of runtime and a ~30 MB download in CI |
+| `download_track`, `extract_audio`, `extract_audio_url`, `extract_audio_stream_url` | spawn `yt-dlp` and download a file; in the gate that is minutes of runtime and a ~30 MB download in CI |
 | `cursor_position`, `window_send_to_back`, `update_tray_tooltip` | need a live OS window, which does not exist under `MockRuntime` — a structural limit, not laziness |
 
 That is 101 of 108 gated, 7 declared out with a reason.
 
+**Three commands sit between the two buckets.** `search_youtube`,
+`import_playlist` and `youtube_get_playlist` also spawn `yt-dlp`, but only
+to read metadata — no download, no minutes of runtime. The stated reason for
+the download four does not cover them, so they belong inside the gate, and
+the YouTube cycle owns the mechanism: a stub `yt-dlp` on `PATH` that prints
+a recorded JSON payload. That is the same golden-file principle applied to a
+subprocess instead of a socket, and it is cheaper than either downloading
+the real binary in CI or declaring three more commands out.
+
 The same rule applied to `main.ts`'s placeholder track applies here: if a
 reason ever stops being true, it must go stale loudly rather than sit in the
-README forever. For the yt-dlp four this is achievable — a fixed local file
-instead of a network fetch — and the subsystem spec for YouTube must say so.
-For the OS three it is not, until the gate runs a real Tauri runtime.
+README forever. For the download four the stub `PATH` trick could eventually
+cover them too, and the YouTube spec must say whether it does. For the OS
+three it cannot, until the gate runs a real Tauri runtime.
 
 **What the stand does not give.** It answers as recorded. A contract change
 on MusicBrainz's side, or the sidecar's, is not caught — only our code
@@ -293,11 +384,11 @@ entries.
 
 ## Definition of Done — Foundation
 
-- `manage_shared_state` exists, both builders call it, and a radio command
-  taking `State<RadioStreamState>` answers over IPC in the mock (or, if the
-  extraction cannot compile, the parser guard is in place and the reason is
-  recorded).
-- All 41 `AppHandle` commands are generic; `cargo clippy -- -D warnings` is
+- `manage_shared_state` exists, both builders call it, and `radio_now_playing`
+  — which calls `app.state::<RadioStreamState>()` — answers over IPC in the
+  mock instead of panicking (or, if the extraction cannot compile, the parser
+  guard is in place and the reason is recorded).
+- All 54 concrete-`AppHandle` commands are generic; `cargo clippy -- -D warnings` is
   clean.
 - The HTTP stand serves a recorded body to a command through an environment
   override, and the negative test proves an unset variable fails rather than
