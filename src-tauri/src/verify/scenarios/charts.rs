@@ -1,4 +1,4 @@
-use super::harness::{invoke, mock_app};
+use crate::verify::harness::{invoke, mock_app};
 
 /// Scenario 4: a completed listen recorded through the real command must show up
 /// at the top of the real charts query — UI-Rust-SQLite proven from the data side.
@@ -6,7 +6,7 @@ use super::harness::{invoke, mock_app};
 fn a_completed_listen_reaches_the_charts() {
     let (app, webview) = mock_app();
     let now = chrono::Utc::now().timestamp();
-    super::harness::seed_identity(
+    crate::verify::harness::seed_identity(
         &app,
         "top-track",
         "local",
@@ -117,7 +117,7 @@ fn charts_respect_the_period_window() {
 #[test]
 fn a_like_round_trips_through_the_like_commands() {
     let (app, webview) = mock_app();
-    super::harness::seed_identity(&app, "liked", "local", "liked", "Artist", "Liked Song");
+    crate::verify::harness::seed_identity(&app, "liked", "local", "liked", "Artist", "Liked Song");
 
     let before = invoke(&webview, "get_liked_tracks", serde_json::json!({}))
         .expect("get_liked_tracks must succeed");
@@ -163,7 +163,7 @@ fn the_recommender_returns_well_formed_rows() {
         ("rec-b", "Massive Attack", "Angel"),
         ("rec-c", "Tricky", "Hell Is Round The Corner"),
     ] {
-        super::harness::seed_identity(&app, id, "local", id, artist, title);
+        crate::verify::harness::seed_identity(&app, id, "local", id, artist, title);
         for i in 0..3 {
             invoke(
                 &webview,

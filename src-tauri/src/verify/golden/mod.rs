@@ -1,5 +1,9 @@
-use super::harness::{invoke, mock_app};
+use crate::verify::harness::{invoke, mock_app};
 use std::path::PathBuf;
+
+mod cases;
+
+use cases::{cases, write_command_cases};
 
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -16,70 +20,6 @@ fn args_dir() -> PathBuf {
     golden_dir().join("args")
 }
 
-/// Commands whose responses the UI layer replays, with the arguments used to
-/// produce them. Seeded state comes from `seed`.
-fn cases() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        ("feature_flags_list", serde_json::json!({})),
-        ("list_playlists", serde_json::json!({})),
-        (
-            "get_top_tracks_cmd",
-            serde_json::json!({ "period": "all", "limit": 50 }),
-        ),
-        (
-            "get_community_charts_cmd",
-            serde_json::json!({ "limit": 50 }),
-        ),
-        (
-            "get_hybrid_recommendations",
-            serde_json::json!({ "limit": 20 }),
-        ),
-        ("get_liked_tracks", serde_json::json!({})),
-        ("build_profile", serde_json::json!({})),
-        ("load_session", serde_json::json!({})),
-        ("get_seed_enabled", serde_json::json!({})),
-        ("list_mood_channels", serde_json::json!({})),
-        ("list_tag_weights", serde_json::json!({ "scope": "global" })),
-    ]
-}
-
-/// Write-commands (no meaningful read response, so no `<cmd>.json`) whose
-/// *argument shape* the shim still needs, so an L2 test can catch a renamed,
-/// dropped, or retyped frontend argument the same way L1 already catches a
-/// backend rename. Each args value here is a real payload the backend in
-/// `mock_app()` is proven (by this file's tests) to accept.
-fn write_command_cases() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        (
-            "record_track_listen",
-            serde_json::json!({
-                "canonicalId": "args-shape-track",
-                "source": "local",
-                "startedAt": 0,
-                "durationSecs": 200,
-                "listenedSecs": 200,
-                "completed": true,
-                "skippedEarly": false,
-            }),
-        ),
-        (
-            "record_track_signal",
-            serde_json::json!({
-                "canonicalId": "args-shape-track",
-                "signal": 1,
-                "scope": "global",
-            }),
-        ),
-        (
-            "set_track_like",
-            serde_json::json!({
-                "canonicalId": "args-shape-track",
-                "liked": true,
-            }),
-        ),
-    ]
-}
-
 /// Puts two completed listens in history so charts and recommendations have
 /// something to return. Offsets are relative to now — never absolute dates —
 /// so the week/month windows stay valid forever.
@@ -94,7 +34,7 @@ fn seed(
     ] {
         // Artist/title live in track_identity — record_track_listen does not
         // carry them — so seed identity directly, then record listens over IPC.
-        super::harness::seed_identity(app, id, "local", id, artist, title);
+        crate::verify::harness::seed_identity(app, id, "local", id, artist, title);
         for i in 0..plays {
             invoke(
                 webview,
@@ -167,7 +107,7 @@ fn golden_matches_the_real_backend() {
 #[test]
 fn argument_shapes_match_the_real_backend() {
     let (app, webview) = mock_app();
-    super::harness::seed_identity(
+    crate::verify::harness::seed_identity(
         &app,
         "args-shape-track",
         "local",
