@@ -136,7 +136,7 @@ pub async fn fetch_track_tags(
     title: &str,
 ) -> Result<HashMap<String, f32>, String> {
     let resp = crate::http::CLIENT
-        .get("https://ws.audioscrobbler.com/2.0/")
+        .get(crate::scrobble::lastfm_api_url())
         .query(&[
             ("method", "track.getTopTags"),
             ("api_key", api_key),

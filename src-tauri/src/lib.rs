@@ -13,6 +13,7 @@ mod md5;
 #[cfg(not(target_os = "android"))]
 mod media_keys;
 mod mood_engine;
+mod net_base;
 #[cfg(desktop)]
 mod node;
 mod node_addr;

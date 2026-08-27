@@ -105,7 +105,9 @@ pub fn is_aggregation_eligible(conn: &Connection, canonical_id: &str, peer_thres
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
-const MB_API_URL: &str = "https://musicbrainz.org/ws/2";
+fn mb_api_url() -> String {
+    crate::net_base::resolve("GOAMP_MB_API_URL", "https://musicbrainz.org/ws/2")
+}
 const MB_USER_AGENT: &str = "GOAMP/1.0 (https://github.com/moffaty/goamp)";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -123,7 +125,9 @@ pub fn musicbrainz_search_url(artist: &str, title: &str) -> String {
     let q_title = urlencoding::encode(&norm_title);
     format!(
         "{}/recording?query=recording:{}+artist:{}&fmt=json&limit=3",
-        MB_API_URL, q_title, q_artist
+        mb_api_url(),
+        q_title,
+        q_artist
     )
 }
 
@@ -316,6 +320,7 @@ mod tests {
 
     #[test]
     fn test_musicbrainz_query_url() {
+        crate::verify::stand::ensure();
         let url = musicbrainz_search_url("Rick Astley", "Never Gonna Give You Up");
         assert!(url.contains("recording"));
         assert!(

@@ -118,14 +118,15 @@ pub fn hybrid_recommend(conn: &Connection, limit: usize) -> Vec<(String, f64, St
 
 // ─── Last.fm cold-start helpers ───
 
-const LASTFM_API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
-
 pub fn lastfm_similar_url(api_key: &str, artist: &str, track: &str) -> String {
     let enc_artist = urlencoding::encode(artist);
     let enc_track = urlencoding::encode(track);
     format!(
         "{}?method=track.getSimilar&artist={}&track={}&api_key={}&format=json&limit=20",
-        LASTFM_API_URL, enc_artist, enc_track, api_key
+        crate::scrobble::lastfm_api_url(),
+        enc_artist,
+        enc_track,
+        api_key
     )
 }
 
@@ -340,6 +341,7 @@ pub fn delete_mood_channel<R: tauri::Runtime>(
 mod tests {
     #[test]
     fn test_lastfm_similar_url() {
+        crate::verify::stand::ensure();
         let url = super::lastfm_similar_url("abc123", "Boards of Canada", "Dayvan Cowboy");
         assert!(url.contains("method=track.getSimilar"));
         assert!(url.contains("Boards"));

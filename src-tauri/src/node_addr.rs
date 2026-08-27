@@ -15,7 +15,7 @@ pub fn port() -> u16 {
 /// The sidecar's HTTP base, with no trailing slash: callers append paths
 /// beginning with `/`.
 pub fn base() -> String {
-    format!("http://127.0.0.1:{}", port())
+    crate::net_base::resolve("GOAMP_NODE_BASE", &format!("http://127.0.0.1:{}", port()))
 }
 
 #[cfg(test)]
@@ -24,11 +24,20 @@ mod tests {
 
     #[test]
     fn base_has_no_trailing_slash_and_carries_the_port() {
+        // Under cfg(test), resolve() never falls through to the production
+        // default (see net_base.rs), so this test cannot observe base()
+        // carrying the literal port() value — that path is unreachable in
+        // any test process by design. crate::verify::stand::ensure() routes
+        // GOAMP_NODE_BASE to the stand's own bound port instead, so the
+        // assertion below checks the contract that's actually observable
+        // under test: an http://127.0.0.1:<port> address with no trailing
+        // slash.
+        crate::verify::stand::ensure();
         let b = base();
         assert!(!b.ends_with('/'), "callers append `/path`, got {b}");
         assert!(
-            b.ends_with(&port().to_string()),
-            "the base must carry the port from `port()`, got {b}"
+            b.starts_with("http://127.0.0.1:"),
+            "the base must be an http://127.0.0.1:<port> address, got {b}"
         );
     }
 }

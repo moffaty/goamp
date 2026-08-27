@@ -1,0 +1,134 @@
+//! A throwaway HTTP server for L1: answers recorded bodies by request path.
+//!
+//! `std::net` rather than `tokio`: the gate needs one blocking listener on a
+//! background thread, and the crate's tokio features (`process`, `time`,
+//! `rt`) do not include `net` — widening a production dependency for a
+//! test-only helper buys nothing here.
+//!
+//! One stand per test process, started on first use. Environment variables
+//! are process-global, so starting a stand per test would race; a
+//! `OnceLock` gives every test in the binary the same stand and needs no
+//! serialisation.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::OnceLock;
+
+/// Recorded responses, matched by request-path prefix. Add a route here when
+/// a subsystem cycle needs one; keep the bodies small — they pin a shape,
+/// not a dataset.
+const ROUTES: &[(&str, &str)] = &[(
+    "/ws/2",
+    r#"{"recordings":[{"id":"00000000-0000-0000-0000-000000000000","score":100}]}"#,
+)];
+
+/// Starts the stand if it is not running and points every external-base
+/// override at it. Call at the top of any test whose commands touch the
+/// network.
+pub fn ensure() {
+    static BASE: OnceLock<String> = OnceLock::new();
+
+    let base = BASE.get_or_init(|| {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the stand binds a free port");
+        let port = listener
+            .local_addr()
+            .expect("a bound listener has an address")
+            .port();
+
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]);
+                // "GET /ws/2/recording?query=... HTTP/1.1" — the path is the
+                // second whitespace-separated token.
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+
+                let response = match ROUTES.iter().find(|(p, _)| path.starts_with(p)) {
+                    Some((_, body)) => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    ),
+                    // A 404 rather than a hang: an unrouted path is a test
+                    // asking for something nobody recorded, and it should say
+                    // so immediately.
+                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
+                             Connection: close\r\n\r\n"
+                        .to_string(),
+                };
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+
+        format!("http://127.0.0.1:{port}")
+    });
+
+    for var in [
+        "GOAMP_MB_API_URL",
+        "GOAMP_LASTFM_API_URL",
+        "GOAMP_LISTENBRAINZ_API_URL",
+        "GOAMP_RADIO_BROWSER_URL",
+        "GOAMP_NODE_BASE",
+    ] {
+        std::env::set_var(var, base);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The stand answers a recorded path, and the override actually reaches
+    /// the code under test — `mb_api_url()` must return the stand's address,
+    /// not musicbrainz.org.
+    #[test]
+    fn ensure_points_the_overrides_at_the_stand() {
+        super::ensure();
+
+        let url = crate::net_base::resolve("GOAMP_MB_API_URL", "https://musicbrainz.org/ws/2");
+        assert!(
+            url.starts_with("http://127.0.0.1:"),
+            "the override must point at the stand, got {url}"
+        );
+        assert!(
+            !url.contains("musicbrainz.org"),
+            "the gate must never reach the real MusicBrainz, got {url}"
+        );
+    }
+
+    /// Proves the listener is really serving, not merely bound: a recorded
+    /// path returns its body, and an unrecorded one returns 404 rather than
+    /// hanging.
+    #[test]
+    fn the_stand_serves_recorded_bodies_and_404s_the_rest() {
+        super::ensure();
+        let base = crate::net_base::resolve("GOAMP_MB_API_URL", "unused");
+
+        let hit = std::process::Command::new("curl")
+            .args([
+                "-s",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                &format!("{base}/ws/2/x"),
+            ])
+            .output()
+            .expect("curl runs");
+        assert_eq!(String::from_utf8_lossy(&hit.stdout), "200");
+
+        let miss = std::process::Command::new("curl")
+            .args([
+                "-s",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                &format!("{base}/nope"),
+            ])
+            .output()
+            .expect("curl runs");
+        assert_eq!(String::from_utf8_lossy(&miss.stdout), "404");
+    }
+}

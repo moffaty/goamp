@@ -160,7 +160,12 @@ impl StreamCache {
 
 // ─── radio-browser.info API ───
 
-const RB_API: &str = "https://de1.api.radio-browser.info/json";
+fn rb_api() -> String {
+    crate::net_base::resolve(
+        "GOAMP_RADIO_BROWSER_URL",
+        "https://de1.api.radio-browser.info/json",
+    )
+}
 
 fn http_client() -> Client {
     Client::builder()
@@ -182,7 +187,8 @@ pub async fn radio_search(
 
     let mut url = format!(
         "{}/stations/search?limit={}&order=clickcount&reverse=true",
-        RB_API, limit
+        rb_api(),
+        limit
     );
     if !query.is_empty() {
         url.push_str(&format!("&name={}", urlencoding::encode(&query)));
@@ -203,7 +209,7 @@ pub async fn radio_search(
 pub async fn radio_top_stations(limit: Option<u32>) -> Result<Vec<RadioStation>, String> {
     let client = http_client();
     let limit = limit.unwrap_or(100);
-    let url = format!("{}/stations/topvote?limit={}", RB_API, limit);
+    let url = format!("{}/stations/topvote?limit={}", rb_api(), limit);
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     let stations: Vec<RadioStation> = resp.json().await.map_err(|e| e.to_string())?;
     Ok(stations)
@@ -215,7 +221,7 @@ pub async fn radio_by_tag(tag: String, limit: Option<u32>) -> Result<Vec<RadioSt
     let limit = limit.unwrap_or(50);
     let url = format!(
         "{}/stations/bytag/{}?limit={}&order=clickcount&reverse=true",
-        RB_API,
+        rb_api(),
         urlencoding::encode(&tag),
         limit
     );
@@ -227,7 +233,10 @@ pub async fn radio_by_tag(tag: String, limit: Option<u32>) -> Result<Vec<RadioSt
 #[tauri::command]
 pub async fn radio_tags() -> Result<Vec<RadioTag>, String> {
     let client = http_client();
-    let url = format!("{}/tags?order=stationcount&reverse=true&limit=200", RB_API);
+    let url = format!(
+        "{}/tags?order=stationcount&reverse=true&limit=200",
+        rb_api()
+    );
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     let tags: Vec<RadioTag> = resp.json().await.map_err(|e| e.to_string())?;
     // Filter out tags with very few stations

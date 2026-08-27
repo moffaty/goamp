@@ -6,12 +6,21 @@ use tauri::Manager;
 use crate::db::Db;
 use crate::md5::md5_hex;
 
-const LASTFM_API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
+/// The Last.fm API base. `recommend.rs` and `track_features.rs` call this
+/// same accessor rather than holding their own copy of the host.
+pub(crate) fn lastfm_api_url() -> String {
+    crate::net_base::resolve("GOAMP_LASTFM_API_URL", "https://ws.audioscrobbler.com/2.0/")
+}
 const LASTFM_API_KEY_SETTING: &str = "lastfm_api_key";
 const LASTFM_SECRET_SETTING: &str = "lastfm_secret";
 const LASTFM_SESSION_SETTING: &str = "lastfm_session_key";
 
-const LB_API_URL: &str = "https://api.listenbrainz.org/1";
+fn lb_api_url() -> String {
+    crate::net_base::resolve(
+        "GOAMP_LISTENBRAINZ_API_URL",
+        "https://api.listenbrainz.org/1",
+    )
+}
 const LB_TOKEN_SETTING: &str = "listenbrainz_token";
 const LB_USERNAME_SETTING: &str = "listenbrainz_username";
 
@@ -96,7 +105,7 @@ pub async fn lastfm_auth<R: tauri::Runtime>(
 
     let client = Client::new();
     let resp = client
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&[
             ("method", "auth.getSession"),
             ("api_key", &api_key),
@@ -160,7 +169,7 @@ pub async fn lastfm_now_playing<R: tauri::Runtime>(
 
     let client = Client::new();
     client
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&form)
         .send()
         .await
@@ -214,7 +223,7 @@ pub async fn lastfm_scrobble<R: tauri::Runtime>(
     if let Some(ref d) = dur_str {
         form.push(("duration[0]", d.clone()));
     }
-    let result = client.post(LASTFM_API_URL).form(&form).send().await;
+    let result = client.post(lastfm_api_url()).form(&form).send().await;
 
     match result {
         Ok(resp) if resp.status().is_success() => Ok(()),
@@ -276,7 +285,7 @@ pub async fn listenbrainz_save_token<R: tauri::Runtime>(
     // Validate token
     let client = Client::new();
     let resp = client
-        .get(format!("{}/validate-token", LB_API_URL))
+        .get(format!("{}/validate-token", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .send()
         .await
@@ -345,7 +354,7 @@ pub async fn listenbrainz_now_playing<R: tauri::Runtime>(
 
     let client = Client::new();
     client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
@@ -382,7 +391,7 @@ pub async fn listenbrainz_scrobble<R: tauri::Runtime>(
 
     let client = Client::new();
     let result = client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
@@ -528,7 +537,7 @@ async fn flush_lastfm_item(
     let sig = api_sig(&params, &secret);
 
     let resp = client
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&[
             ("method", "track.scrobble"),
             ("api_key", &api_key),
@@ -573,7 +582,7 @@ async fn flush_lb_item(
     });
 
     let resp = client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
