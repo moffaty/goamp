@@ -25,9 +25,7 @@ pub fn start(app: AppHandle) {
                 let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
                 crate::taste_profile::build_taste_profile(&conn, 200)
             };
-            if let Err(e) =
-                crate::aggregator::sync_to_node(&profile, crate::node_addr::port()).await
-            {
+            if let Err(e) = crate::aggregator::sync_to_node(&profile).await {
                 eprintln!("[node_client] sync error: {e}");
             }
         }
@@ -69,7 +67,7 @@ async fn handle_ws_message(app: &AppHandle, text: &str) {
 
     let peer_count = event["payload"]["peer_count"].as_u64().unwrap_or(0) as u32;
 
-    match crate::aggregator::fetch_peer_profiles(crate::node_addr::port()).await {
+    match crate::aggregator::fetch_peer_profiles().await {
         Ok(profiles) => {
             let db = app.state::<crate::db::Db>();
             let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
