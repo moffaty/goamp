@@ -130,8 +130,9 @@ failed check rather than a silent update.
 
 - **92 of the app's 108 Tauri commands** rest only on the static registration
   guard (`verify::registration`): it proves every `#[tauri::command]` fn is
-  actually wired into `lib.rs`'s handler, not that the command *works*. Radio,
-  moods (beyond `list_mood_channels`/`list_tag_weights`), playlists (beyond
+  actually wired into `lib.rs`'s handler, not that the command *works*. Radio
+  (beyond `radio_now_playing`/`radio_list_cached`), moods (beyond
+  `list_mood_channels`/`list_tag_weights`), playlists (beyond
   `list_playlists`/`load_session`), YouTube (beyond `get_seed_enabled`),
   settings, surveys, downloads, and P2P are not invoked by anything in this
   gate.
