@@ -1,6 +1,6 @@
 # Verification Gate Expansion — Design
 
-**Status:** approved 2026-08-26
+**Status:** approved 2026-08-26 · Subproject 0 (Foundation) complete
 **Predecessor:** `docs/superpowers/specs/2026-08-23-verification-harness-design.md`
 
 ## Problem

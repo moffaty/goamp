@@ -113,7 +113,7 @@ checks on commit and push. Before opening a PR, install Chromium with
 `pnpm exec playwright install --with-deps chromium` on Linux or WSL and run
 `make check`. PRs and pushes to `master` run the same target in GitHub Actions.
 
-`make check` includes `make verify` — the verification gate. It runs 14 of the
+`make check` includes `make verify` — the verification gate. It runs 16 of the
 app's 108 Tauri commands (`GATE_COMMANDS`, `src-tauri/src/verify/harness.rs`)
 through the real IPC path against a real SQLite database, then boots the real
 frontend in headless Chromium (the vite **dev server**, not a built/minified
@@ -128,13 +128,23 @@ failed check rather than a silent update.
 
 #### What this gate does not cover
 
-- **94 of the app's 108 Tauri commands** rest only on the static registration
+- **92 of the app's 108 Tauri commands** rest only on the static registration
   guard (`verify::registration`): it proves every `#[tauri::command]` fn is
   actually wired into `lib.rs`'s handler, not that the command *works*. Radio,
   moods (beyond `list_mood_channels`/`list_tag_weights`), playlists (beyond
   `list_playlists`/`load_session`), YouTube (beyond `get_seed_enabled`),
   settings, surveys, downloads, and P2P are not invoked by anything in this
   gate.
+- **Seven commands are permanently outside the gate.** `download_track`,
+  `extract_audio`, `extract_audio_url` and `extract_audio_stream_url` spawn
+  `yt-dlp` and download a file — minutes of runtime and a ~30 MB download in
+  CI. `cursor_position`, `window_send_to_back` and `update_tray_tooltip` need
+  a live OS window, which does not exist under `MockRuntime`. The first four
+  could be brought in with a stub `yt-dlp` on `PATH`; the last three cannot,
+  until the gate runs a real Tauri runtime.
+- **The HTTP stand answers as recorded.** A contract change on MusicBrainz's
+  side, or the sidecar's, is not caught — only our code drifting from what was
+  recorded is. Same boundary as the golden response files.
 - **The dev server, not the production bundle.** `playwright.config.ts` points
   at `vite --config vite.e2e.config.ts`, not a `vite build` artifact. No
   tree-shaking, minification, or production `import.meta.env` branches run
