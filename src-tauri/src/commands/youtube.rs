@@ -101,14 +101,21 @@ fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
     None
 }
 
-fn download_url() -> &'static str {
-    if cfg!(target_os = "windows") {
+/// The one external host the foundation's accessor table missed: every other
+/// base has a `GOAMP_*` override and goes through `net_base::resolve`, but
+/// this one dialed `reqwest::get` directly. `ensure_ytdlp` is reachable from
+/// `search_youtube`/`import_playlist`/`youtube_get_playlist`, which the gate
+/// covers — without this override a machine with no `yt-dlp` on `PATH` would
+/// have the first gated invocation download ~30MB from GitHub for real.
+fn download_url() -> String {
+    let production_default = if cfg!(target_os = "windows") {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
     } else if cfg!(target_os = "macos") {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
     } else {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
-    }
+    };
+    crate::net_base::resolve("GOAMP_YTDLP_URL", production_default)
 }
 
 /// Download yt-dlp from GitHub releases into app_data/bin/
@@ -421,8 +428,7 @@ pub fn set_seed_enabled<R: tauri::Runtime>(
 
 /// Whether P2P seeding of downloaded tracks is currently enabled.
 ///
-/// Runtime-generic (unlike `seed_enabled`/`set_seed_enabled`'s concrete
-/// `AppHandle`) so the verification gate can invoke it for real against
+/// Runtime-generic so the verification gate can invoke it for real against
 /// `tauri::test::MockRuntime` — same minimal, behaviour-preserving pattern
 /// already used for `get_top_tracks_cmd`, `build_profile`, and friends;
 /// production still infers `Wry` at the call site.
