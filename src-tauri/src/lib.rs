@@ -15,6 +15,7 @@ mod media_keys;
 mod mood_engine;
 #[cfg(desktop)]
 mod node;
+mod node_addr;
 #[cfg(desktop)]
 mod node_client;
 mod radio;

@@ -9,7 +9,6 @@ use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_tungstenite::tungstenite::Message;
 
-const NODE_PORT: u16 = 7472;
 const SYNC_INTERVAL_SECS: u64 = 300;
 
 pub fn start(app: AppHandle) {
@@ -26,7 +25,9 @@ pub fn start(app: AppHandle) {
                 let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
                 crate::taste_profile::build_taste_profile(&conn, 200)
             };
-            if let Err(e) = crate::aggregator::sync_to_node(&profile, NODE_PORT).await {
+            if let Err(e) =
+                crate::aggregator::sync_to_node(&profile, crate::node_addr::port()).await
+            {
                 eprintln!("[node_client] sync error: {e}");
             }
         }
@@ -34,8 +35,11 @@ pub fn start(app: AppHandle) {
 
     tauri::async_runtime::spawn(async move {
         loop {
-            match tokio_tungstenite::connect_async(format!("ws://localhost:{NODE_PORT}/events"))
-                .await
+            match tokio_tungstenite::connect_async(format!(
+                "ws://localhost:{}/events",
+                crate::node_addr::port()
+            ))
+            .await
             {
                 Ok((mut ws, _)) => {
                     eprintln!("[node_client] WS connected to node");
@@ -65,7 +69,7 @@ async fn handle_ws_message(app: &AppHandle, text: &str) {
 
     let peer_count = event["payload"]["peer_count"].as_u64().unwrap_or(0) as u32;
 
-    match crate::aggregator::fetch_peer_profiles(NODE_PORT).await {
+    match crate::aggregator::fetch_peer_profiles(crate::node_addr::port()).await {
         Ok(profiles) => {
             let db = app.state::<crate::db::Db>();
             let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());

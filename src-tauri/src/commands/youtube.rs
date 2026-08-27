@@ -368,8 +368,6 @@ fn sanitize_filename(artist: &str, title: &str) -> String {
 
 // --- P2P content seeding wiring (talks to the local goamp-node) ---
 
-const NODE_BASE: &str = "http://localhost:7472";
-
 /// Stable, cross-peer content id. Both the seeder (on download) and the fetcher
 /// (on play) compute the same string for the same track:
 /// `youtube:<videoId>` / `soundcloud:<webpageUrl>`.
@@ -382,7 +380,7 @@ fn content_id(source: &str, native: &str) -> String {
 async fn node_provide(track_id: String, path: String) {
     let body = serde_json::json!({ "track_id": track_id, "path": path });
     let _ = crate::http::CLIENT
-        .post(format!("{NODE_BASE}/content/provide"))
+        .post(format!("{}/content/provide", crate::node_addr::base()))
         .json(&body)
         .send()
         .await;
@@ -439,7 +437,7 @@ pub fn get_seed_enabled<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<b
 /// playback from ever stalling on the node.
 async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
     let resp = crate::http::CLIENT
-        .get(format!("{NODE_BASE}/content"))
+        .get(format!("{}/content", crate::node_addr::base()))
         .query(&[("id", cid)])
         .timeout(std::time::Duration::from_secs(4))
         .send()

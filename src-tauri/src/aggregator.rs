@@ -118,7 +118,7 @@ pub async fn sync_profile<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result
     };
 
     let count = profile.liked_hashes.len() as u32;
-    sync_to_node(&profile, 7472).await?;
+    sync_to_node(&profile, crate::node_addr::port()).await?;
     eprintln!("[GOAMP] Profile synced to node ({count} liked tracks)");
     Ok(count)
 }
