@@ -134,8 +134,8 @@ failed check rather than a silent update.
   (beyond `radio_now_playing`/`radio_list_cached`), moods (beyond
   `list_mood_channels`/`list_tag_weights`), playlists (beyond
   `list_playlists`/`load_session`), YouTube (beyond `get_seed_enabled`),
-  settings, surveys, downloads, and P2P are not invoked by anything in this
-  gate.
+  settings (beyond `feature_flags_list`), surveys, downloads, and P2P are not
+  invoked by anything in this gate.
 - **Seven commands are permanently outside the gate.** `download_track`,
   `extract_audio`, `extract_audio_url` and `extract_audio_stream_url` spawn
   `yt-dlp` and download a file — minutes of runtime and a ~30 MB download in
