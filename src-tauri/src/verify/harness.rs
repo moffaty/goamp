@@ -36,14 +36,23 @@ pub const GATE_COMMANDS: &[&str] = &[
     // `manage_shared_state` honest: drop a state from that function and this
     // command panics rather than failing quietly.
     "radio_now_playing",
-    // The first gated command that touches the filesystem. It reads the
-    // segment cache, so it exercises both the managed `RadioStreamState` and
-    // the temp-root redirect without needing a recorded audio fixture.
+    // A second `RadioStreamState` consumer (`radio_now_playing` above is the
+    // first), and a smoke test of an otherwise ungated subsystem. It locks
+    // the in-memory segment `Vec` behind `RadioStreamState` and touches no
+    // filesystem — the temp-root redirect is proven separately, by
+    // `tempdirs.rs`'s test against Tauri's own `app_cache_dir()`.
     "radio_list_cached",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
 pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    // Must run before any command resolves a path, so every gate test's
+    // filesystem writes land in the temp root instead of silently reaching
+    // the developer's real `$HOME` — the same fail-closed argument
+    // `net_base::resolve` makes for network overrides, made to hold by
+    // construction here rather than by every test remembering to call it.
+    crate::verify::tempdirs::ensure();
+
     let app = crate::manage_shared_state(mock_builder().invoke_handler(tauri::generate_handler![
         crate::feature_flags::feature_flags_list,
         crate::commands::playlists::list_playlists,
@@ -61,6 +70,11 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::commands::mood::list_tag_weights,
         crate::radio::radio_now_playing,
         crate::radio::radio_list_cached,
+        // Not a `GATE_COMMANDS` entry — registered so
+        // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
+        // (`track_id.rs`) can drive it over real IPC to prove the stand
+        // actually serves a command (F1/F2 of the foundation review).
+        crate::track_id::resolve_track_id,
     ]))
     .manage(crate::db::test_db())
     .build(mock_context(noop_assets()))
@@ -169,11 +183,16 @@ mod tests {
         );
     }
 
-    /// A filesystem-touching command answers over IPC, and it does so inside
-    /// the temporary root rather than the developer's home directory.
+    /// `radio_list_cached` answers over real IPC and reports an empty list
+    /// against fresh in-memory `RadioStreamState` — a second consumer of the
+    /// managed state, alongside `radio_now_playing` above. This does *not*
+    /// exercise the temp-root redirect (`radio_list_cached` never touches
+    /// the filesystem — see the comment on it in `GATE_COMMANDS`); that
+    /// redirect is proven by `tempdirs.rs`'s
+    /// `the_cache_dir_resolves_inside_the_temp_root`, which asserts against
+    /// Tauri's own `app_cache_dir()`.
     #[test]
-    fn a_filesystem_command_answers_inside_the_temp_root() {
-        crate::verify::tempdirs::ensure();
+    fn radio_list_cached_answers_empty_over_ipc() {
         let (_app, webview) = mock_app();
 
         let res = invoke(&webview, "radio_list_cached", serde_json::json!({}))
@@ -182,7 +201,7 @@ mod tests {
         let rows = res.as_array().expect("the cached-segment list is an array");
         assert!(
             rows.is_empty(),
-            "a fresh temp root has no cached segments, got {rows:?}"
+            "fresh in-memory RadioStreamState has no cached segments, got {rows:?}"
         );
     }
 }
