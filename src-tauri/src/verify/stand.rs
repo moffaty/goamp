@@ -17,18 +17,37 @@ use std::sync::OnceLock;
 /// Recorded responses, matched by request-path prefix. Add a route here when
 /// a subsystem cycle needs one; keep the bodies small — they pin a shape,
 /// not a dataset.
+///
+/// INVARIANT: a key here must be a path a real caller produces *after*
+/// `ensure()`'s override is applied — never a fragment of the production
+/// URL. `ensure()` replaces the whole base (e.g. `GOAMP_MB_API_URL` becomes
+/// a bare `http://127.0.0.1:<port>`, dropping the `/ws/2` segment that only
+/// lives in the production default), so a caller that builds
+/// `{base}/recording?…` sends the path `/recording`, not `/ws/2/recording`.
+/// Keying on `/ws/2` here was exactly this mistake: it matched only a
+/// hand-built test URL, never a real caller. `resolve_track_id_reaches_the_stand`
+/// (`track_id.rs`) is what proves a key is reachable — a route with no such
+/// test behind it is unverified.
 const ROUTES: &[(&str, &str)] = &[(
-    "/ws/2",
-    r#"{"recordings":[{"id":"00000000-0000-0000-0000-000000000000","score":100}]}"#,
+    "/recording",
+    r#"{"recordings":[{"id":"00000000-0000-0000-0000-000000000000","score":100,"title":"stand-title","artist-credit":[{"name":"stand-artist"}]}]}"#,
 )];
 
 /// Starts the stand if it is not running and points every external-base
 /// override at it. Call at the top of any test whose commands touch the
 /// network.
+///
+/// The `set_var` loop runs only inside `get_or_init` — i.e. exactly once per
+/// process — rather than on every call. `set_var`/`get_var` are process-global
+/// and `net_base::resolve` calls `std::env::var` from every test thread; with
+/// 100+ tests running in parallel, re-running `set_var` on every `ensure()`
+/// call would race those concurrent reads under glibc. Nothing in the tree
+/// unsets these variables, so a single first-init write is all that is ever
+/// needed.
 pub fn ensure() {
     static BASE: OnceLock<String> = OnceLock::new();
 
-    let base = BASE.get_or_init(|| {
+    BASE.get_or_init(|| {
         let listener = TcpListener::bind("127.0.0.1:0").expect("the stand binds a free port");
         let port = listener
             .local_addr()
@@ -75,18 +94,21 @@ pub fn ensure() {
             }
         });
 
-        format!("http://127.0.0.1:{port}")
-    });
+        let addr = format!("http://127.0.0.1:{port}");
 
-    for var in [
-        "GOAMP_MB_API_URL",
-        "GOAMP_LASTFM_API_URL",
-        "GOAMP_LISTENBRAINZ_API_URL",
-        "GOAMP_RADIO_BROWSER_URL",
-        "GOAMP_NODE_BASE",
-    ] {
-        std::env::set_var(var, base);
-    }
+        for var in [
+            "GOAMP_MB_API_URL",
+            "GOAMP_LASTFM_API_URL",
+            "GOAMP_LISTENBRAINZ_API_URL",
+            "GOAMP_RADIO_BROWSER_URL",
+            "GOAMP_NODE_BASE",
+            "GOAMP_YTDLP_URL",
+        ] {
+            std::env::set_var(var, &addr);
+        }
+
+        addr
+    });
 }
 
 #[cfg(test)]
@@ -111,7 +133,11 @@ mod tests {
 
     /// Proves the listener is really serving, not merely bound: a recorded
     /// path returns its body, and an unrecorded one returns 404 rather than
-    /// hanging.
+    /// hanging. The hit path is `/recording`, the same path
+    /// `musicbrainz_search_url` (`track_id.rs`) actually builds against the
+    /// overridden base — not a hand-built URL a real caller never sends
+    /// (that was F1: keying and testing against `/ws/2/x`, a path no
+    /// production code produces once the override replaces the whole base).
     #[test]
     fn the_stand_serves_recorded_bodies_and_404s_the_rest() {
         super::ensure();
@@ -124,7 +150,7 @@ mod tests {
                 "/dev/null",
                 "-w",
                 "%{http_code}",
-                &format!("{base}/ws/2/x"),
+                &format!("{base}/recording?query=x"),
             ])
             .output()
             .expect("curl runs");

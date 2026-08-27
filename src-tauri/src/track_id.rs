@@ -318,6 +318,64 @@ mod tests {
         assert_eq!(mb_count, 2);
     }
 
+    /// Drives `resolve_track_id` over real IPC through the whole L1 loop:
+    /// command -> reqwest -> `GOAMP_MB_API_URL` override -> stand ->
+    /// recorded body -> deserialised `MusicBrainzMatch` -> `set_musicbrainz_id`.
+    /// Closes the F1/F2 findings from the foundation review: nothing in the
+    /// tree previously drove a command through the stand, which is why the
+    /// stand's only route (`/ws/2`) was keyed on a path no real caller ever
+    /// produces and its single recorded body was unreachable.
+    ///
+    /// `resolve_track_id` itself returns the canonical id (unconditionally),
+    /// not the MBID, so the proof that the recorded body actually round-tripped
+    /// is the `musicbrainz_id` column it wrote — asserted below against the
+    /// stand's fixed MBID.
+    #[test]
+    fn resolve_track_id_reaches_the_stand_and_records_the_mbid() {
+        crate::verify::stand::ensure();
+        let (app, webview) = crate::verify::harness::mock_app();
+        crate::verify::harness::seed_identity(
+            &app,
+            "stand-loop-canonical",
+            "stand-loop-source",
+            "stand-loop-id",
+            "Stand Artist",
+            "Stand Title",
+        );
+
+        let res = crate::verify::harness::invoke(
+            &webview,
+            "resolve_track_id",
+            serde_json::json!({
+                "source": "stand-loop-source",
+                "sourceId": "stand-loop-id",
+                "artist": "Stand Artist",
+                "title": "Stand Title",
+                "duration": 200.0,
+            }),
+        )
+        .expect("resolve_track_id must succeed over real IPC");
+        assert_eq!(
+            res,
+            serde_json::json!("stand-loop-canonical"),
+            "must return the canonical id seeded by seed_identity"
+        );
+
+        let db = app.state::<crate::db::Db>();
+        let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mbid: String = conn
+            .query_row(
+                "SELECT musicbrainz_id FROM track_identity WHERE canonical_id = ?1",
+                ["stand-loop-canonical"],
+                |row| row.get(0),
+            )
+            .expect("the seeded row must carry the musicbrainz_id the command wrote");
+        assert_eq!(
+            mbid, "00000000-0000-0000-0000-000000000000",
+            "must be the MBID recorded in stand::ROUTES, proving the loop actually ran"
+        );
+    }
+
     #[test]
     fn test_musicbrainz_query_url() {
         crate::verify::stand::ensure();
