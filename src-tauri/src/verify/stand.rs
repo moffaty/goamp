@@ -38,28 +38,40 @@ pub fn ensure() {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..n]);
-                // "GET /ws/2/recording?query=... HTTP/1.1" — the path is the
-                // second whitespace-separated token.
-                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                // Nothing in the handler below can panic today, but ROUTES
+                // will grow as later subsystem cycles add entries, and this
+                // loop runs on a detached background thread with no
+                // supervisor. A panic inside the loop body (as opposed to
+                // one caught here) would unwind the thread and end
+                // `incoming()` for good — every later test in the process
+                // would then hang on connect rather than fail, which is the
+                // worst failure mode a verification gate can have. Catching
+                // per-connection keeps one bad request from taking the
+                // listener down with it.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]);
+                    // "GET /ws/2/recording?query=... HTTP/1.1" — the path is
+                    // the second whitespace-separated token.
+                    let path = request.split_whitespace().nth(1).unwrap_or("/");
 
-                let response = match ROUTES.iter().find(|(p, _)| path.starts_with(p)) {
-                    Some((_, body)) => format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    ),
-                    // A 404 rather than a hang: an unrouted path is a test
-                    // asking for something nobody recorded, and it should say
-                    // so immediately.
-                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
-                             Connection: close\r\n\r\n"
-                        .to_string(),
-                };
-                let _ = stream.write_all(response.as_bytes());
+                    let response = match ROUTES.iter().find(|(p, _)| path.starts_with(p)) {
+                        Some((_, body)) => format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        ),
+                        // A 404 rather than a hang: an unrouted path is a
+                        // test asking for something nobody recorded, and it
+                        // should say so immediately.
+                        None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
+                                 Connection: close\r\n\r\n"
+                            .to_string(),
+                    };
+                    let _ = stream.write_all(response.as_bytes());
+                }));
             }
         });
 

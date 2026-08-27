@@ -28,16 +28,21 @@ mod tests {
         // default (see net_base.rs), so this test cannot observe base()
         // carrying the literal port() value — that path is unreachable in
         // any test process by design. crate::verify::stand::ensure() routes
-        // GOAMP_NODE_BASE to the stand's own bound port instead, so the
-        // assertion below checks the contract that's actually observable
-        // under test: an http://127.0.0.1:<port> address with no trailing
-        // slash.
+        // GOAMP_NODE_BASE to the stand's own bound port instead.
         crate::verify::stand::ensure();
         let b = base();
         assert!(!b.ends_with('/'), "callers append `/path`, got {b}");
-        assert!(
-            b.starts_with("http://127.0.0.1:"),
-            "the base must be an http://127.0.0.1:<port> address, got {b}"
+        // Not a prefix check: the production default is also
+        // http://127.0.0.1:<port>, so a prefix would pass even if resolve()
+        // ignored the environment variable entirely and fell through to the
+        // production default — the exact defect this task exists to
+        // prevent. Comparing against the live variable pins the one thing
+        // that must hold: base() returns what the override says, verbatim.
+        let override_value =
+            std::env::var("GOAMP_NODE_BASE").expect("stand::ensure() sets GOAMP_NODE_BASE");
+        assert_eq!(
+            b, override_value,
+            "base() must return the override verbatim"
         );
     }
 }
