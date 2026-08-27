@@ -4,6 +4,13 @@
 //! subsystem with a comment per group: this list is read far more often
 //! than it is written, and an alphabetical soup of 100 entries tells a
 //! reader nothing about which feature a case belongs to.
+//!
+//! A single flat `vec![]` (rather than the spec's sketch of `cases()`
+//! assembled from per-subsystem lists) is a deliberate choice at the
+//! current size — 11 entries reads fine as one list. The first cycle that
+//! pushes this past roughly 30 entries should split it into per-subsystem
+//! lists and assemble them here, or this comment's intent is lost and the
+//! list just keeps growing flat.
 
 use serde_json::json;
 

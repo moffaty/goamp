@@ -7,7 +7,10 @@
 
 /// The port the sidecar listens on. `node.rs` passes this to the spawned
 /// process as `--api-port`, so the value the app dials and the value the
-/// sidecar binds can never disagree.
+/// sidecar binds agree — as long as no override is set. Once `GOAMP_NODE_BASE`
+/// is set, `base()` below stops deriving from this function while `node.rs`
+/// still spawns the sidecar on this port, so the two *can* disagree — which
+/// is exactly what happens under the gate.
 pub fn port() -> u16 {
     7472
 }

@@ -34,9 +34,16 @@ mod verify;
 
 /// Every state the production builder manages, minus `Db`.
 ///
-/// Both `run()` and the verification harness's `mock_app()` call this, so a
-/// state added to production cannot silently go missing from the gate — the
-/// two builders agree by construction rather than by anyone remembering.
+/// Both `run()` and the verification harness's `mock_app()` call this, so
+/// for the states registered *inside this function* the two builders agree
+/// by construction rather than by anyone remembering — there is nothing to
+/// drift among the calls listed here. That guarantee is scoped to this
+/// function's body, not to `run()` as a whole: nothing stops a future change
+/// from adding a `.manage(X)` directly to `run()`'s builder chain instead of
+/// here, and if that happens the mock silently falls behind again, with the
+/// same per-command runtime panic as before this function existed. A parser
+/// guard asserting `lib.rs` has no `.manage(` outside this function would
+/// close that gap; deferred to a later cycle.
 ///
 /// `Db` is deliberately not here, and is the single documented difference
 /// between the two builders: production opens a file under the app data

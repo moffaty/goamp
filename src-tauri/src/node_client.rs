@@ -33,6 +33,16 @@ pub fn start(app: AppHandle) {
 
     tauri::async_runtime::spawn(async move {
         loop {
+            // Deliberately not routed through `node_addr::base()`: this WS
+            // listener is not a Tauri command, sits outside the verification
+            // gate, and a `ws_base()` accessor is deferred to the p2p cycle.
+            // It still dials the `localhost` spelling `node_addr`'s module
+            // doc says was reduced to "one accessor" — that claim covers the
+            // HTTP sites, not this one, and this dial still inherits the
+            // `localhost`->`::1` resolution risk those were pinned to
+            // `127.0.0.1` to avoid. Don't "fix" this by routing it through
+            // `node_addr` without also giving it its own override; don't
+            // assume `node_addr`'s doc comment already covers it either.
             match tokio_tungstenite::connect_async(format!(
                 "ws://localhost:{}/events",
                 crate::node_addr::port()
