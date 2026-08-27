@@ -150,7 +150,10 @@ pub fn set_track_like<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn remove_track_like(app: tauri::AppHandle, canonical_id: String) -> Result<(), String> {
+pub fn remove_track_like<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    canonical_id: String,
+) -> Result<(), String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     remove_like(&conn, &canonical_id);
@@ -158,7 +161,10 @@ pub fn remove_track_like(app: tauri::AppHandle, canonical_id: String) -> Result<
 }
 
 #[tauri::command]
-pub fn get_track_stats(app: tauri::AppHandle, canonical_id: String) -> Result<ListenStats, String> {
+pub fn get_track_stats<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    canonical_id: String,
+) -> Result<ListenStats, String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     Ok(ListenStats {

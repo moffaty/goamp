@@ -65,7 +65,7 @@ pub fn setup(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn update_media_metadata(app: AppHandle, title: String, artist: String) {
+pub fn update_media_metadata<R: tauri::Runtime>(app: AppHandle<R>, title: String, artist: String) {
     let state = app.state::<MediaControlsState>();
     let mut guard = state.controls.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(controls) = guard.as_mut() {
@@ -78,7 +78,7 @@ pub fn update_media_metadata(app: AppHandle, title: String, artist: String) {
 }
 
 #[tauri::command]
-pub fn update_media_playback(app: AppHandle, playing: bool) {
+pub fn update_media_playback<R: tauri::Runtime>(app: AppHandle<R>, playing: bool) {
     let state = app.state::<MediaControlsState>();
     let mut guard = state.controls.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(controls) = guard.as_mut() {

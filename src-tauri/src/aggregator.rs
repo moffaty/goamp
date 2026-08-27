@@ -110,7 +110,7 @@ pub async fn fetch_peer_profiles(port: u16) -> Result<Vec<(String, String)>, Str
 // ─── Tauri commands ───
 
 #[tauri::command]
-pub async fn sync_profile(app: tauri::AppHandle) -> Result<u32, String> {
+pub async fn sync_profile<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<u32, String> {
     let db = app.state::<crate::db::Db>();
     let profile = {
         let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -124,8 +124,8 @@ pub async fn sync_profile(app: tauri::AppHandle) -> Result<u32, String> {
 }
 
 #[tauri::command]
-pub fn get_recommendations(
-    app: tauri::AppHandle,
+pub fn get_recommendations<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     limit: Option<u32>,
 ) -> Result<Vec<RecEntry>, String> {
     let db = app.state::<crate::db::Db>();

@@ -193,8 +193,8 @@ pub fn get_hybrid_recommendations<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub async fn get_coldstart_recommendations(
-    app: tauri::AppHandle,
+pub async fn get_coldstart_recommendations<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     limit: Option<u32>,
@@ -254,8 +254,8 @@ pub fn list_mood_channels<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn create_mood_channel(
-    app: tauri::AppHandle,
+pub fn create_mood_channel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     name: String,
     description: String,
 ) -> Result<MoodChannel, String> {
@@ -279,8 +279,8 @@ pub fn create_mood_channel(
 }
 
 #[tauri::command]
-pub fn add_seed_track(
-    app: tauri::AppHandle,
+pub fn add_seed_track<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     channel_id: String,
     canonical_id: String,
 ) -> Result<(), String> {
@@ -311,7 +311,10 @@ pub fn add_seed_track(
 }
 
 #[tauri::command]
-pub fn delete_mood_channel(app: tauri::AppHandle, channel_id: String) -> Result<(), String> {
+pub fn delete_mood_channel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    channel_id: String,
+) -> Result<(), String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
 

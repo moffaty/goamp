@@ -66,7 +66,7 @@ fn queue_count(db: &Db) -> u32 {
 // ─── Last.fm commands ───
 
 #[tauri::command]
-pub fn lastfm_get_auth_url(app: tauri::AppHandle) -> Result<String, String> {
+pub fn lastfm_get_auth_url<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<String, String> {
     let db = app.state::<Db>();
     let api_key = db
         .get_setting(LASTFM_API_KEY_SETTING)
@@ -75,7 +75,10 @@ pub fn lastfm_get_auth_url(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn lastfm_auth(app: tauri::AppHandle, token: String) -> Result<LastfmSession, String> {
+pub async fn lastfm_auth<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    token: String,
+) -> Result<LastfmSession, String> {
     let db = app.state::<Db>();
     let api_key = db
         .get_setting(LASTFM_API_KEY_SETTING)
@@ -115,8 +118,8 @@ pub async fn lastfm_auth(app: tauri::AppHandle, token: String) -> Result<LastfmS
 }
 
 #[tauri::command]
-pub async fn lastfm_now_playing(
-    app: tauri::AppHandle,
+pub async fn lastfm_now_playing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     duration: Option<u32>,
@@ -167,8 +170,8 @@ pub async fn lastfm_now_playing(
 }
 
 #[tauri::command]
-pub async fn lastfm_scrobble(
-    app: tauri::AppHandle,
+pub async fn lastfm_scrobble<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     timestamp: u64,
@@ -244,8 +247,8 @@ pub async fn lastfm_scrobble(
 }
 
 #[tauri::command]
-pub fn lastfm_save_settings(
-    app: tauri::AppHandle,
+pub fn lastfm_save_settings<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     api_key: String,
     secret: String,
 ) -> Result<(), String> {
@@ -256,7 +259,9 @@ pub fn lastfm_save_settings(
 }
 
 #[tauri::command]
-pub fn lastfm_get_status(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub fn lastfm_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
     let db = app.state::<Db>();
     Ok(db.get_setting(LASTFM_SESSION_SETTING))
 }
@@ -264,8 +269,8 @@ pub fn lastfm_get_status(app: tauri::AppHandle) -> Result<Option<String>, String
 // ─── ListenBrainz commands ───
 
 #[tauri::command]
-pub async fn listenbrainz_save_token(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_save_token<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     token: String,
 ) -> Result<String, String> {
     // Validate token
@@ -302,13 +307,15 @@ pub async fn listenbrainz_save_token(
 }
 
 #[tauri::command]
-pub fn listenbrainz_get_status(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub fn listenbrainz_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
     let db = app.state::<Db>();
     Ok(db.get_setting(LB_USERNAME_SETTING))
 }
 
 #[tauri::command]
-pub fn listenbrainz_logout(app: tauri::AppHandle) -> Result<(), String> {
+pub fn listenbrainz_logout<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute("DELETE FROM settings WHERE key LIKE 'listenbrainz_%'", []);
@@ -316,8 +323,8 @@ pub fn listenbrainz_logout(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn listenbrainz_now_playing(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_now_playing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
 ) -> Result<(), String> {
@@ -350,8 +357,8 @@ pub async fn listenbrainz_now_playing(
 }
 
 #[tauri::command]
-pub async fn listenbrainz_scrobble(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_scrobble<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     timestamp: u64,
@@ -413,7 +420,9 @@ pub async fn listenbrainz_scrobble(
 // ─── Scrobble queue ───
 
 #[tauri::command]
-pub fn scrobble_get_status(app: tauri::AppHandle) -> Result<ScrobbleStatus, String> {
+pub fn scrobble_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<ScrobbleStatus, String> {
     let db = app.state::<Db>();
     Ok(ScrobbleStatus {
         lastfm: db.get_setting(LASTFM_SESSION_SETTING).is_some(),
@@ -423,7 +432,9 @@ pub fn scrobble_get_status(app: tauri::AppHandle) -> Result<ScrobbleStatus, Stri
 }
 
 #[tauri::command]
-pub async fn scrobble_flush_queue(app: tauri::AppHandle) -> Result<u32, String> {
+pub async fn scrobble_flush_queue<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<u32, String> {
     let db = app.state::<Db>();
 
     // Read pending items (max 50 per flush)

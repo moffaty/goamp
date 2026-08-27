@@ -171,8 +171,8 @@ pub async fn musicbrainz_lookup(
 
 /// Tauri command: resolve track identity with optional MusicBrainz lookup.
 #[tauri::command]
-pub async fn resolve_track_id(
-    app: tauri::AppHandle,
+pub async fn resolve_track_id<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     source: String,
     source_id: String,
     artist: String,

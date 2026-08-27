@@ -37,7 +37,7 @@ struct YtDlpThumb {
     url: Option<String>,
 }
 
-fn cache_dir(app: &tauri::AppHandle) -> PathBuf {
+fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let base = app
         .path()
         .app_cache_dir()
@@ -48,7 +48,7 @@ fn cache_dir(app: &tauri::AppHandle) -> PathBuf {
 }
 
 /// Directory for managed binaries (yt-dlp etc)
-fn bin_dir(app: &tauri::AppHandle) -> PathBuf {
+fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let dir = app
         .path()
         .app_data_dir()
@@ -67,7 +67,7 @@ fn ytdlp_filename() -> &'static str {
 }
 
 /// Find yt-dlp: next to exe → app_data/bin → system PATH
-fn find_ytdlp(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
     let name = ytdlp_filename();
 
     // Next to executable
@@ -112,7 +112,7 @@ fn download_url() -> &'static str {
 }
 
 /// Download yt-dlp from GitHub releases into app_data/bin/
-async fn download_ytdlp(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+async fn download_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let dest = bin_dir(app).join(ytdlp_filename());
     let url = download_url();
 
@@ -152,7 +152,7 @@ async fn download_ytdlp(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Get yt-dlp path, downloading if necessary
-async fn ensure_ytdlp(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+async fn ensure_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     if let Some(path) = find_ytdlp(app) {
         return Ok(path);
     }
@@ -173,7 +173,10 @@ fn new_command(program: &PathBuf) -> tokio::process::Command {
     cmd
 }
 
-async fn run_ytdlp(app: &tauri::AppHandle, args: &[&str]) -> Result<std::process::Output, String> {
+async fn run_ytdlp<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    args: &[&str],
+) -> Result<std::process::Output, String> {
     let ytdlp = ensure_ytdlp(app).await?;
     eprintln!("[GOAMP] yt-dlp: {} {:?}", ytdlp.display(), args);
 
@@ -192,8 +195,8 @@ async fn run_ytdlp(app: &tauri::AppHandle, args: &[&str]) -> Result<std::process
 }
 
 #[tauri::command]
-pub async fn search_youtube(
-    app: tauri::AppHandle,
+pub async fn search_youtube<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     query: String,
     limit: Option<u32>,
     source: Option<String>,
@@ -295,8 +298,8 @@ fn parse_entries(stdout: &str, src: &str) -> Vec<YoutubeResult> {
 /// SoundCloud sets return nothing useful under `--flat-playlist`. Source is inferred
 /// from the URL host, so cross-profile re-uploads import the same way.
 #[tauri::command]
-pub async fn import_playlist(
-    app: tauri::AppHandle,
+pub async fn import_playlist<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     url: String,
 ) -> Result<Vec<YoutubeResult>, String> {
     let src = infer_source(&url);
@@ -393,14 +396,14 @@ fn parse_seed_enabled(v: Option<String>) -> bool {
     matches!(v.as_deref(), Some("1"))
 }
 
-fn seed_enabled(app: &tauri::AppHandle) -> bool {
+fn seed_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     let db = app.state::<Db>();
     parse_seed_enabled(db.get_setting(SEED_ENABLED_SETTING))
 }
 
 /// Fire-and-forget seed so the download command returns immediately. No-op when
 /// the user hasn't opted into seeding (default) or when there's no content id.
-fn spawn_provide(app: &tauri::AppHandle, track_id: String, path: String) {
+fn spawn_provide<R: tauri::Runtime>(app: &tauri::AppHandle<R>, track_id: String, path: String) {
     if track_id.is_empty() || !seed_enabled(app) {
         return;
     }
@@ -409,7 +412,10 @@ fn spawn_provide(app: &tauri::AppHandle, track_id: String, path: String) {
 
 /// Enable/disable P2P seeding of downloaded tracks (persisted).
 #[tauri::command]
-pub fn set_seed_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+pub fn set_seed_enabled<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    enabled: bool,
+) -> Result<(), String> {
     app.state::<Db>()
         .set_setting(SEED_ENABLED_SETTING, if enabled { "1" } else { "0" });
     Ok(())
@@ -455,8 +461,8 @@ async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
 /// `url` is any yt-dlp page URL, or a bare YouTube video id. `track_id` is the
 /// P2P content id to seed under (empty = don't seed). Returns the saved path.
 #[tauri::command]
-pub async fn download_track(
-    app: tauri::AppHandle,
+pub async fn download_track<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     url: String,
     title: String,
     artist: String,
@@ -542,7 +548,10 @@ fn sweep_sidecar_images(base: &std::path::Path) {
 
 /// Extract audio from any yt-dlp supported URL (YouTube, SoundCloud, etc)
 #[tauri::command]
-pub async fn extract_audio_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
+pub async fn extract_audio_url<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    url: String,
+) -> Result<String, String> {
     let cache = cache_dir(&app);
     // Use URL hash as filename
     let hash = format!("{:x}", fnv_hash(&url));
@@ -636,7 +645,10 @@ pub fn cached_audio_path(app: &tauri::AppHandle, video_id: &str) -> Option<Strin
 }
 
 #[tauri::command]
-pub async fn extract_audio(app: tauri::AppHandle, video_id: String) -> Result<String, String> {
+pub async fn extract_audio<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    video_id: String,
+) -> Result<String, String> {
     let cache = cache_dir(&app);
     eprintln!(
         "[GOAMP] extract_audio: video_id={}, cache={}",
@@ -749,8 +761,8 @@ pub async fn extract_audio(app: tauri::AppHandle, video_id: String) -> Result<St
 /// The returned URL is time-limited (~6h) — fine for immediate playback and
 /// for the autoplay queue, not for persistent saved playlists.
 #[tauri::command]
-pub async fn extract_audio_stream_url(
-    app: tauri::AppHandle,
+pub async fn extract_audio_stream_url<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     input: String,
 ) -> Result<String, String> {
     let url = if input.contains("://") {
@@ -791,7 +803,10 @@ const YT_COOKIES_SETTING: &str = "youtube_cookies_path";
 
 /// Save YouTube cookies file path to settings
 #[tauri::command]
-pub fn youtube_set_cookies(app: tauri::AppHandle, path: String) -> Result<(), String> {
+pub fn youtube_set_cookies<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    path: String,
+) -> Result<(), String> {
     let db = app.state::<Db>();
     db.set_setting(YT_COOKIES_SETTING, &path);
     Ok(())
@@ -799,20 +814,22 @@ pub fn youtube_set_cookies(app: tauri::AppHandle, path: String) -> Result<(), St
 
 /// Get saved YouTube cookies path
 #[tauri::command]
-pub fn youtube_get_cookies(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub fn youtube_get_cookies<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
     let db = app.state::<Db>();
     Ok(db.get_setting(YT_COOKIES_SETTING).filter(|s| !s.is_empty()))
 }
 
 /// Clear YouTube cookies
 #[tauri::command]
-pub fn youtube_clear_cookies(app: tauri::AppHandle) -> Result<(), String> {
+pub fn youtube_clear_cookies<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let db = app.state::<Db>();
     db.set_setting(YT_COOKIES_SETTING, "");
     Ok(())
 }
 
-fn cookies_args(app: &tauri::AppHandle) -> Vec<String> {
+fn cookies_args<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<String> {
     let db = app.state::<Db>();
     if let Some(path) = db.get_setting(YT_COOKIES_SETTING) {
         if !path.is_empty() && std::path::Path::new(&path).exists() {
@@ -826,8 +843,8 @@ fn cookies_args(app: &tauri::AppHandle) -> Vec<String> {
 
 /// Fetch playlist metadata (title + track list) from a YouTube playlist URL
 #[tauri::command]
-pub async fn youtube_get_playlist(
-    app: tauri::AppHandle,
+pub async fn youtube_get_playlist<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     url: String,
 ) -> Result<Vec<YoutubeResult>, String> {
     let mut args: Vec<String> = cookies_args(&app);
