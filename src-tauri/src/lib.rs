@@ -30,6 +30,30 @@ mod tray;
 #[cfg(test)]
 mod verify;
 
+/// Every state the production builder manages, minus `Db`.
+///
+/// Both `run()` and the verification harness's `mock_app()` call this, so a
+/// state added to production cannot silently go missing from the gate — the
+/// two builders agree by construction rather than by anyone remembering.
+///
+/// `Db` is deliberately not here, and is the single documented difference
+/// between the two builders: production opens a file under the app data
+/// directory inside `db::init(app)`, the mock opens `db::test_db()` in
+/// memory.
+pub fn manage_shared_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    let builder = builder
+        .manage(radio::RadioStreamState::new())
+        .manage(node::NodeProcess::new());
+
+    // Production registers this only off Android, and the mock must carry the
+    // same condition — otherwise `update_media_metadata` panics on the one
+    // platform where the state is absent.
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.manage(media_keys::MediaControlsState::new());
+
+    builder
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let dsn = option_env!("GOAMP_SENTRY_DSN")
@@ -41,23 +65,16 @@ pub fn run() {
         ..Default::default()
     });
 
-    let mut builder = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
-        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle)
-        .manage(radio::RadioStreamState::new())
-        .manage(node::NodeProcess::new());
+        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
 
-    #[cfg(not(target_os = "android"))]
-    {
-        builder = builder.manage(media_keys::MediaControlsState::new());
-    }
-
-    builder
+    manage_shared_state(builder)
         .invoke_handler(tauri::generate_handler![
             commands::account::account_create,
             commands::account::account_current,

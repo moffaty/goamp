@@ -31,30 +31,35 @@ pub const GATE_COMMANDS: &[&str] = &[
     // `src/settings/FeatureFlagsPanel.ts`.
     "list_mood_channels",
     "list_tag_weights",
+    // The first command gated that reaches for a managed state other than
+    // `Db` (`app.state::<RadioStreamState>()`). It is here to keep
+    // `manage_shared_state` honest: drop a state from that function and this
+    // command panics rather than failing quietly.
+    "radio_now_playing",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
 pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-    let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![
-            crate::feature_flags::feature_flags_list,
-            crate::commands::playlists::list_playlists,
-            crate::charts::get_top_tracks_cmd,
-            crate::charts::get_community_charts_cmd,
-            crate::recommend::get_hybrid_recommendations,
-            crate::history::record_track_listen,
-            crate::history::get_liked_tracks,
-            crate::taste_profile::build_profile,
-            crate::commands::mood::record_track_signal,
-            crate::history::set_track_like,
-            crate::commands::playlists::load_session,
-            crate::commands::youtube::get_seed_enabled,
-            crate::recommend::list_mood_channels,
-            crate::commands::mood::list_tag_weights,
-        ])
-        .manage(crate::db::test_db())
-        .build(mock_context(noop_assets()))
-        .expect("failed to build mock app");
+    let app = crate::manage_shared_state(mock_builder().invoke_handler(tauri::generate_handler![
+        crate::feature_flags::feature_flags_list,
+        crate::commands::playlists::list_playlists,
+        crate::charts::get_top_tracks_cmd,
+        crate::charts::get_community_charts_cmd,
+        crate::recommend::get_hybrid_recommendations,
+        crate::history::record_track_listen,
+        crate::history::get_liked_tracks,
+        crate::taste_profile::build_profile,
+        crate::commands::mood::record_track_signal,
+        crate::history::set_track_like,
+        crate::commands::playlists::load_session,
+        crate::commands::youtube::get_seed_enabled,
+        crate::recommend::list_mood_channels,
+        crate::commands::mood::list_tag_weights,
+        crate::radio::radio_now_playing,
+    ]))
+    .manage(crate::db::test_db())
+    .build(mock_context(noop_assets()))
+    .expect("failed to build mock app");
 
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -139,5 +144,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `radio_now_playing` reaches for `RadioStreamState` inside its body via
+    /// `app.state::<RadioStreamState>()`, which panics when that state was
+    /// never managed. Production manages it; the mock must too, or every
+    /// radio command is one `.state()` call away from killing the test
+    /// process. This test is the proof that both builders agree.
+    #[test]
+    fn a_command_reaching_for_managed_state_answers_in_the_mock() {
+        let (_app, webview) = mock_app();
+
+        let res = invoke(&webview, "radio_now_playing", serde_json::json!({}))
+            .expect("radio_now_playing must succeed with nothing playing");
+
+        assert!(
+            res.is_null(),
+            "nothing is playing, so the response must be null, got {res}"
+        );
     }
 }
