@@ -36,6 +36,10 @@ pub const GATE_COMMANDS: &[&str] = &[
     // `manage_shared_state` honest: drop a state from that function and this
     // command panics rather than failing quietly.
     "radio_now_playing",
+    // The first gated command that touches the filesystem. It reads the
+    // segment cache, so it exercises both the managed `RadioStreamState` and
+    // the temp-root redirect without needing a recorded audio fixture.
+    "radio_list_cached",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
@@ -56,6 +60,7 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::recommend::list_mood_channels,
         crate::commands::mood::list_tag_weights,
         crate::radio::radio_now_playing,
+        crate::radio::radio_list_cached,
     ]))
     .manage(crate::db::test_db())
     .build(mock_context(noop_assets()))
@@ -161,6 +166,23 @@ mod tests {
         assert!(
             res.is_null(),
             "nothing is playing, so the response must be null, got {res}"
+        );
+    }
+
+    /// A filesystem-touching command answers over IPC, and it does so inside
+    /// the temporary root rather than the developer's home directory.
+    #[test]
+    fn a_filesystem_command_answers_inside_the_temp_root() {
+        crate::verify::tempdirs::ensure();
+        let (_app, webview) = mock_app();
+
+        let res = invoke(&webview, "radio_list_cached", serde_json::json!({}))
+            .expect("radio_list_cached must succeed with an empty cache");
+
+        let rows = res.as_array().expect("the cached-segment list is an array");
+        assert!(
+            rows.is_empty(),
+            "a fresh temp root has no cached segments, got {rows:?}"
         );
     }
 }

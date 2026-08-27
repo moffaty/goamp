@@ -6,3 +6,4 @@ pub mod harness;
 pub mod registration;
 pub mod scenarios;
 pub mod stand;
+pub mod tempdirs;
