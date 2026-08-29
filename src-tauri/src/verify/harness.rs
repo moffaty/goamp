@@ -42,6 +42,19 @@ pub const GATE_COMMANDS: &[&str] = &[
     // filesystem — the temp-root redirect is proven separately, by
     // `tempdirs.rs`'s test against Tauri's own `app_cache_dir()`.
     "radio_list_cached",
+    // The playlists cycle. All 12 take `State<Db>`, so none needed
+    // genericization — the foundation's pass did not touch this file.
+    // `list_playlists` and `load_session` are already above.
+    "create_playlist",
+    "get_playlist_tracks",
+    "add_track_to_playlist",
+    "remove_track_from_playlist",
+    "delete_playlist",
+    "save_session",
+    "rename_track",
+    "list_genres",
+    "get_tracks_by_genre",
+    "update_track_source",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
@@ -70,6 +83,16 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::commands::mood::list_tag_weights,
         crate::radio::radio_now_playing,
         crate::radio::radio_list_cached,
+        crate::commands::playlists::create_playlist,
+        crate::commands::playlists::get_playlist_tracks,
+        crate::commands::playlists::add_track_to_playlist,
+        crate::commands::playlists::remove_track_from_playlist,
+        crate::commands::playlists::delete_playlist,
+        crate::commands::playlists::save_session,
+        crate::commands::playlists::rename_track,
+        crate::commands::playlists::list_genres,
+        crate::commands::playlists::get_tracks_by_genre,
+        crate::commands::playlists::update_track_source,
         // Not a `GATE_COMMANDS` entry — registered so
         // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
         // (`track_id.rs`) can drive it over real IPC to prove the stand
