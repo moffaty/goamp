@@ -54,16 +54,45 @@ fn seed(
     }
 }
 
-/// `build_profile` stamps its response with `chrono::Utc::now()` (see
-/// `taste_profile.rs`), so the raw response can never be byte-stable across
-/// two test runs — not even two runs with an unchanged backend. Golden files
-/// are meant to catch real drift, not the wall clock, so pin any
-/// `generated_at` field to a fixed sentinel before writing or comparing.
+/// Fields that cannot be byte-stable across two runs: uuids from
+/// `Uuid::new_v4()`, timestamps from `SystemTime::now()`, and
+/// `build_profile`'s `generated_at`.
+const VOLATILE_KEYS: &[&str] = &["id", "created_at", "updated_at", "generated_at"];
+
+/// Pins volatile fields to fixed sentinels, at every depth, so a golden
+/// records a response's *shape* rather than the wall clock and a random
+/// number generator.
+///
+/// The sentinel keeps the original JSON type — a string becomes
+/// `"<pinned>"`, a number becomes `0` — so a field that changes from a
+/// string id to a numeric one still reads as drift.
+///
+/// **What this deliberately gives up.** With every `id` pinned to one
+/// sentinel, a golden can no longer see that two rows received *different*
+/// ids. That is a behavioural property, and it belongs in a scenario:
+/// `verify::scenarios::playlists` asserts it directly. A golden that tried
+/// to carry it would be pinning a random number generator, which is how a
+/// suite becomes flaky rather than how it becomes thorough.
 fn normalize(mut value: serde_json::Value) -> serde_json::Value {
-    if let Some(obj) = value.as_object_mut() {
-        if obj.contains_key("generated_at") {
-            obj.insert("generated_at".to_string(), serde_json::json!(0));
+    match &mut value {
+        serde_json::Value::Object(obj) => {
+            for (key, slot) in obj.iter_mut() {
+                if VOLATILE_KEYS.contains(&key.as_str()) {
+                    *slot = match slot {
+                        serde_json::Value::String(_) => serde_json::json!("<pinned>"),
+                        _ => serde_json::json!(0),
+                    };
+                } else {
+                    *slot = normalize(slot.take());
+                }
+            }
         }
+        serde_json::Value::Array(items) => {
+            for item in items.iter_mut() {
+                *item = normalize(item.take());
+            }
+        }
+        _ => {}
     }
     value
 }
@@ -182,6 +211,71 @@ fn golden_index_matches_the_individual_files() {
         assert_eq!(
             &file_value, index_value,
             "index.json[\"{cmd}\"] no longer matches e2e/golden/{cmd}.json — run `make verify-golden`"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+
+    /// The recorder must pin volatile fields wherever they appear — inside
+    /// arrays and nested objects, not just at the top level of one object.
+    /// Everything else must survive untouched, or a golden stops recording
+    /// the shape it exists to record.
+    #[test]
+    fn normalize_pins_volatile_fields_at_every_depth() {
+        let input = serde_json::json!([
+            {
+                "id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "name": "One",
+                "created_at": 1_700_000_000,
+                "updated_at": 1_700_000_005,
+                "track_count": 0
+            },
+            {
+                "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+                "name": "Two",
+                "created_at": 1_700_000_001,
+                "updated_at": 1_700_000_009,
+                "track_count": 1,
+                "tracks": [
+                    { "id": "9c5b94b1-35ad-49bb-b118-8e8fc24abf80", "position": 0, "title": "Roads" }
+                ]
+            }
+        ]);
+
+        let expected = serde_json::json!([
+            {
+                "id": "<pinned>",
+                "name": "One",
+                "created_at": 0,
+                "updated_at": 0,
+                "track_count": 0
+            },
+            {
+                "id": "<pinned>",
+                "name": "Two",
+                "created_at": 0,
+                "updated_at": 0,
+                "track_count": 1,
+                "tracks": [
+                    { "id": "<pinned>", "position": 0, "title": "Roads" }
+                ]
+            }
+        ]);
+
+        assert_eq!(normalize(input), expected);
+    }
+
+    /// A pinned value keeps its JSON type, so a field that changes from a
+    /// string id to a numeric one still shows up as drift.
+    #[test]
+    fn normalize_preserves_the_type_of_what_it_pins() {
+        let pinned = normalize(serde_json::json!({ "id": 42, "generated_at": "yesterday" }));
+        assert_eq!(
+            pinned,
+            serde_json::json!({ "id": 0, "generated_at": "<pinned>" })
         );
     }
 }
