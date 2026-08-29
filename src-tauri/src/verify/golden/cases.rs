@@ -66,6 +66,41 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
 /// `mock_app()` is proven (by this file's tests) to accept.
 pub(crate) fn write_command_cases() -> Vec<(&'static str, serde_json::Value)> {
     vec![
+        // --- playlists (writes: Result<(), String>, nothing to pin but the
+        // argument shape) ---
+        (
+            "save_session",
+            json!({
+                "tracks": [{
+                    "title": "Session Track",
+                    "artist": "Session Artist",
+                    "duration": 200.0,
+                    "source": "local",
+                    "source_id": "args-shape-session",
+                }],
+            }),
+        ),
+        (
+            "rename_track",
+            json!({
+                "trackId": "seed-track-1",
+                "title": "Renamed Title",
+                "artist": "Renamed Artist",
+            }),
+        ),
+        (
+            "update_track_source",
+            json!({
+                "trackId": "seed-track-1",
+                "source": "youtube",
+                "sourceId": "dQw4w9WgXcQ",
+            }),
+        ),
+        (
+            "remove_track_from_playlist",
+            json!({ "trackId": "seed-track-2" }),
+        ),
+        ("delete_playlist", json!({ "playlistId": "seed-playlist" })),
         (
             "record_track_listen",
             json!({

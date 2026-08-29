@@ -13,6 +13,9 @@
   "create_playlist": {
     "name": "Recorder Playlist"
   },
+  "delete_playlist": {
+    "playlistId": "seed-playlist"
+  },
   "feature_flags_list": {},
   "get_community_charts_cmd": {
     "limit": 50
@@ -53,8 +56,32 @@
     "scope": "global",
     "signal": 1
   },
+  "remove_track_from_playlist": {
+    "trackId": "seed-track-2"
+  },
+  "rename_track": {
+    "artist": "Renamed Artist",
+    "title": "Renamed Title",
+    "trackId": "seed-track-1"
+  },
+  "save_session": {
+    "tracks": [
+      {
+        "artist": "Session Artist",
+        "duration": 200,
+        "source": "local",
+        "source_id": "args-shape-session",
+        "title": "Session Track"
+      }
+    ]
+  },
   "set_track_like": {
     "canonicalId": "args-shape-track",
     "liked": true
+  },
+  "update_track_source": {
+    "source": "youtube",
+    "sourceId": "dQw4w9WgXcQ",
+    "trackId": "seed-track-1"
   }
 }
