@@ -119,28 +119,28 @@
   "list_mood_channels": [
     {
       "description": "Relaxing and ambient music",
-      "id": "calm",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Calm",
       "seed_tracks": []
     },
     {
       "description": "New tracks from recommendations",
-      "id": "discovery",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Discovery",
       "seed_tracks": []
     },
     {
       "description": "Upbeat and driving tracks",
-      "id": "energetic",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Energetic",
       "seed_tracks": []
     },
     {
       "description": "Music for concentration",
-      "id": "focus",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Focus",
       "seed_tracks": []
