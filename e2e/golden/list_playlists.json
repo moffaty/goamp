@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "created_at": 0,
+    "id": "<pinned>",
+    "name": "Seeded Playlist",
+    "track_count": 2,
+    "updated_at": 0
+  }
+]

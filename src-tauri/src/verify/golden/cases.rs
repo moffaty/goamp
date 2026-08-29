@@ -32,6 +32,30 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
         ("get_seed_enabled", json!({})),
         ("list_mood_channels", json!({})),
         ("list_tag_weights", json!({ "scope": "global" })),
+        // --- playlists ---
+        // Order matters: the recorder runs these in sequence against one
+        // database, so the two entries that MUTATE state come last and
+        // everything above them sees exactly the seeded state.
+        (
+            "get_playlist_tracks",
+            json!({ "playlistId": "seed-playlist" }),
+        ),
+        ("list_genres", json!({})),
+        ("get_tracks_by_genre", json!({ "genre": "Electronic" })),
+        (
+            "add_track_to_playlist",
+            json!({
+                "playlistId": "seed-playlist",
+                "track": {
+                    "title": "Teardrop",
+                    "artist": "Massive Attack",
+                    "duration": 330.0,
+                    "source": "local",
+                    "source_id": "seed-track-3",
+                },
+            }),
+        ),
+        ("create_playlist", json!({ "name": "Recorder Playlist" })),
     ]
 }
 

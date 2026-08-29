@@ -1,5 +1,18 @@
 {
+  "add_track_to_playlist": {
+    "playlistId": "seed-playlist",
+    "track": {
+      "artist": "Massive Attack",
+      "duration": 330,
+      "source": "local",
+      "source_id": "seed-track-3",
+      "title": "Teardrop"
+    }
+  },
   "build_profile": {},
+  "create_playlist": {
+    "name": "Recorder Playlist"
+  },
   "feature_flags_list": {},
   "get_community_charts_cmd": {
     "limit": 50
@@ -8,11 +21,18 @@
     "limit": 20
   },
   "get_liked_tracks": {},
+  "get_playlist_tracks": {
+    "playlistId": "seed-playlist"
+  },
   "get_seed_enabled": {},
   "get_top_tracks_cmd": {
     "limit": 50,
     "period": "all"
   },
+  "get_tracks_by_genre": {
+    "genre": "Electronic"
+  },
+  "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},
   "list_tag_weights": {

@@ -1,5 +1,6 @@
 use crate::verify::harness::{invoke, mock_app};
 use std::path::PathBuf;
+use tauri::Manager;
 
 mod cases;
 
@@ -52,6 +53,42 @@ fn seed(
             .unwrap_or_else(|e| panic!("seeding {id} failed: {e}"));
         }
     }
+
+    seed_playlist_rows(app);
+}
+
+/// Inserts a playlist with a known id and two tracks directly via SQL.
+///
+/// Called from both `seed` (which the response-golden test uses) and
+/// `argument_shapes_match_the_real_backend` (which runs its own fresh
+/// `mock_app()`). Both tests need the playlist to exist before they
+/// exercise `get_playlist_tracks` and `add_track_to_playlist`.
+///
+/// `create_playlist` generates a random uuid, so the seed cannot use the
+/// command — it inserts directly. Timestamps are fixed rather than `now()`
+/// for the same reason the goldens pin them.
+fn seed_playlist_rows(app: &tauri::App<tauri::test::MockRuntime>) {
+    let db = app.state::<crate::db::Db>();
+    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute(
+        "INSERT OR REPLACE INTO playlists (id, name, created_at, updated_at, position)
+         VALUES ('seed-playlist', 'Seeded Playlist', 1700000000, 1700000000, 1)",
+        [],
+    )
+    .expect("seeding a playlist must succeed");
+
+    for (id, position, title, artist, genre) in [
+        ("seed-track-1", 0, "Roads", "Portishead", "Trip-Hop"),
+        ("seed-track-2", 1, "Angel", "Massive Attack", "Electronic"),
+    ] {
+        conn.execute(
+            "INSERT OR REPLACE INTO playlist_tracks
+             (id, playlist_id, position, title, artist, duration, source, source_id, genre)
+             VALUES (?1, 'seed-playlist', ?2, ?3, ?4, 240.0, 'local', ?1, ?5)",
+            rusqlite::params![id, position, title, artist, genre],
+        )
+        .expect("seeding a playlist track must succeed");
+    }
 }
 
 /// Fields that cannot be byte-stable across two runs: uuids from
@@ -90,6 +127,20 @@ fn normalize(mut value: serde_json::Value) -> serde_json::Value {
         serde_json::Value::Array(items) => {
             for item in items.iter_mut() {
                 *item = normalize(item.take());
+            }
+        }
+        // Coerce whole-number floats (e.g. `330.0`) to integers (`330`).
+        // serde_json serialises f64 values with a trailing `.0` when they are
+        // whole numbers; Node's JSON.parse strips that suffix.  Without this
+        // step the index-builder round-trip produces `330` while the
+        // individual golden file still holds `330.0`, causing the
+        // `golden_index_matches_the_individual_files` assertion to fail even
+        // though the values are semantically identical.
+        serde_json::Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
+                    value = serde_json::Value::Number((f as i64).into());
+                }
             }
         }
         _ => {}
@@ -144,6 +195,7 @@ fn argument_shapes_match_the_real_backend() {
         "Arg Shape",
         "Fixture Track",
     );
+    seed_playlist_rows(&app);
 
     let regenerate = std::env::var("GOAMP_GOLDEN_REGENERATE").is_ok();
     std::fs::create_dir_all(args_dir()).expect("args dir is creatable");

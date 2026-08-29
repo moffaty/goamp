@@ -1,4 +1,18 @@
 {
+  "add_track_to_playlist": {
+    "album": "",
+    "artist": "Massive Attack",
+    "cover": "",
+    "duration": 330,
+    "genre": "",
+    "id": "<pinned>",
+    "original_artist": "",
+    "original_title": "",
+    "position": 2,
+    "source": "local",
+    "source_id": "seed-track-3",
+    "title": "Teardrop"
+  },
   "build_profile": {
     "generated_at": 0,
     "genre_weights": {},
@@ -29,6 +43,13 @@
     ],
     "total_listens": 4,
     "version": 1
+  },
+  "create_playlist": {
+    "created_at": 0,
+    "id": "<pinned>",
+    "name": "Recorder Playlist",
+    "track_count": 0,
+    "updated_at": 0
   },
   "feature_flags_list": [
     {
@@ -101,6 +122,36 @@
     ]
   ],
   "get_liked_tracks": [],
+  "get_playlist_tracks": [
+    {
+      "album": "",
+      "artist": "Portishead",
+      "cover": "",
+      "duration": 240,
+      "genre": "Trip-Hop",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 0,
+      "source": "local",
+      "source_id": "seed-track-1",
+      "title": "Roads"
+    },
+    {
+      "album": "",
+      "artist": "Massive Attack",
+      "cover": "",
+      "duration": 240,
+      "genre": "Electronic",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 1,
+      "source": "local",
+      "source_id": "seed-track-2",
+      "title": "Angel"
+    }
+  ],
   "get_seed_enabled": false,
   "get_top_tracks_cmd": [
     {
@@ -115,6 +166,26 @@
       "play_count": 1,
       "title": "Angel"
     }
+  ],
+  "get_tracks_by_genre": [
+    {
+      "album": "",
+      "artist": "Massive Attack",
+      "cover": "",
+      "duration": 240,
+      "genre": "Electronic",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 1,
+      "source": "local",
+      "source_id": "seed-track-2",
+      "title": "Angel"
+    }
+  ],
+  "list_genres": [
+    "Electronic",
+    "Trip-Hop"
   ],
   "list_mood_channels": [
     {
@@ -146,7 +217,15 @@
       "seed_tracks": []
     }
   ],
-  "list_playlists": [],
+  "list_playlists": [
+    {
+      "created_at": 0,
+      "id": "<pinned>",
+      "name": "Seeded Playlist",
+      "track_count": 2,
+      "updated_at": 0
+    }
+  ],
   "list_tag_weights": [],
   "load_session": []
 }

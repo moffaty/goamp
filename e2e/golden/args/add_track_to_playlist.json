@@ -1,0 +1,10 @@
+{
+  "playlistId": "seed-playlist",
+  "track": {
+    "artist": "Massive Attack",
+    "duration": 330.0,
+    "source": "local",
+    "source_id": "seed-track-3",
+    "title": "Teardrop"
+  }
+}

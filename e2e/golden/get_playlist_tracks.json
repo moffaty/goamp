@@ -1,0 +1,30 @@
+[
+  {
+    "album": "",
+    "artist": "Portishead",
+    "cover": "",
+    "duration": 240,
+    "genre": "Trip-Hop",
+    "id": "<pinned>",
+    "original_artist": "",
+    "original_title": "",
+    "position": 0,
+    "source": "local",
+    "source_id": "seed-track-1",
+    "title": "Roads"
+  },
+  {
+    "album": "",
+    "artist": "Massive Attack",
+    "cover": "",
+    "duration": 240,
+    "genre": "Electronic",
+    "id": "<pinned>",
+    "original_artist": "",
+    "original_title": "",
+    "position": 1,
+    "source": "local",
+    "source_id": "seed-track-2",
+    "title": "Angel"
+  }
+]
