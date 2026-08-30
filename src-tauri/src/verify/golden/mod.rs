@@ -55,6 +55,7 @@ fn seed(
     }
 
     seed_playlist_rows(app);
+    seed_scrobble_settings(app);
 }
 
 /// Inserts a playlist with a known id and two tracks directly via SQL.
@@ -89,6 +90,21 @@ fn seed_playlist_rows(app: &tauri::App<tauri::test::MockRuntime>) {
         )
         .expect("seeding a playlist track must succeed");
     }
+}
+
+/// Seeds the settings scrobble reads and Last.fm writes depend on. Called
+/// from both `seed` (for the response goldens) and
+/// `argument_shapes_match_the_real_backend` (so the Last.fm write commands
+/// reach the stand instead of erroring on a missing key). The values are
+/// fixed so the goldens are byte-stable; they are the stand's fake
+/// credentials, never real ones.
+fn seed_scrobble_settings<R: tauri::Runtime>(app: &tauri::App<R>) {
+    let db = app.state::<crate::db::Db>();
+    db.set_setting("lastfm_api_key", "stand-api-key");
+    db.set_setting("lastfm_secret", "stand-secret");
+    db.set_setting("lastfm_session_key", "seed-session-key");
+    db.set_setting("listenbrainz_token", "seed-lb-token");
+    db.set_setting("listenbrainz_username", "seed-lb-user");
 }
 
 /// Fields that cannot be byte-stable across two runs: uuids from
@@ -150,6 +166,7 @@ fn normalize(mut value: serde_json::Value) -> serde_json::Value {
 
 #[test]
 fn golden_matches_the_real_backend() {
+    crate::verify::stand::ensure();
     let (app, webview) = mock_app();
     seed(&app, &webview);
 
@@ -186,6 +203,7 @@ fn golden_matches_the_real_backend() {
 /// response to pin (`write_command_cases()`).
 #[test]
 fn argument_shapes_match_the_real_backend() {
+    crate::verify::stand::ensure();
     let (app, webview) = mock_app();
     crate::verify::harness::seed_identity(
         &app,
@@ -196,6 +214,7 @@ fn argument_shapes_match_the_real_backend() {
         "Fixture Track",
     );
     seed_playlist_rows(&app);
+    seed_scrobble_settings(&app);
 
     let regenerate = std::env::var("GOAMP_GOLDEN_REGENERATE").is_ok();
     std::fs::create_dir_all(args_dir()).expect("args dir is creatable");

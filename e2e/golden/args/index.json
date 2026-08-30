@@ -35,11 +35,20 @@
   "get_tracks_by_genre": {
     "genre": "Electronic"
   },
+  "lastfm_auth": {
+    "token": "stand-token"
+  },
+  "lastfm_get_auth_url": {},
+  "lastfm_get_status": {},
   "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},
   "list_tag_weights": {
     "scope": "global"
+  },
+  "listenbrainz_get_status": {},
+  "listenbrainz_save_token": {
+    "token": "stand-token"
   },
   "load_session": {},
   "record_track_listen": {
@@ -75,6 +84,8 @@
       }
     ]
   },
+  "scrobble_flush_queue": {},
+  "scrobble_get_status": {},
   "set_track_like": {
     "canonicalId": "args-shape-track",
     "liked": true

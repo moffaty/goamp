@@ -183,6 +183,12 @@
       "title": "Angel"
     }
   ],
+  "lastfm_auth": {
+    "key": "stand-key",
+    "name": "stand-user"
+  },
+  "lastfm_get_auth_url": "https://www.last.fm/api/auth/?api_key=stand-api-key",
+  "lastfm_get_status": "seed-session-key",
   "list_genres": [
     "Electronic",
     "Trip-Hop"
@@ -227,5 +233,13 @@
     }
   ],
   "list_tag_weights": [],
-  "load_session": []
+  "listenbrainz_get_status": "seed-lb-user",
+  "listenbrainz_save_token": "stand-user",
+  "load_session": [],
+  "scrobble_flush_queue": 0,
+  "scrobble_get_status": {
+    "lastfm": true,
+    "listenbrainz": true,
+    "queue_count": 0
+  }
 }
