@@ -6,3 +6,4 @@
 //! module is for behaviour.
 
 mod charts;
+mod playlists;
