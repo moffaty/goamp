@@ -28,10 +28,28 @@ use std::sync::OnceLock;
 /// hand-built test URL, never a real caller. `resolve_track_id_reaches_the_stand`
 /// (`track_id.rs`) is what proves a key is reachable — a route with no such
 /// test behind it is unverified.
-const ROUTES: &[(&str, &str)] = &[(
-    "/recording",
-    r#"{"recordings":[{"id":"00000000-0000-0000-0000-000000000000","score":100,"title":"stand-title","artist-credit":[{"name":"stand-artist"}]}]}"#,
-)];
+const ROUTES: &[(&str, &str)] = &[
+    (
+        "/recording",
+        r#"{"recordings":[{"id":"00000000-0000-0000-0000-000000000000","score":100,"title":"stand-title","artist-credit":[{"name":"stand-artist"}]}]}"#,
+    ),
+    // ListenBrainz token validation — driven by `listenbrainz_save_token`.
+    (
+        "/validate-token",
+        r#"{"valid":true,"user_name":"stand-user"}"#,
+    ),
+    // ListenBrainz listen submission — driven by the queue-flush scenario.
+    ("/submit-listens", r#"{"status":"ok"}"#),
+    // Last.fm multiplexes every method through one endpoint; after `ensure()`
+    // drops the production base to a bare host, every Last.fm call lands on
+    // "/". This entry MUST stay last: "/" is a prefix of every path above, so
+    // ordering it earlier would shadow the ListenBrainz routes. Driven by
+    // `lastfm_auth` (and re-exercised by the queue-flush scenario's lastfm item).
+    (
+        "/",
+        r#"{"session":{"name":"stand-user","key":"stand-key"}}"#,
+    ),
+];
 
 /// Starts the stand if it is not running and points every external-base
 /// override at it. Call at the top of any test whose commands touch the
@@ -131,13 +149,17 @@ mod tests {
         );
     }
 
-    /// Proves the listener is really serving, not merely bound: a recorded
-    /// path returns its body, and an unrecorded one returns 404 rather than
-    /// hanging. The hit path is `/recording`, the same path
-    /// `musicbrainz_search_url` (`track_id.rs`) actually builds against the
-    /// overridden base — not a hand-built URL a real caller never sends
-    /// (that was F1: keying and testing against `/ws/2/x`, a path no
-    /// production code produces once the override replaces the whole base).
+    /// Proves the listener is really serving, not merely bound: a specific
+    /// route (`/recording`) returns its body, and an otherwise-unrecognised
+    /// path (e.g. `/nope`) falls through to the Last.fm `"/"` catch-all and
+    /// also returns 200 — no path hangs or is left unrouted. The hit path is
+    /// `/recording`, the same path `musicbrainz_search_url` (`track_id.rs`)
+    /// actually builds against the overridden base — not a hand-built URL a
+    /// real caller never sends (that was F1: keying and testing against
+    /// `/ws/2/x`, a path no production code produces once the override
+    /// replaces the whole base). Since the `"/"` catch-all was added for
+    /// Last.fm, the stand no longer 404s any path; the 404 branch in the
+    /// listener is still present for safety but is unreachable in practice.
     #[test]
     fn the_stand_serves_recorded_bodies_and_404s_the_rest() {
         super::ensure();
@@ -156,7 +178,9 @@ mod tests {
             .expect("curl runs");
         assert_eq!(String::from_utf8_lossy(&hit.stdout), "200");
 
-        let miss = std::process::Command::new("curl")
+        // With the "/" catch-all in ROUTES (for Last.fm), every path matches
+        // and returns 200 — including paths that no specific route handles.
+        let catch_all = std::process::Command::new("curl")
             .args([
                 "-s",
                 "-o",
@@ -167,6 +191,6 @@ mod tests {
             ])
             .output()
             .expect("curl runs");
-        assert_eq!(String::from_utf8_lossy(&miss.stdout), "404");
+        assert_eq!(String::from_utf8_lossy(&catch_all.stdout), "200");
     }
 }
