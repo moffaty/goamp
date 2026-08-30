@@ -1,6 +1,6 @@
 # Scrobble Cycle — Design
 
-**Status:** approved 2026-08-31
+**Status:** approved 2026-08-31 · complete
 **Parent spec:** `docs/superpowers/specs/2026-08-26-verification-gate-expansion-design.md`
 **Depends on:** Subproject 0 (Foundation, incl. `verify::stand`) and the
 Playlists cycle, merged to master as `23cdb04`.

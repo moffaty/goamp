@@ -113,7 +113,7 @@ checks on commit and push. Before opening a PR, install Chromium with
 `pnpm exec playwright install --with-deps chromium` on Linux or WSL and run
 `make check`. PRs and pushes to `master` run the same target in GitHub Actions.
 
-`make check` includes `make verify` — the verification gate. It runs 26 of the
+`make check` includes `make verify` — the verification gate. It runs 39 of the
 app's 108 Tauri commands (`GATE_COMMANDS`, `src-tauri/src/verify/harness.rs`)
 through the real IPC path against a real SQLite database, then boots the real
 frontend in headless Chromium (the vite **dev server**, not a built/minified
@@ -128,7 +128,7 @@ failed check rather than a silent update.
 
 #### What this gate does not cover
 
-- **82 of the app's 108 Tauri commands** rest only on the static registration
+- **69 of the app's 108 Tauri commands** rest only on the static registration
   guard (`verify::registration`): it proves every `#[tauri::command]` fn is
   actually wired into `lib.rs`'s handler, not that the command *works*. Radio
   (beyond `radio_now_playing`/`radio_list_cached`), moods (beyond
