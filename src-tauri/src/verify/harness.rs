@@ -55,6 +55,19 @@ pub const GATE_COMMANDS: &[&str] = &[
     "list_genres",
     "get_tracks_by_genre",
     "update_track_source",
+    "lastfm_get_auth_url",
+    "lastfm_auth",
+    "lastfm_now_playing",
+    "lastfm_scrobble",
+    "lastfm_save_settings",
+    "lastfm_get_status",
+    "listenbrainz_save_token",
+    "listenbrainz_get_status",
+    "listenbrainz_logout",
+    "listenbrainz_now_playing",
+    "listenbrainz_scrobble",
+    "scrobble_get_status",
+    "scrobble_flush_queue",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
@@ -93,6 +106,19 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::commands::playlists::list_genres,
         crate::commands::playlists::get_tracks_by_genre,
         crate::commands::playlists::update_track_source,
+        crate::scrobble::lastfm_get_auth_url,
+        crate::scrobble::lastfm_auth,
+        crate::scrobble::lastfm_now_playing,
+        crate::scrobble::lastfm_scrobble,
+        crate::scrobble::lastfm_save_settings,
+        crate::scrobble::lastfm_get_status,
+        crate::scrobble::listenbrainz_save_token,
+        crate::scrobble::listenbrainz_get_status,
+        crate::scrobble::listenbrainz_logout,
+        crate::scrobble::listenbrainz_now_playing,
+        crate::scrobble::listenbrainz_scrobble,
+        crate::scrobble::scrobble_get_status,
+        crate::scrobble::scrobble_flush_queue,
         // Not a `GATE_COMMANDS` entry — registered so
         // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
         // (`track_id.rs`) can drive it over real IPC to prove the stand
