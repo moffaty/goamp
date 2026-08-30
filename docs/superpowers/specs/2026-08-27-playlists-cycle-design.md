@@ -1,6 +1,6 @@
 # Playlists Cycle — Design
 
-**Status:** approved 2026-08-27
+**Status:** approved 2026-08-27 · complete
 **Parent spec:** `docs/superpowers/specs/2026-08-26-verification-gate-expansion-design.md`
 **Depends on:** Subproject 0 (Foundation), merged to master as `1a6c7f8`
 
