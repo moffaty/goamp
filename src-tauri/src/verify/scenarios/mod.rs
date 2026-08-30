@@ -7,3 +7,4 @@
 
 mod charts;
 mod playlists;
+mod scrobble;
