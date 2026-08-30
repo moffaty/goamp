@@ -40,6 +40,21 @@
   },
   "lastfm_get_auth_url": {},
   "lastfm_get_status": {},
+  "lastfm_now_playing": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "title": "Stand Title"
+  },
+  "lastfm_save_settings": {
+    "apiKey": "stand-api-key",
+    "secret": "stand-secret"
+  },
+  "lastfm_scrobble": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "timestamp": 1700000000,
+    "title": "Stand Title"
+  },
   "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},
@@ -47,8 +62,19 @@
     "scope": "global"
   },
   "listenbrainz_get_status": {},
+  "listenbrainz_logout": {},
+  "listenbrainz_now_playing": {
+    "artist": "Stand Artist",
+    "title": "Stand Title"
+  },
   "listenbrainz_save_token": {
     "token": "stand-token"
+  },
+  "listenbrainz_scrobble": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "timestamp": 1700000000,
+    "title": "Stand Title"
   },
   "load_session": {},
   "record_track_listen": {

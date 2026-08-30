@@ -138,5 +138,27 @@ pub(crate) fn write_command_cases() -> Vec<(&'static str, serde_json::Value)> {
                 "liked": true,
             }),
         ),
+        // --- scrobble writes (Result<(), String>, argument shape only) ---
+        (
+            "lastfm_now_playing",
+            json!({ "artist": "Stand Artist", "title": "Stand Title", "duration": 200 }),
+        ),
+        (
+            "lastfm_scrobble",
+            json!({ "artist": "Stand Artist", "title": "Stand Title", "timestamp": 1700000000, "duration": 200 }),
+        ),
+        (
+            "lastfm_save_settings",
+            json!({ "apiKey": "stand-api-key", "secret": "stand-secret" }),
+        ),
+        (
+            "listenbrainz_now_playing",
+            json!({ "artist": "Stand Artist", "title": "Stand Title" }),
+        ),
+        (
+            "listenbrainz_scrobble",
+            json!({ "artist": "Stand Artist", "title": "Stand Title", "timestamp": 1700000000, "duration": 200 }),
+        ),
+        ("listenbrainz_logout", json!({})),
     ]
 }
