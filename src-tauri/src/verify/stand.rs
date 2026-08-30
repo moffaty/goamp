@@ -93,7 +93,18 @@ pub fn ensure() {
                     // the second whitespace-separated token.
                     let path = request.split_whitespace().nth(1).unwrap_or("/");
 
-                    let response = match ROUTES.iter().find(|(p, _)| path.starts_with(p)) {
+                    let response = match ROUTES.iter().find(|(p, _)| {
+                        if *p == "/" {
+                            // Last.fm posts to the bare host after ensure() drops the base to
+                            // a bare origin, so its requests land on exactly "/". Match "/"
+                            // exactly (optionally with a query) rather than as a prefix, or it
+                            // would shadow every other route and the stand could never 404 an
+                            // unrouted path.
+                            path == "/" || path.starts_with("/?")
+                        } else {
+                            path.starts_with(p)
+                        }
+                    }) {
                         Some((_, body)) => format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
                              Content-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -149,17 +160,15 @@ mod tests {
         );
     }
 
-    /// Proves the listener is really serving, not merely bound: a specific
-    /// route (`/recording`) returns its body, and an otherwise-unrecognised
-    /// path (e.g. `/nope`) falls through to the Last.fm `"/"` catch-all and
-    /// also returns 200 — no path hangs or is left unrouted. The hit path is
-    /// `/recording`, the same path `musicbrainz_search_url` (`track_id.rs`)
-    /// actually builds against the overridden base — not a hand-built URL a
-    /// real caller never sends (that was F1: keying and testing against
-    /// `/ws/2/x`, a path no production code produces once the override
-    /// replaces the whole base). Since the `"/"` catch-all was added for
-    /// Last.fm, the stand no longer 404s any path; the 404 branch in the
-    /// listener is still present for safety but is unreachable in practice.
+    /// Proves the listener is really serving, not merely bound: a recorded path
+    /// (`/recording`) returns its body with 200, and an unrecorded path (`/nope`)
+    /// returns 404 — the stand is fail-closed. The hit path is `/recording`, the
+    /// same path `musicbrainz_search_url` (`track_id.rs`) actually builds against
+    /// the overridden base — not a hand-built URL a real caller never sends (that
+    /// was F1: keying and testing against `/ws/2/x`, a path no production code
+    /// produces once the override replaces the whole base). The `"/"` route for
+    /// Last.fm is matched exactly (root path or root with query string), so it
+    /// serves Last.fm without shadowing every other route.
     #[test]
     fn the_stand_serves_recorded_bodies_and_404s_the_rest() {
         super::ensure();
@@ -178,9 +187,9 @@ mod tests {
             .expect("curl runs");
         assert_eq!(String::from_utf8_lossy(&hit.stdout), "200");
 
-        // With the "/" catch-all in ROUTES (for Last.fm), every path matches
-        // and returns 200 — including paths that no specific route handles.
-        let catch_all = std::process::Command::new("curl")
+        // An unrecorded path must 404 — the stand is fail-closed. The "/" route
+        // for Last.fm is matched exactly, so it does not swallow this request.
+        let miss = std::process::Command::new("curl")
             .args([
                 "-s",
                 "-o",
@@ -191,6 +200,6 @@ mod tests {
             ])
             .output()
             .expect("curl runs");
-        assert_eq!(String::from_utf8_lossy(&catch_all.stdout), "200");
+        assert_eq!(String::from_utf8_lossy(&miss.stdout), "404");
     }
 }
