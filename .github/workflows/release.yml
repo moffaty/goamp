@@ -51,6 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             clang mold \
+            libayatana-appindicator3-dev \
             libwebkit2gtk-4.1-dev \
             libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev \

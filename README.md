@@ -66,7 +66,7 @@ their titlebar.
 - Node 23 + pnpm 10
 - Rust stable
 - Go 1.25 (see `goamp-node/go.mod`)
-- On Linux: `clang mold libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev librsvg2-dev`
+- On Linux: `clang mold libayatana-appindicator3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libgtk-3-dev librsvg2-dev`
 
 ### Setup
 
