@@ -1,5 +1,8 @@
 import { recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
+import { escapeHtml } from '../lib/ui-utils';
+import { retroPanel, setTone, errorText } from '../webamp/retro-ui';
+import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
 
 let panelContainer: HTMLElement | null = null;
@@ -15,41 +18,36 @@ export function toggleRecommendationPanel() {
     document.body.appendChild(panelContainer);
   }
   visible = !visible;
-  panelContainer.style.display = visible ? 'block' : 'none';
+  panelContainer.style.display = visible ? 'flex' : 'none';
 }
 
 function buildPanel(): HTMLElement {
-  const panel = document.createElement('div');
-  panel.className = 'recommendation-panel';
-  panel.style.cssText = `
-    position: fixed;
-    top: 50px;
-    right: 10px;
-    width: 280px;
-    background: #000;
-    border: 1px solid #0f0;
-    color: #0f0;
-    font-family: monospace;
-    font-size: 11px;
-    z-index: 9999;
-    padding: 8px;
-    max-height: 400px;
-    overflow-y: auto;
-  `;
+  const win = retroPanel({
+    id: 'recommendation-panel',
+    title: 'Recommendations',
+    width: 320,
+    onClose: () => toggleRecommendationPanel(),
+    closeLabel: 'Close Recommendations',
+  });
+  const panel = win.panel;
+  panel.classList.add('recommendation-panel');
 
-  panel.innerHTML = `
-    <div class="rec-header" style="display:flex;justify-content:space-between;margin-bottom:6px;">
-      <span style="font-weight:bold;">RECOMMENDATIONS</span>
-      <button class="rec-sync" title="Sync with network" style="background:none;border:1px solid #0f0;color:#0f0;cursor:pointer;padding:1px 4px;">&#x21bb;</button>
+  // The list of picks reads like the Winamp playlist editor: the LCD, the
+  // panel's one bright element. Chrome around it stays quiet.
+  win.body.innerHTML = `
+    <div class="gr-section-head">
+      <div class="rec-channels gr-tabs" role="tablist"></div>
+      <button class="gr-btn gr-btn--icon rec-sync" title="Sync with the network" aria-label="Sync with the network"><span class="gr-icon">${retroIcon('refresh')}</span></button>
     </div>
-    <div class="rec-channels" style="margin-bottom:6px;display:flex;flex-wrap:wrap;gap:3px;"></div>
-    <div class="rec-list"></div>
-    <div class="rec-survey-area" style="margin-top:6px;"></div>
+    <div class="rec-list gr-lcd" style="max-height:320px;overflow-y:auto"></div>
+    <div class="rec-sync-msg gr-msg"></div>
+    <div class="rec-survey-area"></div>
   `;
 
   const channelsEl = panel.querySelector('.rec-channels') as HTMLElement;
   const listEl = panel.querySelector('.rec-list') as HTMLElement;
   const syncBtn = panel.querySelector('.rec-sync') as HTMLButtonElement;
+  const syncMsg = panel.querySelector('.rec-sync-msg') as HTMLElement;
   const surveyArea = panel.querySelector('.rec-survey-area') as HTMLElement;
 
   const survey = createSurveyWidget(surveyArea);
@@ -60,8 +58,9 @@ function buildPanel(): HTMLElement {
     channelsEl.innerHTML = '';
     const mkTab = (label: string, id: string | null) => {
       const tab = document.createElement('button');
+      tab.className = `gr-tab${activeChannel === id ? ' is-active' : ''}`;
+      tab.setAttribute('aria-selected', String(activeChannel === id));
       tab.textContent = label;
-      tab.style.cssText = `background:${activeChannel === id ? '#0f0' : 'none'};color:${activeChannel === id ? '#000' : '#0f0'};border:1px solid #0f0;cursor:pointer;padding:1px 5px;font-size:10px;`;
       tab.onclick = () => { activeChannel = id; loadRecommendations(); loadChannels(); };
       channelsEl.appendChild(tab);
     };
@@ -70,35 +69,39 @@ function buildPanel(): HTMLElement {
   }
 
   async function loadRecommendations() {
-    listEl.innerHTML = '<div style="opacity:0.6;">Loading...</div>';
+    listEl.innerHTML = '<div class="gr-lcd-dim">Loading</div>';
     const recs = await recommendations.getRecommendations(30);
     listEl.innerHTML = '';
     if (recs.length === 0) {
-      listEl.innerHTML = '<div style="opacity:0.6;">Listen to more music to get recommendations!</div>';
+      listEl.innerHTML = '<div class="gr-lcd-dim">Nothing yet. Picks show up after a few listens</div>';
       return;
     }
-    for (const rec of recs) {
+    recs.forEach((rec, i) => {
       const item = document.createElement('div');
-      item.style.cssText = 'padding:2px 0;border-bottom:1px solid #030;display:flex;justify-content:space-between;';
+      item.className = 'gr-row-inline';
       const displayName = rec.artist && rec.title
-        ? `${rec.artist} — ${rec.title}`
-        : rec.canonicalId.substring(0, 12) + '...';
-      item.innerHTML = `<span>${displayName}</span><span style="opacity:0.7;">${Math.round(rec.score * 100)}%</span>`;
+        ? `${rec.artist} · ${rec.title}`
+        : rec.canonicalId.substring(0, 12);
+      item.innerHTML = `
+        <span class="gr-lcd-dim" style="width:20px;text-align:right">${i + 1}.</span>
+        <span class="gr-grow" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(displayName)}</span>
+        <span class="gr-lcd-dim">${Math.round(rec.score * 100)}%</span>
+      `;
       listEl.appendChild(item);
-    }
+    });
   }
 
   syncBtn.onclick = async () => {
     syncBtn.disabled = true;
-    syncBtn.textContent = '...';
+    setTone(syncMsg, 'Syncing', 'muted');
     try {
       const count = await recommendations.syncProfile();
-      syncBtn.textContent = `\u2713${count}`;
+      setTone(syncMsg, `Shared ${count} liked ${count === 1 ? 'track' : 'tracks'}`, 'ok');
       await loadRecommendations();
-    } catch {
-      syncBtn.textContent = '\u2717';
+    } catch (e) {
+      setTone(syncMsg, `Sync failed: ${errorText(e)}`, 'error');
     }
-    setTimeout(() => { syncBtn.textContent = '\u21bb'; syncBtn.disabled = false; }, 3000);
+    setTimeout(() => { syncBtn.disabled = false; }, 3000);
   };
 
   loadChannels();

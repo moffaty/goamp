@@ -21,6 +21,8 @@ import {
 } from "../lib/tauri-ipc";
 import { escapeHtml, formatDuration, wireDismiss } from "../lib/ui-utils";
 import { listen } from "@tauri-apps/api/event";
+import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 
 let panel: HTMLDivElement | null = null;
@@ -55,45 +57,31 @@ export function toggleRadioPanel() {
 }
 
 function createPanel() {
-  panel = document.createElement("div");
-  panel.id = "radio-panel-overlay";
-  panel.style.cssText = `
-    display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 560px; max-width: calc(100vw - 24px); box-sizing: border-box; max-height: 85vh; background: #1a1a2e; border: 2px solid #444;
-    border-radius: 8px; color: #0f0; font-family: 'MS Sans Serif', 'Tahoma', sans-serif;
-    font-size: 11px; z-index: 10000; flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8);
-  `;
-  panel.innerHTML = `
-    <div style="background:#2a2a4a; padding:6px 10px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444;">
-      <span style="font-weight:bold; color:#0f0;">Internet Radio</span>
-      <div style="display:flex; gap:4px; align-items:center;">
-        <span id="radio-live-badge" style="display:none; color:#f00; font-size:10px; font-weight:bold; animation: radio-blink 1s infinite;">LIVE</span>
-        <button id="radio-close" aria-label="Close Internet Radio" style="background:none; border:none; color:#888; cursor:pointer; font-size:14px;">&#x2715;</button>
+  const win = retroPanel({
+    id: "radio-panel-overlay",
+    title: "Internet radio",
+    width: 480,
+    onClose: () => toggleRadioPanel(),
+    closeId: "radio-close",
+    closeLabel: "Close Internet Radio",
+  });
+  panel = win.panel;
+  win.body.innerHTML = `
+    <div class="gr-section-head">
+      <div id="radio-nav" class="gr-tabs" role="tablist">
+        <button class="gr-tab radio-nav-btn" data-view="browse">Browse</button>
+        <button class="gr-tab radio-nav-btn" data-view="search">Search</button>
+        <button class="gr-tab radio-nav-btn" data-view="favorites">Favorites</button>
+        <button class="gr-tab radio-nav-btn" data-view="custom">Custom</button>
+        <button class="gr-tab radio-nav-btn" data-view="playing">Now playing</button>
       </div>
+      <span id="radio-live-badge" class="gr-meta gr-tone-ok gr-row-inline" style="display:none"><span class="gr-icon">${retroIcon("dot")}</span>On air</span>
     </div>
-    <div id="radio-nav" style="display:flex; flex-wrap:wrap; gap:0; border-bottom:1px solid #333;">
-      <button class="radio-nav-btn" data-view="browse" style="flex:1; padding:5px; background:#2a2a4a; border:none; border-bottom:2px solid #0f0; color:#0f0; cursor:pointer; font-family:inherit; font-size:10px;">Browse</button>
-      <button class="radio-nav-btn" data-view="search" style="flex:1; padding:5px; background:#1a1a2e; border:none; border-bottom:2px solid transparent; color:#888; cursor:pointer; font-family:inherit; font-size:10px;">Search</button>
-      <button class="radio-nav-btn" data-view="favorites" style="flex:1; padding:5px; background:#1a1a2e; border:none; border-bottom:2px solid transparent; color:#888; cursor:pointer; font-family:inherit; font-size:10px;">Favorites</button>
-      <button class="radio-nav-btn" data-view="custom" style="flex:1; padding:5px; background:#1a1a2e; border:none; border-bottom:2px solid transparent; color:#888; cursor:pointer; font-family:inherit; font-size:10px;">Custom</button>
-      <button class="radio-nav-btn" data-view="playing" style="flex:1; padding:5px; background:#1a1a2e; border:none; border-bottom:2px solid transparent; color:#888; cursor:pointer; font-family:inherit; font-size:10px;">Now Playing</button>
-    </div>
-    <div id="radio-content" style="padding: 12px; overflow-y: auto; max-height: calc(85vh - 80px);"></div>
+    <div id="radio-content" class="gr-section"></div>
   `;
-
-  // Blinking animation
-  const style = document.createElement("style");
-  style.textContent = `
-    @keyframes radio-blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
-    .radio-station-row:hover { background: #2a2a4a !important; }
-    .radio-tag-btn:hover { background: #333 !important; border-color: #0f0 !important; }
-  `;
-  document.head.appendChild(style);
 
   document.body.appendChild(panel);
 
-  panel.querySelector("#radio-close")!.addEventListener("click", () => toggleRadioPanel());
   wireDismiss(panel, () => { if (visible) toggleRadioPanel(); });
 
   panel.querySelectorAll(".radio-nav-btn").forEach((btn) => {
@@ -116,9 +104,8 @@ function setActiveTab(view: typeof currentView) {
   panel?.querySelectorAll(".radio-nav-btn").forEach((btn) => {
     const v = (btn as HTMLElement).dataset.view;
     const active = v === view;
-    (btn as HTMLElement).style.background = active ? "#2a2a4a" : "#1a1a2e";
-    (btn as HTMLElement).style.color = active ? "#0f0" : "#888";
-    (btn as HTMLElement).style.borderBottom = active ? "2px solid #0f0" : "2px solid transparent";
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
   });
 }
 
@@ -133,7 +120,7 @@ async function renderBrowse() {
   if (!el) return;
   setActiveTab("browse");
 
-  el.innerHTML = '<div style="color:#888;">Loading genres...</div>';
+  el.innerHTML = '<div class="gr-empty">Loading genres</div>';
 
   try {
     if (cachedTags.length === 0) {
@@ -144,11 +131,11 @@ async function renderBrowse() {
     const popular = cachedTags.slice(0, 60);
 
     el.innerHTML = `
-      <div style="margin-bottom:8px; color:#888; font-size:10px;">${cachedTags.length} genres available &mdash; click to browse stations</div>
-      <div style="display:flex; flex-wrap:wrap; gap:4px;">
+      <span class="gr-meta">${cachedTags.length} genres. Pick one to see its stations</span>
+      <div class="gr-chips">
         ${popular.map((t) => `
-          <button class="radio-tag-btn" data-tag="${escapeHtml(t.name)}" style="padding:4px 10px; background:#222; border:1px solid #444; color:#0f0; cursor:pointer; font-family:inherit; font-size:10px; border-radius:3px;">
-            ${escapeHtml(t.name)} <span style="color:#555;">(${t.stationcount})</span>
+          <button class="gr-btn gr-btn--sm radio-tag-btn" data-tag="${escapeHtml(t.name)}">
+            ${escapeHtml(t.name)}<span class="gr-meta gr-mono">${t.stationcount}</span>
           </button>
         `).join("")}
       </div>
@@ -161,7 +148,7 @@ async function renderBrowse() {
       });
     });
   } catch (e) {
-    el.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -169,13 +156,13 @@ async function renderStationsByTag(tag: string) {
   const el = content();
   if (!el) return;
 
-  el.innerHTML = '<div style="color:#888;">Loading stations...</div>';
+  el.innerHTML = '<div class="gr-empty">Loading stations</div>';
 
   try {
     const stations = await radioByTag(tag, 100);
-    renderStationList(el, stations, `${tag} (${stations.length} stations)`, () => renderBrowse());
+    renderStationList(el, stations, escapeHtml(tag), () => renderBrowse());
   } catch (e) {
-    el.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -189,12 +176,11 @@ async function renderSearch() {
   const lastQuery = localStorage.getItem("goamp_radio_query") || "";
 
   el.innerHTML = `
-    <div style="display:flex; gap:6px; margin-bottom:10px;">
-      <input id="radio-search-input" type="text" placeholder="Search stations..." value="${escapeHtml(lastQuery)}"
-        style="flex:1; padding:5px 8px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-      <button id="radio-search-btn" style="padding:5px 12px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Search</button>
+    <div class="gr-row-inline">
+      <input id="radio-search-input" class="gr-input" type="text" placeholder="Station name" value="${escapeHtml(lastQuery)}" />
+      <button id="radio-search-btn" class="gr-btn gr-btn--primary">Search</button>
     </div>
-    <div id="radio-search-results" style="color:#888; font-size:10px;">Type a station name and press Enter or Search</div>
+    <div id="radio-search-results" class="gr-section"><span class="gr-hint">Type a station name and press Enter</span></div>
   `;
 
   const input = el.querySelector("#radio-search-input") as HTMLInputElement;
@@ -203,12 +189,12 @@ async function renderSearch() {
     if (!q) return;
     localStorage.setItem("goamp_radio_query", q);
     const results = el.querySelector("#radio-search-results") as HTMLDivElement;
-    results.innerHTML = '<div style="color:#888;">Searching...</div>';
+    results.innerHTML = '<div class="gr-empty">Searching</div>';
     try {
       const stations = await radioSearch(q, undefined, undefined, 50);
-      renderStationList(results, stations, `Results for "${escapeHtml(q)}" (${stations.length})`);
+      renderStationList(results, stations, `Results for ${escapeHtml(q)}`);
     } catch (e) {
-      results.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+      results.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
     }
   };
 
@@ -226,17 +212,17 @@ async function renderFavorites() {
   if (!el) return;
   setActiveTab("favorites");
 
-  el.innerHTML = '<div style="color:#888;">Loading favorites...</div>';
+  el.innerHTML = '<div class="gr-empty">Loading favorites</div>';
 
   try {
     const stations = await radioListFavorites();
     if (stations.length === 0) {
-      el.innerHTML = '<div style="color:#888; text-align:center; padding:20px;">No favorite stations yet. Browse or search to add some.</div>';
+      el.innerHTML = '<div class="gr-empty">No favorite stations yet. Star one in Browse or Search</div>';
       return;
     }
-    renderStationList(el, stations, `Favorites (${stations.length})`, undefined, true);
+    renderStationList(el, stations, "Favorites", undefined, true);
   } catch (e) {
-    el.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -247,34 +233,32 @@ async function renderCustom() {
   if (!el) return;
   setActiveTab("custom");
 
-  el.innerHTML = '<div style="color:#888;">Loading...</div>';
+  el.innerHTML = '<div class="gr-empty">Loading</div>';
 
   try {
     const stations = await radioListCustom();
 
     el.innerHTML = `
-      <div style="border:1px solid #333; border-radius:4px; padding:10px; margin-bottom:10px;">
-        <div style="font-weight:bold; color:#0f0; margin-bottom:6px;">Add Custom Station</div>
-        <div style="display:flex; gap:4px; margin-bottom:4px;">
-          <input id="radio-custom-name" type="text" placeholder="Station name"
-            style="flex:1; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-          <input id="radio-custom-tags" type="text" placeholder="Genre (optional)"
-            style="width:100px; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
+      <section class="gr-section">
+        <span class="gr-section-title">Add a station</span>
+        <div class="gr-row-inline">
+          <input id="radio-custom-name" class="gr-input" type="text" placeholder="Name" />
+          <input id="radio-custom-tags" class="gr-input" type="text" placeholder="Genre, optional" style="flex:0 0 136px" />
         </div>
-        <div style="display:flex; gap:4px;">
-          <input id="radio-custom-url" type="text" placeholder="Stream URL (http://...)"
-            style="flex:1; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-          <button id="radio-custom-add" style="padding:4px 10px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Add</button>
+        <div class="gr-row-inline">
+          <input id="radio-custom-url" class="gr-input" type="text" placeholder="Stream URL" />
+          <button id="radio-custom-add" class="gr-btn gr-btn--primary">Add</button>
         </div>
-      </div>
-      <div id="radio-custom-list">
-        ${stations.length === 0 ? '<div style="color:#888; text-align:center; padding:10px;">No custom stations</div>' : ""}
-      </div>
+        <div id="radio-custom-msg" class="gr-msg"></div>
+      </section>
+      <section id="radio-custom-list" class="gr-section">
+        ${stations.length === 0 ? '<div class="gr-empty">No custom stations yet</div>' : ""}
+      </section>
     `;
 
     if (stations.length > 0) {
       const listEl = el.querySelector("#radio-custom-list") as HTMLDivElement;
-      renderStationList(listEl, stations, `Custom Stations (${stations.length})`, undefined, false, true);
+      renderStationList(listEl, stations, "Your stations", undefined, false, true);
     }
 
     el.querySelector("#radio-custom-add")!.addEventListener("click", async () => {
@@ -286,11 +270,11 @@ async function renderCustom() {
         await radioAddCustom(name, url, tags || undefined);
         renderCustom();
       } catch (e) {
-        alert(`Error: ${e}`);
+        setTone(el.querySelector("#radio-custom-msg"), `Could not add the station: ${errorText(e)}`, "error");
       }
     });
   } catch (e) {
-    el.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -302,42 +286,39 @@ async function renderPlaying() {
   setActiveTab("playing");
 
   if (!isPlaying) {
-    el.innerHTML = '<div style="color:#888; text-align:center; padding:30px;">No radio playing. Browse and select a station to start.</div>';
+    el.innerHTML = '<div class="gr-empty">Nothing playing. Pick a station in Browse to start</div>';
     return;
   }
 
   const np = nowPlaying;
   const segments = await radioListCached().catch(() => [] as CachedSegment[]);
 
+  // The LCD is the panel's one bright element: what is on air right now.
   el.innerHTML = `
-    <div style="border:1px solid #333; border-radius:4px; padding:12px; margin-bottom:10px; text-align:center;">
-      <div style="color:#f00; font-size:12px; font-weight:bold; margin-bottom:4px; animation: radio-blink 1s infinite;">ON AIR</div>
-      <div style="color:#0f0; font-size:14px; font-weight:bold; margin-bottom:4px;" id="radio-np-station">${escapeHtml(np?.station_name || "Unknown Station")}</div>
-      <div style="color:#fc0; font-size:12px; margin-bottom:8px;" id="radio-np-title">${escapeHtml(np?.title || "Waiting for track info...")}</div>
-      <div style="display:flex; gap:6px; justify-content:center;">
-        <button id="radio-stop-btn" style="padding:5px 16px; background:#500; border:1px solid #800; color:#f00; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Stop</button>
-        <button id="radio-save-30s" style="padding:5px 12px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Save last 30s</button>
-        <button id="radio-save-60s" style="padding:5px 12px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Save last 60s</button>
-      </div>
-      <div id="radio-save-msg" style="color:#888; margin-top:6px; font-size:10px;"></div>
+    <div class="gr-lcd">
+      <div class="gr-lcd-dim gr-row-inline"><span class="gr-icon">${retroIcon("dot")}</span>On air</div>
+      <div class="gr-lcd-big" id="radio-np-station">${escapeHtml(np?.station_name || "Unknown station")}</div>
+      <div id="radio-np-title">${escapeHtml(np?.title || "Waiting for the track name")}</div>
     </div>
+    <div class="gr-row-inline">
+      <button id="radio-stop-btn" class="gr-btn">Stop</button>
+      <button id="radio-save-30s" class="gr-btn">Save last 30 s</button>
+      <button id="radio-save-60s" class="gr-btn">Save last 60 s</button>
+    </div>
+    <div id="radio-save-msg" class="gr-msg"></div>
 
     ${segments.length > 0 ? `
-      <div style="margin-bottom:6px; color:#888; font-size:10px;">Cached tracks (click to save):</div>
-      <div id="radio-segments">
+      <span class="gr-label">Heard on this station. Save one to keep it</span>
+      <div id="radio-segments" class="gr-list" style="max-height:40vh">
         ${segments.map((s, i) => `
-          <div class="radio-segment-row" data-idx="${i}" style="display:flex; justify-content:space-between; align-items:center; padding:4px 6px; border-bottom:1px solid #222; cursor:pointer;">
-            <div style="flex:1; min-width:0;">
-              <span style="color:#0f0;">${escapeHtml(s.title)}</span>
-            </div>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <span style="color:#555; font-size:10px;">${formatDuration(s.duration_secs)}</span>
-              <button class="radio-save-seg" data-idx="${i}" style="padding:2px 8px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-size:9px; border-radius:2px;">Save</button>
-            </div>
+          <div class="gr-row radio-segment-row" data-idx="${i}">
+            <span class="gr-row-title">${escapeHtml(s.title)}</span>
+            <span class="gr-row-meta">${formatDuration(s.duration_secs)}</span>
+            <button class="gr-btn gr-btn--sm radio-save-seg" data-idx="${i}">Save</button>
           </div>
         `).join("")}
       </div>
-    ` : '<div style="color:#555; font-size:10px;">No cached track segments yet. Track info appears as ICY metadata is received.</div>'}
+    ` : '<span class="gr-hint">Tracks show up here as the station sends their names</span>'}
   `;
 
   el.querySelector("#radio-stop-btn")!.addEventListener("click", async () => {
@@ -354,9 +335,9 @@ async function renderPlaying() {
       const idx = parseInt((btn as HTMLElement).dataset.idx || "0");
       try {
         const path = await radioSaveSegment(idx);
-        showSaveMsg(`Saved: ${path}`);
+        showSaveMsg(`Saved to ${path}`);
       } catch (err) {
-        showSaveMsg(`Error: ${err}`, true);
+        showSaveMsg(`Error: ${errorText(err)}`, true);
       }
     });
   });
@@ -366,24 +347,23 @@ async function saveLastSecs(secs: number) {
   try {
     const title = nowPlaying?.title || undefined;
     const path = await radioSaveLastSecs(secs, title);
-    showSaveMsg(`Saved ${secs}s: ${path}`);
+    showSaveMsg(`Saved ${secs} s to ${path}`);
   } catch (e) {
-    showSaveMsg(`Error: ${e}`, true);
+    showSaveMsg(`Error: ${errorText(e)}`, true);
   }
 }
 
 function showSaveMsg(msg: string, isError = false) {
   const el = panel?.querySelector("#radio-save-msg") as HTMLDivElement;
   if (el) {
-    el.textContent = msg;
-    el.style.color = isError ? "#f00" : "#0f0";
+    setTone(el, msg, isError ? "error" : "ok");
   }
 }
 
 function updateNowPlaying() {
   const titleEl = panel?.querySelector("#radio-np-title");
   if (titleEl && nowPlaying) {
-    titleEl.textContent = nowPlaying.title || "Waiting for track info...";
+    titleEl.textContent = nowPlaying.title || "Waiting for the track name";
   }
   const stationEl = panel?.querySelector("#radio-np-station");
   if (stationEl && nowPlaying) {
@@ -392,7 +372,7 @@ function updateNowPlaying() {
   // Update live badge
   const badge = panel?.querySelector("#radio-live-badge") as HTMLElement;
   if (badge) {
-    badge.style.display = isPlaying ? "inline" : "none";
+    badge.style.display = isPlaying ? "inline-flex" : "none";
   }
 }
 
@@ -408,24 +388,24 @@ function renderStationList(
 ) {
   container.innerHTML = `
     ${header ? `
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <span style="color:#fc0; font-weight:bold;">${header}</span>
-        ${onBack ? '<button class="radio-back-btn" style="padding:3px 8px; background:#333; border:1px solid #555; color:#888; cursor:pointer; font-size:10px; border-radius:3px;">Back</button>' : ""}
+      <div class="gr-section-head">
+        <span class="gr-section-title">${header} <span class="gr-meta gr-mono">${stations.length}</span></span>
+        ${onBack ? '<button class="gr-btn gr-btn--sm radio-back-btn">Back</button>' : ""}
       </div>
     ` : ""}
-    <div style="max-height:50vh; overflow-y:auto;">
+    <div class="gr-list" style="max-height:50vh">
       ${stations.map((s, i) => `
-        <div class="radio-station-row" data-idx="${i}" style="display:flex; align-items:center; padding:5px 6px; border-bottom:1px solid #222; cursor:pointer; gap:8px;">
-          ${s.favicon ? `<img src="${escapeHtml(s.favicon)}" width="24" height="24" style="border-radius:3px; flex-shrink:0;" onerror="this.style.display='none'" />` : '<div style="width:24px; height:24px; background:#333; border-radius:3px; flex-shrink:0; display:flex; align-items:center; justify-content:center; color:#555; font-size:14px;">&#x266B;</div>'}
-          <div style="flex:1; min-width:0;">
-            <div style="color:#0f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(s.name)}</div>
-            <div style="color:#555; font-size:9px;">${escapeHtml(s.tags || s.country || "")} ${s.bitrate ? `&middot; ${s.bitrate}kbps` : ""} ${s.codec ? `&middot; ${s.codec}` : ""}</div>
-          </div>
-          <div style="display:flex; gap:3px; flex-shrink:0;">
-            <button class="radio-play-btn" data-idx="${i}" style="padding:3px 8px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-size:10px; border-radius:3px;">&#x25B6;</button>
-            ${showRemoveFav ? `<button class="radio-unfav-btn" data-uuid="${escapeHtml(s.stationuuid)}" style="padding:3px 6px; background:#333; border:1px solid #555; color:#f00; cursor:pointer; font-size:10px; border-radius:3px;">&#x2715;</button>` : `<button class="radio-fav-btn" data-idx="${i}" style="padding:3px 6px; background:#333; border:1px solid #555; color:#fc0; cursor:pointer; font-size:10px; border-radius:3px;">&#x2605;</button>`}
-            ${showRemoveCustom ? `<button class="radio-del-custom" data-uuid="${escapeHtml(s.stationuuid)}" style="padding:3px 6px; background:#333; border:1px solid #555; color:#f00; cursor:pointer; font-size:10px; border-radius:3px;">&#x2715;</button>` : ""}
-          </div>
+        <div class="gr-row radio-station-row" data-idx="${i}">
+          ${s.favicon ? `<img src="${escapeHtml(s.favicon)}" width="20" height="20" alt="" style="flex:none" onerror="this.style.visibility='hidden'" />` : `<span class="gr-icon" style="width:20px;height:20px;color:var(--gr-text-3)">${retroIcon("note")}</span>`}
+          <span class="gr-grow">
+            <span class="gr-row-title" style="display:block">${escapeHtml(s.name)}</span>
+            <span class="gr-meta">${escapeHtml(s.tags || s.country || "")}${s.bitrate ? ` · <span class="gr-mono">${s.bitrate} kbps</span>` : ""}${s.codec ? ` · ${escapeHtml(s.codec)}` : ""}</span>
+          </span>
+          <span class="gr-row-actions">
+            <button class="gr-btn gr-btn--icon radio-play-btn" data-idx="${i}" aria-label="Play" title="Play"><span class="gr-icon">${retroIcon("play")}</span></button>
+            ${showRemoveFav ? `<button class="gr-btn gr-btn--icon radio-unfav-btn" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="Remove from favorites" title="Remove from favorites"><span class="gr-icon">${retroIcon("star")}</span></button>` : `<button class="gr-btn gr-btn--icon radio-fav-btn" data-idx="${i}" aria-label="Add to favorites" title="Add to favorites"><span class="gr-icon">${retroIcon("star-off")}</span></button>`}
+            ${showRemoveCustom ? `<button class="gr-btn gr-btn--icon radio-del-custom" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="Delete station" title="Delete station"><span class="gr-icon">${retroIcon("close")}</span></button>` : ""}
+          </span>
         </div>
       `).join("")}
     </div>
@@ -449,8 +429,9 @@ function renderStationList(
       const idx = parseInt((btn as HTMLElement).dataset.idx || "0");
       try {
         await radioAddFavorite(stations[idx]);
-        (btn as HTMLElement).textContent = "\u2713";
-        (btn as HTMLElement).style.color = "#0f0";
+        (btn as HTMLElement).innerHTML = `<span class="gr-icon">${retroIcon("star")}</span>`;
+        btn.classList.add("is-on");
+        btn.setAttribute("aria-label", "In favorites");
       } catch (err) {
         console.error("Failed to add favorite:", err);
       }
@@ -520,7 +501,8 @@ async function doPlay(station: RadioStation) {
       }
     }, 5000);
   } catch (e) {
-    alert(`Failed to play: ${e}`);
+    const msg = panel?.querySelector("#radio-content");
+    if (msg) setTone(msg.appendChild(document.createElement("div")), `Could not play ${station.name}: ${errorText(e)}`, "error");
   }
 }
 

@@ -1,6 +1,7 @@
 import type { UIRegistry } from '../core/UIRegistry'
 import type { IKVStorage } from '../core/KVStorage'
 import { retroWindow, prettifyPanelId } from './retro'
+import { bringToFront } from './retro-ui'
 
 /** Keep at least this much of a panel on-screen so its titlebar stays grabbable. */
 const MARGIN = 40
@@ -14,7 +15,6 @@ type Pos = { left: number; top: number }
  */
 export class PanelHost {
   private mounted = new Map<string, HTMLElement>()
-  private topZ = 19000
 
   constructor(
     private readonly registry: UIRegistry,
@@ -64,7 +64,8 @@ export class PanelHost {
   }
 
   private bringToFront(container: HTMLElement): void {
-    container.style.zIndex = String(++this.topZ)
+    // One z-order for every GOAMP window, hosted here or not.
+    bringToFront(container)
   }
 
   /** Keep the titlebar inside the viewport (never fully off-screen). */
