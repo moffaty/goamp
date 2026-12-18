@@ -31,7 +31,7 @@ try {
     },
     initialTracks: [
       {
-        metaData: { artist: 'GOAMP', title: 'Press Ctrl+O to open a folder' },
+        metaData: { artist: 'GOAMP', title: 'Ctrl+Y to search, Ctrl+O to open a folder' },
         // ponytail: 44-byte silent WAV. An empty url makes webamp's <audio>
         // raise MEDIA_ERR_SRC_NOT_SUPPORTED on every cold start; a valid
         // zero-sample source keeps the placeholder row without the error.

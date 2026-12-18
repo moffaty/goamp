@@ -1,41 +1,57 @@
 /**
  * Small persistent prompt asking the user to rate the currently playing track.
  *
- * Lives in its own DOM element so the busy autoplay-status plashka can't
- * overwrite it. Stays visible until the user presses L / D / N (or
- * hideRateNudge is called explicitly).
+ * Lives in its own DOM element so the busy autoplay-status line can't
+ * overwrite it. The buttons do what the L / D / N keys do, so rating does not
+ * depend on knowing the keys. Stays visible until the user rates the track
+ * (or hideRateNudge is called explicitly).
  */
 
+import { ensureRetroStyles } from '../../webamp/retro-ui'
+import { retroIcon } from '../../webamp/retro'
+
+export type RateKey = 'l' | 'd' | 'n'
+
 let el: HTMLElement | null = null
+let onRate: ((k: RateKey) => void) | null = null
 
 function ensureEl(): HTMLElement {
   // The cached node may have been detached by tests or external clearing —
   // re-create when the cached reference is no longer in the DOM.
   if (el && el.isConnected) return el
+  ensureRetroStyles()
   el = document.createElement('div')
   el.id = 'goamp-autoplay-nudge'
+  el.className = 'gr-panel gr-row-inline'
+  el.setAttribute('role', 'group')
+  el.setAttribute('aria-label', 'Rate this track')
   Object.assign(el.style, {
     position: 'fixed',
-    left: '6px',
-    bottom: '42px',
-    background: 'rgba(30, 30, 40, 0.92)',
-    color: '#ffeb55',
-    font: '11px/1.4 monospace',
-    padding: '5px 10px',
-    border: '1px solid #ffeb55',
-    borderRadius: '3px',
+    left: '8px',
+    bottom: '40px',
+    padding: '4px 8px',
     zIndex: '999991',
-    pointerEvents: 'none',
-    maxWidth: '340px',
+    maxWidth: '360px',
+  })
+  el.innerHTML = `
+    <span class="gr-label">Rate this track</span>
+    <button class="gr-btn gr-btn--sm" data-rate="l" title="Like (L)"><span class="gr-icon">${retroIcon('up')}</span>Like</button>
+    <button class="gr-btn gr-btn--sm" data-rate="d" title="Never play again (D)"><span class="gr-icon">${retroIcon('down')}</span>Dislike</button>
+    <button class="gr-btn gr-btn--sm" data-rate="n" title="No opinion (N)">Skip</button>
+  `
+  el.addEventListener('click', (e) => {
+    const k = (e.target as HTMLElement).closest<HTMLElement>('[data-rate]')?.dataset.rate as RateKey | undefined
+    if (k && onRate) onRate(k)
   })
   document.body.appendChild(el)
   return el
 }
 
-export function showRateNudge(): void {
+/** Show the prompt. `rate` runs when a button is clicked. */
+export function showRateNudge(rate?: (k: RateKey) => void): void {
+  onRate = rate ?? null
   const e = ensureEl()
-  e.textContent = '? Rate this track:  L = like   D = dislike   N = normal'
-  e.style.display = 'block'
+  e.style.display = 'flex'
 }
 
 export function hideRateNudge(): void {

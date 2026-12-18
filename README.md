@@ -52,18 +52,26 @@ Alpha builds are not code-signed yet, so the OS will warn on first launch:
 | `D` | Dislike — this track will never come back in autoplay |
 | `N` | Normal — mark as rated, no opinion |
 | `Ctrl+Y` | YouTube search |
+| `Ctrl+I` | Internet radio |
+| `Ctrl+G` | Genres |
+| `Ctrl+E` | Recommendations |
+| `Ctrl+P` | Playlists |
 | `Ctrl+O` | Open folder |
 | `Ctrl+Shift+O` | Open files |
-| `Ctrl+P` | Playlists |
-| `Ctrl+R` | Internet radio |
-| `Ctrl+G` | Genres |
-| `Ctrl+V` | Visualizer (Butterchurn) |
-| `V` | Visualizer presets |
+| `Ctrl+M` | Visualizer (Butterchurn) |
+| `Ctrl+Shift+M` | Visualizer presets |
+| `Ctrl+S` | Load skin |
+| `Ctrl+D` | Audio output |
+| `Ctrl+Shift+L` | Scrobbling |
+| `Ctrl+Shift+Y` | YouTube settings |
 
-Right-click anywhere on Webamp for the full menu (Pin on Top, To-Bottom,
-Autoplay, Charts, Peers, settings, etc.). Panels opened from that menu behave
-like retro windows — draggable, remembered between runs, and collapsible to
-their titlebar.
+On macOS use `Cmd` instead of `Ctrl`. Shortcuts match physical keys, so they
+work on any keyboard layout.
+
+The full menu opens from the button at the left of the player's title bar, or
+by right-clicking anywhere on the player. Panels opened from it behave like
+retro windows — draggable, remembered between runs, and collapsible to their
+titlebar.
 
 ## Development
 

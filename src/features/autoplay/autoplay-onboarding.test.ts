@@ -20,7 +20,7 @@ describe('autoplay onboarding', () => {
 
   it('mentions the L / D / N hotkeys', () => {
     showOnboardingOnce()
-    const text = document.getElementById(OVERLAY)?.textContent ?? ''
+    const text = document.getElementById(OVERLAY)?.textContent?.toLowerCase() ?? ''
     expect(text).toContain('like')
     expect(text).toContain('dislike')
     expect(text).toContain('normal')

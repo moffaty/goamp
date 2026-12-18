@@ -13,7 +13,7 @@ import {
   blockTrack, isBlocked, isRated, likeTrack, markNormal, recordTrackSignal,
 } from './autoplay-feedback'
 import { dismissOnboarding, showOnboardingOnce } from './autoplay-onboarding'
-import { hideRateNudge, showRateNudge } from './autoplay-nudge'
+import { hideRateNudge, showRateNudge, type RateKey } from './autoplay-nudge'
 
 /**
  * Infinite playlist. When enabled, the moment a track plays the queue is
@@ -150,7 +150,7 @@ export class AutoplayFeature implements IFeature {
             this.nudgeCounter += 1
             if (this.nudgeCounter >= this.NUDGE_EVERY && !isRated(track.artist, track.title)) {
               this.nudgeCounter = 0
-              showRateNudge()
+              showRateNudge((k) => this.rate(k))
             } else if (isRated(track.artist, track.title)) {
               // Track is already rated — don't keep the previous nudge up.
               hideRateNudge()
@@ -223,27 +223,37 @@ export class AutoplayFeature implements IFeature {
       if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return
       const k = e.key.toLowerCase()
       if (k !== 'l' && k !== 'd' && k !== 'n') return
-      const t = this.currentTrack
-      if (!t || (!t.artist && !t.title)) return
-      e.preventDefault()
-      dismissOnboarding()
-      hideRateNudge()
-      if (k === 'l') {
-        likeTrack(t.artist, t.title)
-        void recordTrackSignal(t, +1)
-        showAutoplayStatus(`✓ liked: ${t.artist} — ${t.title}`)
-      } else if (k === 'd') {
-        blockTrack(t.artist, t.title)
-        void recordTrackSignal(t, -1)
-        showAutoplayStatus(`✗ blocked: ${t.artist} — ${t.title}`)
-      } else {
-        // "Normal" is a local-only state — no backend signal sent.
-        markNormal(t.artist, t.title)
-        showAutoplayStatus(`· normal: ${t.artist} — ${t.title}`)
-      }
+      if (this.rate(k)) e.preventDefault()
     }
     document.addEventListener('keydown', onKey)
     this.cleanups.push(() => document.removeEventListener('keydown', onKey))
+  }
+
+  /**
+   * Rate the playing track: like, dislike (block) or normal. Shared by the
+   * L / D / N keys and the buttons of the rating prompt. Returns false when
+   * nothing is playing.
+   */
+  private rate(k: RateKey): boolean {
+    const t = this.currentTrack
+    if (!t || (!t.artist && !t.title)) return false
+    dismissOnboarding()
+    hideRateNudge()
+    const name = [t.artist, t.title].filter(Boolean).join(' · ')
+    if (k === 'l') {
+      likeTrack(t.artist, t.title)
+      void recordTrackSignal(t, +1)
+      showAutoplayStatus(`liked ${name}`)
+    } else if (k === 'd') {
+      blockTrack(t.artist, t.title)
+      void recordTrackSignal(t, -1)
+      showAutoplayStatus(`blocked ${name}`)
+    } else {
+      // "Normal" is a local-only state — no backend signal sent.
+      markNormal(t.artist, t.title)
+      showAutoplayStatus(`no opinion on ${name}`)
+    }
+    return true
   }
 
   destroy(): void {
