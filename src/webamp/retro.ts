@@ -77,6 +77,22 @@ const ICONS: Record<string, string> = {
     '<rect x="5" y="0" width="1" height="3"/><rect x="2" y="5" width="1" height="3"/></svg>',
   // solid dot: live status.
   dot: SVG + '<rect x="2" y="2" width="4" height="4"/></svg>',
+  // check mark: an option that is on.
+  check:
+    SVG +
+    '<rect x="1" y="4" width="1" height="1"/><rect x="2" y="5" width="1" height="1"/>' +
+    '<rect x="3" y="4" width="1" height="2"/><rect x="4" y="3" width="1" height="1"/>' +
+    '<rect x="5" y="2" width="1" height="1"/><rect x="6" y="1" width="1" height="1"/></svg>',
+  // thumb down, drawn as a down arrow: less like this.
+  down:
+    SVG +
+    '<rect x="3" y="1" width="2" height="4"/><rect x="1" y="4" width="6" height="1"/>' +
+    '<rect x="2" y="5" width="4" height="1"/><rect x="3" y="6" width="2" height="1"/></svg>',
+  // up arrow: more like this.
+  up:
+    SVG +
+    '<rect x="3" y="1" width="2" height="1"/><rect x="2" y="2" width="4" height="1"/>' +
+    '<rect x="1" y="3" width="6" height="1"/><rect x="3" y="4" width="2" height="3"/></svg>',
 }
 
 /** Returns the inline SVG markup for a pixel icon, or '' if unknown. */

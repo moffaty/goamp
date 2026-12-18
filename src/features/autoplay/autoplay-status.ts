@@ -6,6 +6,8 @@
  * cycle reports here.
  */
 
+import { ensureRetroStyles } from '../../webamp/retro-ui'
+
 let el: HTMLElement | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -13,17 +15,15 @@ function ensureEl(): HTMLElement {
   // Re-create when the cached reference has been detached from the DOM.
   if (el && el.isConnected) return el
   el = document.createElement('div')
+  ensureRetroStyles()
   el.id = 'goamp-autoplay-status'
+  el.className = 'gr-lcd'
+  el.setAttribute('role', 'status')
   Object.assign(el.style, {
     position: 'fixed',
-    left: '6px',
-    bottom: '6px',
-    background: 'rgba(0, 0, 0, 0.85)',
-    color: '#00ff88',
-    font: '11px/1.4 monospace',
-    padding: '4px 9px',
-    borderRadius: '3px',
-    border: '1px solid #00ff88',
+    left: '8px',
+    bottom: '8px',
+    padding: '4px 8px',
     zIndex: '999990',
     pointerEvents: 'none',
     maxWidth: '340px',
@@ -38,7 +38,7 @@ function ensureEl(): HTMLElement {
  */
 export function showAutoplayStatus(text: string, sticky = false): void {
   const e = ensureEl()
-  e.textContent = `♪ Autoplay — ${text}`
+  e.textContent = `Autoplay: ${text}`
   e.style.display = 'block'
   if (hideTimer) {
     clearTimeout(hideTimer)
