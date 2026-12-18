@@ -4,7 +4,7 @@ Winamp-style desktop music player powered by [Webamp](https://webamp.org) +
 [Tauri](https://tauri.app) + a Go P2P sidecar. Streams YouTube, scans local
 files, learns your taste, and pretends it's 1999.
 
-![Tauri](https://img.shields.io/badge/tauri-v2-blue) ![CI](https://github.com/nicify/goamp/actions/workflows/ci.yml/badge.svg)
+![Tauri](https://img.shields.io/badge/tauri-v2-blue) ![CI](https://github.com/moffaty/goamp/actions/workflows/ci.yml/badge.svg)
 
 ## Features
 
@@ -32,11 +32,17 @@ files, learns your taste, and pretends it's 1999.
 ## Install
 
 Grab a build for your OS from
-[Releases](https://github.com/nicify/goamp/releases/latest):
+[Releases](https://github.com/moffaty/goamp/releases/latest):
 
 - Windows — `.msi` or `.exe`
 - macOS — `.dmg` (Apple Silicon)
 - Linux — `.deb` / `.AppImage`
+
+Alpha builds are not code-signed yet, so the OS will warn on first launch:
+
+- Windows SmartScreen — click **More info → Run anyway**
+- macOS Gatekeeper — right-click the app and pick **Open**, or run
+  `xattr -cr /Applications/GOAMP.app` if macOS says the app is damaged
 
 ## Keyboard shortcuts
 
@@ -162,4 +168,4 @@ goamp-node/           Go P2P sidecar (libp2p, mDNS, GossipSub)
 
 ## License
 
-See `LICENSE`.
+MIT — see `LICENSE`.

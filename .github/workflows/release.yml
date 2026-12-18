@@ -98,3 +98,5 @@ jobs:
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+          # Signed updater bundles only here: CI builds have no signing key.
+          args: --config src-tauri/tauri.release.conf.json

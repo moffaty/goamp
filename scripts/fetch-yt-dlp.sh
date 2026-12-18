@@ -30,10 +30,19 @@ trap 'rm -f -- "$download"' EXIT
 curl --fail --silent --show-error --location --retry 3 \
   "https://github.com/yt-dlp/yt-dlp/releases/download/$version/$asset" \
   --output "$download"
+# Compare the digest ourselves: `-c` flags differ between GNU coreutils,
+# the BSD sha256sum on newer macOS runners, and perl's shasum.
 if command -v sha256sum >/dev/null; then
-  printf '%s  %s\n' "$digest" "$download" | sha256sum -c
+  actual=$(sha256sum "$download")
 else
-  printf '%s  %s\n' "$digest" "$download" | shasum -a 256 -c
+  actual=$(shasum -a 256 "$download")
 fi
+actual=${actual%% *}
+if [ "$actual" != "$digest" ]; then
+  printf 'yt-dlp checksum mismatch for %s: expected %s, got %s\n' \
+    "$asset" "$digest" "$actual" >&2
+  exit 1
+fi
+printf '%s: OK\n' "$asset"
 chmod +x "$download"
 mv -f -- "$download" "$destination"

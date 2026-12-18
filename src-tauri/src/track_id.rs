@@ -106,7 +106,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 const MB_API_URL: &str = "https://musicbrainz.org/ws/2";
-const MB_USER_AGENT: &str = "GOAMP/1.0 (https://github.com/nicoss01/goamp)";
+const MB_USER_AGENT: &str = "GOAMP/1.0 (https://github.com/moffaty/goamp)";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MusicBrainzMatch {
