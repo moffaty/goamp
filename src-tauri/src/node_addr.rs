@@ -7,10 +7,10 @@
 
 /// The port the sidecar listens on. `node.rs` passes this to the spawned
 /// process as `--api-port`, so the value the app dials and the value the
-/// sidecar binds agree — as long as no override is set. Once `GOAMP_NODE_BASE`
-/// is set, `base()` below stops deriving from this function while `node.rs`
-/// still spawns the sidecar on this port, so the two *can* disagree — which
-/// is exactly what happens under the gate.
+/// sidecar binds agree. Only test builds honour `GOAMP_NODE_BASE` (see
+/// `net_base::resolve`): there `base()` points at the stand while `node.rs`
+/// would still spawn the sidecar on this port, so the two disagree by design.
+/// A release build always dials this port.
 pub fn port() -> u16 {
     7472
 }

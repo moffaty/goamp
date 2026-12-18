@@ -1,34 +1,36 @@
 //! Base addresses for the external services the app talks to.
 //!
 //! Each has an environment override so the verification gate can point it at
-//! a local stand, and each defaults to today's production value so no
-//! variable being set — the production case — behaves exactly as before.
+//! a local stand. The override exists only in test builds: a shipped binary
+//! always dials its production value, whatever the environment says.
 
-/// Resolves an external base address, preferring `var` over
-/// `production_default`.
+/// Resolves an external base address.
 ///
-/// Under `cfg(test)` an unset variable is a hard error rather than a
-/// fallback. A gate test that quietly reaches the real host may well pass,
-/// and a false green is worse than a failure: it is indistinguishable from a
-/// real pass and it silently makes the suite depend on someone else's
-/// uptime.
+/// Test builds read `var` and treat an unset (or empty) variable as a hard
+/// error rather than a fallback. A gate test that quietly reaches the real
+/// host may well pass, and a false green is worse than a failure: it is
+/// indistinguishable from a real pass and it silently makes the suite depend
+/// on someone else's uptime.
+///
+/// Non-test builds ignore `var` entirely and return `production_default`.
+/// These bases receive secrets (the account mnemonic and sub-key sent to the
+/// node, Last.fm and ListenBrainz tokens) and one of them is where yt-dlp is
+/// downloaded from and then executed, so an environment variable must not be
+/// able to redirect them in a release.
+#[cfg(test)]
 pub fn resolve(var: &str, production_default: &str) -> String {
-    if let Ok(v) = std::env::var(var) {
-        return v;
-    }
-
-    #[cfg(test)]
-    {
-        panic!(
+    match std::env::var(var) {
+        Ok(v) if !v.is_empty() => v,
+        _ => panic!(
             "{var} must be set under test — the gate must never reach {production_default}. \
              Call `crate::verify::stand::ensure()` at the top of the test."
-        );
+        ),
     }
+}
 
-    #[cfg(not(test))]
-    {
-        production_default.to_string()
-    }
+#[cfg(not(test))]
+pub fn resolve(_var: &str, production_default: &str) -> String {
+    production_default.to_string()
 }
 
 #[cfg(test)]
