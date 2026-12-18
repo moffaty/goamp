@@ -31,9 +31,9 @@ curl --fail --silent --show-error --location --retry 3 \
   "https://github.com/yt-dlp/yt-dlp/releases/download/$version/$asset" \
   --output "$download"
 if command -v sha256sum >/dev/null; then
-  printf '%s  %s\n' "$digest" "$download" | sha256sum --check
+  printf '%s  %s\n' "$digest" "$download" | sha256sum -c
 else
-  printf '%s  %s\n' "$digest" "$download" | shasum --algorithm 256 --check
+  printf '%s  %s\n' "$digest" "$download" | shasum -a 256 -c
 fi
 chmod +x "$download"
 mv -f -- "$download" "$destination"
