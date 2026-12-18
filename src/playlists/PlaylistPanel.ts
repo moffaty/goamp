@@ -11,7 +11,9 @@ import {
   type TrackInput,
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
-import { getSkinColors, escapeHtml, formatDuration } from "../lib/ui-utils";
+import { escapeHtml, formatDuration } from "../lib/ui-utils";
+import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 
 let panel: HTMLElement | null = null;
@@ -30,60 +32,59 @@ export function togglePlaylistPanel() {
   }
 }
 
-function sourceLabel(source: string): { icon: string; color: string } {
+function sourceLabel(source: string): string {
   switch (source) {
     case "youtube":
-      return { icon: "▶", color: "#f00" };
+      return "YT";
     case "soundcloud":
-      return { icon: "S", color: "#f50" };
+      return "SC";
     default:
-      return { icon: "♪", color: "#888" };
+      return "File";
   }
+}
+
+function setStatus(text: string, tone: "ok" | "error" | "muted" | "info" = "muted") {
+  setTone(document.getElementById("pl-status"), text, tone);
 }
 
 async function openPanel() {
   if (panel) return;
-  const c = getSkinColors(webampRef);
 
-  panel = document.createElement("div");
-  panel.id = "playlist-panel-overlay";
-  panel.innerHTML = `
-    <div class="pl-container" style="background:${c.bg};border-color:${c.fg}">
-      <div class="pl-header" style="border-color:${c.fg}">
-        <span class="pl-title" style="color:${c.accent}">PLAYLISTS</span>
-        <div class="pl-header-btns">
-          <button id="pl-new-btn" style="color:${c.text};border-color:${c.fg}">+ New</button>
-          <button id="pl-close-btn" style="color:${c.text}">\u00d7</button>
-        </div>
-      </div>
-      <div class="pl-body">
-        <div id="pl-list" class="pl-list" style="border-color:${c.fg}"></div>
-        <div id="pl-tracks" class="pl-tracks"></div>
-      </div>
-      <div id="pl-status" class="pl-status" style="color:${c.text};border-color:${c.fg}">
-        Select a playlist
-      </div>
+  const win = retroPanel({
+    id: "playlist-panel-overlay",
+    title: "Playlists",
+    width: 520,
+    onClose: closePanel,
+    closeId: "pl-close-btn",
+    closeLabel: "Close Playlists",
+    bodyClass: "gr-body--flush",
+  });
+  panel = win.panel;
+  win.body.innerHTML = `
+    <div class="gr-row-inline" style="padding:8px">
+      <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>New playlist</button>
     </div>
+    <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
+      <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
+      <div id="pl-tracks" class="gr-list gr-grow"></div>
+    </div>
+    <div id="pl-status" class="gr-status">Select a playlist</div>
   `;
 
   document.body.appendChild(panel);
-  injectStyles(c);
+  panel.style.display = "flex";
 
-  document.getElementById("pl-close-btn")!.addEventListener("click", closePanel);
-  document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist(c));
-  panel.addEventListener("click", (e) => {
-    if (e.target === panel) closePanel();
-  });
+  document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist());
   document.addEventListener("keydown", panelKeyHandler);
 
-  await renderPlaylists(c);
+  await renderPlaylists();
 
   // Restore last selected playlist
   const lastId = localStorage.getItem("goamp_last_playlist_id");
   if (lastId && !currentPlaylistId) {
     currentPlaylistId = lastId;
-    await renderPlaylists(c);
-    await renderTracks(lastId, c);
+    await renderPlaylists();
+    await renderTracks(lastId);
   }
 }
 
@@ -93,30 +94,28 @@ function panelKeyHandler(e: KeyboardEvent) {
 
 function closePanel() {
   if (panel) {
-    panel.classList.add("pl-closing");
     document.removeEventListener("keydown", panelKeyHandler);
-    setTimeout(() => {
-      panel?.remove();
-      panel = null;
-      currentPlaylistId = null;
-    }, 150);
+    panel.remove();
+    panel = null;
+    currentPlaylistId = null;
   }
 }
 
-async function promptNewPlaylist(c: ReturnType<typeof getSkinColors>) {
-  const name = prompt("Playlist name:");
+async function promptNewPlaylist() {
+  const name = prompt("Playlist name");
   if (!name?.trim()) return;
 
   try {
     await createPlaylist(name.trim());
     track("playlist_created", { name: name.slice(0, 50) });
-    await renderPlaylists(c);
+    await renderPlaylists();
   } catch (e) {
     trackError(e, { action: "create_playlist" });
+    setStatus(`Could not create the playlist: ${errorText(e)}`, "error");
   }
 }
 
-async function renderPlaylists(c: ReturnType<typeof getSkinColors>) {
+async function renderPlaylists() {
   const container = document.getElementById("pl-list");
   if (!container) return;
 
@@ -125,29 +124,29 @@ async function renderPlaylists(c: ReturnType<typeof getSkinColors>) {
     container.innerHTML = "";
 
     if (playlists.length === 0) {
-      container.innerHTML = `<div style="color:${c.fg};padding:8px;font-size:10px">No playlists yet. Click "+ New" to create one.</div>`;
+      container.innerHTML = `<div class="gr-empty">No playlists yet</div>`;
       return;
     }
 
     for (const pl of playlists) {
       const row = document.createElement("div");
-      row.className = `pl-row${currentPlaylistId === pl.id ? " pl-row-active" : ""}`;
+      row.className = `gr-row${currentPlaylistId === pl.id ? " is-active" : ""}`;
       row.innerHTML = `
-        <span class="pl-row-name" style="color:${currentPlaylistId === pl.id ? c.accent : c.text}">${escapeHtml(pl.name)}</span>
-        <span class="pl-row-count" style="color:${c.fg}">${pl.track_count}</span>
-        <button class="pl-row-del" style="color:${c.fg}" title="Delete">\u00d7</button>
+        <span class="gr-row-title">${escapeHtml(pl.name)}</span>
+        <span class="gr-row-meta">${pl.track_count}</span>
+        <button class="gr-btn gr-btn--icon pl-row-del" title="Delete playlist" aria-label="Delete playlist"><span class="gr-icon">${retroIcon("close")}</span></button>
       `;
 
       row.addEventListener("click", (e) => {
-        if ((e.target as HTMLElement).classList.contains("pl-row-del")) return;
+        if ((e.target as HTMLElement).closest(".pl-row-del")) return;
         currentPlaylistId = pl.id;
         localStorage.setItem("goamp_last_playlist_id", pl.id);
-        renderPlaylists(c);
-        renderTracks(pl.id, c);
+        renderPlaylists();
+        renderTracks(pl.id);
       });
 
       row.addEventListener("dblclick", async (e) => {
-        if ((e.target as HTMLElement).classList.contains("pl-row-del")) return;
+        if ((e.target as HTMLElement).closest(".pl-row-del")) return;
         const tracks = await getPlaylistTracks(pl.id);
         if (tracks.length > 0) {
           playPlaylist(tracks);
@@ -156,7 +155,7 @@ async function renderPlaylists(c: ReturnType<typeof getSkinColors>) {
 
       row.querySelector(".pl-row-del")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!confirm(`Delete "${pl.name}"?`)) return;
+        if (!confirm(`Delete the playlist ${pl.name}?`)) return;
         try {
           await deletePlaylist(pl.id);
           if (currentPlaylistId === pl.id) {
@@ -165,16 +164,17 @@ async function renderPlaylists(c: ReturnType<typeof getSkinColors>) {
             if (tracks) tracks.innerHTML = "";
           }
           track("playlist_deleted");
-          await renderPlaylists(c);
+          await renderPlaylists();
         } catch (err) {
           trackError(err, { action: "delete_playlist" });
+          setStatus(`Could not delete the playlist: ${errorText(err)}`, "error");
         }
       });
 
       container.appendChild(row);
     }
   } catch (e) {
-    container.innerHTML = `<div style="color:red;padding:8px">Error: ${e}</div>`;
+    container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -208,24 +208,31 @@ function webampTrackToInput(t: { title: string; artist: string; duration: number
   };
 }
 
-async function renderTracks(playlistId: string, c: ReturnType<typeof getSkinColors>) {
+async function renderTracks(playlistId: string) {
   const container = document.getElementById("pl-tracks");
-  const status = document.getElementById("pl-status");
   if (!container) return;
 
   try {
     const tracks = await getPlaylistTracks(playlistId);
     container.innerHTML = "";
 
-    // Action bar: add tracks from current Webamp queue
+    // Action bar: play the playlist, or fill it from the current Webamp queue.
     const actionBar = document.createElement("div");
-    actionBar.className = "pl-action-bar";
-    actionBar.style.borderColor = c.fg;
+    actionBar.className = "gr-row-inline";
+    actionBar.style.cssText = "padding:4px;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--gr-lo)";
 
-    const addCurrentBtn = document.createElement("div");
-    addCurrentBtn.className = "pl-action-btn";
-    addCurrentBtn.style.color = c.accent;
-    addCurrentBtn.textContent = "\u2795 Add playing track";
+    if (tracks.length > 0) {
+      const playAllBtn = document.createElement("button");
+      playAllBtn.className = "gr-btn gr-btn--sm gr-btn--primary pl-play-all";
+      playAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("play")}</span>Play all`;
+      playAllBtn.addEventListener("click", () => playPlaylist(tracks));
+      actionBar.appendChild(playAllBtn);
+    }
+
+    const addCurrentBtn = document.createElement("button");
+    addCurrentBtn.className = "gr-btn gr-btn--sm pl-action-btn";
+    addCurrentBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Playing track`;
+    addCurrentBtn.title = "Add the playing track";
     addCurrentBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
       const store = (webampRef as any)?.store;
@@ -234,103 +241,101 @@ async function renderTracks(playlistId: string, c: ReturnType<typeof getSkinColo
         ? wTracks[currentIndex]
         : wTracks[0];
       if (!currentTrack) {
-        if (status) status.textContent = "No track playing";
+        setStatus("Nothing is playing");
         return;
       }
       try {
         await addTrackToPlaylist(playlistId, webampTrackToInput(currentTrack));
-        await renderTracks(playlistId, c);
-        await renderPlaylists(c);
-        if (status) status.textContent = `Added: ${currentTrack.title}`;
+        await renderTracks(playlistId);
+        await renderPlaylists();
+        setStatus(`Added ${currentTrack.title}`, "ok");
       } catch (e) {
         trackError(e, { action: "add_current_track" });
+        setStatus(`Could not add the track: ${errorText(e)}`, "error");
       }
     });
     actionBar.appendChild(addCurrentBtn);
 
-    const addAllBtn = document.createElement("div");
-    addAllBtn.className = "pl-action-btn";
-    addAllBtn.style.color = c.accent;
-    addAllBtn.textContent = "\u2795 Add all from queue";
+    const addAllBtn = document.createElement("button");
+    addAllBtn.className = "gr-btn gr-btn--sm pl-action-btn";
+    addAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Whole queue`;
+    addAllBtn.title = "Add every track in the queue";
     addAllBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
       if (wTracks.length === 0) {
-        if (status) status.textContent = "Queue is empty";
+        setStatus("The queue is empty");
         return;
       }
       try {
         for (const t of wTracks) {
           await addTrackToPlaylist(playlistId, webampTrackToInput(t));
         }
-        await renderTracks(playlistId, c);
-        await renderPlaylists(c);
-        if (status) status.textContent = `Added ${wTracks.length} tracks`;
+        await renderTracks(playlistId);
+        await renderPlaylists();
+        setStatus(`Added ${wTracks.length} tracks`, "ok");
         track("playlist_add_all", { count: wTracks.length });
       } catch (e) {
         trackError(e, { action: "add_all_tracks" });
+        setStatus(`Could not add the queue: ${errorText(e)}`, "error");
       }
     });
     actionBar.appendChild(addAllBtn);
     container.appendChild(actionBar);
 
     if (tracks.length === 0) {
-      container.innerHTML += `<div style="color:${c.fg};padding:8px;font-size:10px">Empty playlist. Add tracks from queue or YouTube search (right-click).</div>`;
-      if (status) status.textContent = "0 tracks";
+      container.insertAdjacentHTML(
+        "beforeend",
+        `<div class="gr-empty">Empty. Add the playing track or the queue, or add results from YouTube search</div>`,
+      );
+      setStatus("0 tracks");
       return;
     }
 
     const totalDuration = tracks.reduce((s, t) => s + t.duration, 0);
-    if (status) status.textContent = `${tracks.length} tracks \u2022 ${formatDuration(totalDuration)}`;
-
-    // Play all button
-    const playAllBtn = document.createElement("div");
-    playAllBtn.className = "pl-play-all";
-    playAllBtn.style.color = c.accent;
-    playAllBtn.textContent = "\u25b6 Play all";
-    playAllBtn.addEventListener("click", () => playPlaylist(tracks));
-    container.appendChild(playAllBtn);
+    setStatus(`${tracks.length} ${tracks.length === 1 ? "track" : "tracks"} · ${formatDuration(totalDuration)}`);
 
     for (let i = 0; i < tracks.length; i++) {
       const t = tracks[i];
-      const sourceBadge = sourceLabel(t.source);
       const hasOriginal = t.original_title || t.original_artist;
       const originalInfo = hasOriginal
-        ? `<span class="pl-track-original" style="color:${c.fg};font-size:9px;" title="Original: ${escapeHtml(t.original_artist || t.artist)} — ${escapeHtml(t.original_title || t.title)}"> (${escapeHtml(t.original_title || t.title)})</span>`
+        ? `<span class="gr-meta" title="Original: ${escapeHtml(t.original_artist || t.artist)} · ${escapeHtml(t.original_title || t.title)}"> · was ${escapeHtml(t.original_title || t.title)}</span>`
         : "";
-      const albumInfo = t.album ? `<span class="pl-track-album" style="color:${c.fg};font-size:9px;"> [${escapeHtml(t.album)}]</span>` : "";
+      const albumInfo = t.album ? `<span class="gr-meta"> · ${escapeHtml(t.album)}</span>` : "";
 
       const row = document.createElement("div");
-      row.className = "pl-track-row";
-      row.style.animationDelay = `${i * 20}ms`;
+      row.className = "gr-row pl-track-row";
       row.innerHTML = `
-        <span class="pl-track-num" style="color:${c.fg}">${i + 1}</span>
-        <span class="pl-source-badge" style="color:${sourceBadge.color};font-size:8px;width:14px;text-align:center;" title="${t.source}">${sourceBadge.icon}</span>
-        <div class="pl-track-info">
-          <span class="pl-track-title" style="color:${c.text}">${escapeHtml(t.title)}${originalInfo}${albumInfo}</span>
-          <span class="pl-track-artist" style="color:${c.accent}">${escapeHtml(t.artist)}</span>
-        </div>
-        <span class="pl-track-dur" style="color:${c.fg}">${formatDuration(t.duration)}</span>
-        <button class="pl-track-rename" style="color:${c.fg}" title="Rename">✎</button>
-        <button class="pl-track-del" style="color:${c.fg}" title="Remove">\u00d7</button>
+        <span class="gr-row-meta" style="width:20px;text-align:right">${i + 1}</span>
+        <span class="gr-grow">
+          <span class="gr-row-title" style="display:block">${escapeHtml(t.title)}${originalInfo}${albumInfo}</span>
+          <span class="gr-meta">${escapeHtml(t.artist)}</span>
+        </span>
+        <span class="gr-row-meta" title="${escapeHtml(t.source)}">${sourceLabel(t.source)}</span>
+        <span class="gr-row-meta">${formatDuration(t.duration)}</span>
+        <span class="gr-row-actions">
+          <button class="gr-btn gr-btn--icon pl-track-rename" title="Rename" aria-label="Rename"><span class="gr-icon">${retroIcon("edit")}</span></button>
+          <button class="gr-btn gr-btn--icon pl-track-del" title="Remove from playlist" aria-label="Remove from playlist"><span class="gr-icon">${retroIcon("close")}</span></button>
+        </span>
       `;
 
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
-        if (target.classList.contains("pl-track-del") || target.classList.contains("pl-track-rename")) return;
+        if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
         playSingleTrack(t);
       });
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        const newTitle = prompt("Track title:", t.title);
+        const newTitle = prompt("Track title", t.title);
         if (newTitle === null) return;
-        const newArtist = prompt("Artist:", t.artist);
+        const newArtist = prompt("Artist", t.artist);
         if (newArtist === null) return;
         try {
           await renameTrack(t.id, newTitle || undefined, newArtist || undefined);
-          await renderTracks(playlistId, c);
+          await renderTracks(playlistId);
         } catch (err) {
           trackError(err, { action: "rename_track" });
+          setStatus(`Could not rename the track: ${errorText(err)}`, "error");
         }
       });
 
@@ -338,17 +343,18 @@ async function renderTracks(playlistId: string, c: ReturnType<typeof getSkinColo
         e.stopPropagation();
         try {
           await removeTrackFromPlaylist(t.id);
-          await renderTracks(playlistId, c);
-          await renderPlaylists(c);
+          await renderTracks(playlistId);
+          await renderPlaylists();
         } catch (err) {
           trackError(err, { action: "remove_track" });
+          setStatus(`Could not remove the track: ${errorText(err)}`, "error");
         }
       });
 
       container.appendChild(row);
     }
   } catch (e) {
-    container.innerHTML = `<div style="color:red;padding:8px">Error: ${e}</div>`;
+    container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -393,211 +399,4 @@ export async function addTrackToPlaylistByName(
   }
 
   await addTrackToPlaylist(target.id, trackInput);
-}
-
-function injectStyles(c: ReturnType<typeof getSkinColors>) {
-  const existing = document.getElementById("pl-panel-styles");
-  if (existing) existing.remove();
-
-  const style = document.createElement("style");
-  style.id = "pl-panel-styles";
-  style.textContent = `
-    @keyframes pl-slide-in {
-      from { opacity: 0; transform: translateY(-10px) scale(0.98); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    @keyframes pl-slide-out {
-      from { opacity: 1; }
-      to { opacity: 0; transform: scale(0.97); }
-    }
-    @keyframes pl-row-in {
-      from { opacity: 0; transform: translateX(-6px); }
-      to { opacity: 1; transform: translateX(0); }
-    }
-
-    #playlist-panel-overlay {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.8);
-      z-index: 10000;
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      padding-top: 30px;
-      animation: pl-slide-in 0.2s ease-out;
-    }
-    #playlist-panel-overlay.pl-closing {
-      animation: pl-slide-out 0.15s ease-in forwards;
-    }
-
-    .pl-container {
-      width: 420px;
-      max-height: 75vh;
-      border: 2px solid;
-      display: flex;
-      flex-direction: column;
-      font-family: "MS Sans Serif", "Microsoft Sans Serif", Arial, sans-serif;
-      font-size: 11px;
-      box-shadow: 1px 1px 0 rgba(255,255,255,0.1) inset, -1px -1px 0 rgba(0,0,0,0.3) inset;
-      position: relative;
-      overflow: hidden;
-    }
-    .pl-container::after {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px);
-      pointer-events: none;
-    }
-
-    .pl-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 8px;
-      border-bottom: 1px solid;
-    }
-    .pl-title {
-      font-size: 11px;
-      letter-spacing: 2px;
-      font-weight: bold;
-    }
-    .pl-header-btns { display: flex; gap: 4px; align-items: center; }
-    #pl-new-btn {
-      background: none;
-      border: 1px solid;
-      padding: 2px 8px;
-      font-family: inherit;
-      font-size: 10px;
-      cursor: pointer;
-    }
-    #pl-new-btn:hover { opacity: 0.7; }
-    #pl-close-btn {
-      background: none;
-      border: none;
-      font-size: 16px;
-      cursor: pointer;
-      padding: 0 4px;
-    }
-
-    .pl-body {
-      display: flex;
-      flex: 1;
-      overflow: hidden;
-      min-height: 150px;
-    }
-    .pl-list {
-      width: 140px;
-      border-right: 1px solid;
-      overflow-y: auto;
-      flex-shrink: 0;
-      scrollbar-width: thin;
-      scrollbar-color: ${c.fg} ${c.textBg};
-    }
-    .pl-tracks {
-      flex: 1;
-      overflow-y: auto;
-      scrollbar-width: thin;
-      scrollbar-color: ${c.fg} ${c.textBg};
-    }
-
-    .pl-row {
-      display: flex;
-      align-items: center;
-      padding: 4px 6px;
-      cursor: pointer;
-      gap: 4px;
-      transition: background 0.1s;
-    }
-    .pl-row:hover { background: rgba(255,255,255,0.06); }
-    .pl-row-active { background: rgba(255,255,255,0.1); }
-    .pl-row-name {
-      flex: 1;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .pl-row-count { font-size: 9px; }
-    .pl-row-del {
-      background: none; border: none;
-      font-size: 14px; cursor: pointer;
-      opacity: 0; transition: opacity 0.1s;
-      padding: 0 2px;
-    }
-    .pl-row:hover .pl-row-del { opacity: 1; }
-
-    .pl-play-all {
-      padding: 6px 8px;
-      cursor: pointer;
-      font-size: 11px;
-      letter-spacing: 0.5px;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-    }
-    .pl-play-all:hover { background: rgba(255,255,255,0.06); }
-
-    .pl-track-row {
-      display: flex;
-      align-items: center;
-      padding: 3px 6px;
-      cursor: pointer;
-      gap: 6px;
-      animation: pl-row-in 0.15s ease-out both;
-      border-bottom: 1px solid rgba(255,255,255,0.03);
-    }
-    .pl-track-row:hover { background: rgba(255,255,255,0.06); }
-    .pl-track-num { font-size: 9px; width: 16px; text-align: right; }
-    .pl-track-info { flex: 1; overflow: hidden; min-width: 0; }
-    .pl-track-title {
-      display: block;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-size: 11px;
-    }
-    .pl-track-artist {
-      display: block;
-      font-size: 9px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .pl-track-dur { font-size: 10px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-    .pl-track-rename, .pl-track-del, .pl-track-dl {
-      background: none; border: none;
-      font-size: 13px; cursor: pointer;
-      opacity: 0; transition: opacity 0.1s;
-      padding: 0 2px;
-    }
-    .pl-track-row:hover .pl-track-rename,
-    .pl-track-row:hover .pl-track-del,
-    .pl-track-row:hover .pl-track-dl { opacity: 1; }
-    .pl-source-badge {
-      flex-shrink: 0;
-      font-weight: bold;
-    }
-
-    .pl-action-bar {
-      display: flex;
-      gap: 2px;
-      padding: 4px 6px;
-      border-bottom: 1px solid;
-    }
-    .pl-action-btn {
-      padding: 3px 8px;
-      cursor: pointer;
-      font-size: 10px;
-      letter-spacing: 0.3px;
-      white-space: nowrap;
-    }
-    .pl-action-btn:hover { background: rgba(255,255,255,0.08); }
-
-    .pl-status {
-      padding: 5px 8px;
-      font-size: 10px;
-      border-top: 1px solid;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-    }
-  `;
-  document.head.appendChild(style);
 }

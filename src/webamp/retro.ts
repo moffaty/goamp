@@ -5,10 +5,12 @@
  * `retroWindow()` so every panel gets an authentic beveled title bar, draggable
  * header and a pixel close button — without each feature reinventing chrome.
  */
+import { ensureRetroStyles } from './retro-ui'
 
 // ── Pixel icon pack (inline SVG, no assets) ──────────────────────────────────
 // 8×8 crisp-edges glyphs. Grows as consumers appear — only what's used ships.
-const SVG = '<svg viewBox="0 0 8 8" width="8" height="8" shape-rendering="crispEdges" fill="#c8c8ff">'
+// fill=currentColor: a glyph takes the colour of the text around it.
+const SVG = '<svg viewBox="0 0 8 8" width="8" height="8" shape-rendering="crispEdges" fill="currentColor">'
 const ICONS: Record<string, string> = {
   // classic Winamp titlebar close: an X in the corner.
   close:
@@ -41,6 +43,40 @@ const ICONS: Record<string, string> = {
     '<rect x="5" y="1" width="1" height="5"/>' +
     '<rect x="6" y="1" width="1" height="2"/>' +
     '<rect x="2" y="5" width="3" height="2"/></svg>',
+  // plus sign.
+  plus: SVG + '<rect x="3" y="1" width="2" height="6"/><rect x="1" y="3" width="6" height="2"/></svg>',
+  // pencil, on the diagonal.
+  edit:
+    SVG +
+    '<rect x="5" y="1" width="2" height="1"/><rect x="4" y="2" width="2" height="1"/>' +
+    '<rect x="3" y="3" width="2" height="1"/><rect x="2" y="4" width="2" height="1"/>' +
+    '<rect x="1" y="5" width="2" height="1"/><rect x="1" y="6" width="1" height="1"/></svg>',
+  // play triangle.
+  play:
+    SVG +
+    '<rect x="2" y="1" width="1" height="6"/><rect x="3" y="2" width="1" height="4"/>' +
+    '<rect x="4" y="3" width="1" height="2"/></svg>',
+  // filled star: a favourite.
+  star:
+    SVG +
+    '<rect x="3" y="0" width="2" height="2"/><rect x="0" y="2" width="8" height="2"/>' +
+    '<rect x="1" y="4" width="6" height="1"/><rect x="1" y="5" width="2" height="2"/>' +
+    '<rect x="5" y="5" width="2" height="2"/></svg>',
+  // outlined star: not a favourite yet.
+  'star-off':
+    SVG +
+    '<rect x="3" y="0" width="2" height="1"/><rect x="2" y="1" width="1" height="1"/>' +
+    '<rect x="5" y="1" width="1" height="1"/><rect x="0" y="2" width="3" height="1"/>' +
+    '<rect x="5" y="2" width="3" height="1"/><rect x="1" y="3" width="1" height="4"/>' +
+    '<rect x="6" y="3" width="1" height="4"/><rect x="3" y="5" width="2" height="1"/></svg>',
+  // square loop: refresh.
+  refresh:
+    SVG +
+    '<rect x="1" y="1" width="5" height="1"/><rect x="1" y="2" width="1" height="3"/>' +
+    '<rect x="2" y="6" width="5" height="1"/><rect x="6" y="3" width="1" height="3"/>' +
+    '<rect x="5" y="0" width="1" height="3"/><rect x="2" y="5" width="1" height="3"/></svg>',
+  // solid dot: live status.
+  dot: SVG + '<rect x="2" y="2" width="4" height="4"/></svg>',
 }
 
 /** Returns the inline SVG markup for a pixel icon, or '' if unknown. */
@@ -70,34 +106,32 @@ export function retroWindow(
     dragTarget?: HTMLElement
     /** Called when a drag ends, with the target's final left/top in px. */
     onDragEnd?: (left: number, top: number) => void
+    /** Optional id and accessible name for the close button. */
+    closeId?: string
+    closeLabel?: string
   },
   body: HTMLElement,
 ): HTMLElement {
+  // Every look lives in the shared stylesheet (retro-ui.ts), not inline.
+  ensureRetroStyles()
   const win = document.createElement('div')
   win.className = 'goamp-retro-window'
-  win.style.cssText =
-    'background:#232438;border:2px outset #6a6a9a;box-shadow:2px 2px 0 rgba(0,0,0,0.5);' +
-    'font-family:monospace;min-width:180px;'
 
   const bar = document.createElement('div')
   bar.className = 'goamp-retro-titlebar'
-  bar.style.cssText =
-    'display:flex;align-items:center;height:18px;padding:0 4px;cursor:move;user-select:none;' +
-    'background:linear-gradient(180deg,#4b4b7a,#2a2a44);border-bottom:1px solid #14142a;'
 
   const titleEl = document.createElement('span')
   titleEl.className = 'goamp-retro-title'
   titleEl.textContent = opts.title
-  titleEl.style.cssText = 'flex:1;color:#c8c8ff;font-size:11px;font-weight:bold;letter-spacing:1px;'
   bar.appendChild(titleEl)
 
   const close = document.createElement('button')
   close.className = 'goamp-retro-close'
-  close.setAttribute('aria-label', 'Close')
+  if (opts.closeId) close.id = opts.closeId
+  close.setAttribute('aria-label', opts.closeLabel ?? 'Close')
   close.innerHTML = retroIcon('close')
-  close.style.cssText =
-    'width:12px;height:12px;padding:0;display:flex;align-items:center;justify-content:center;' +
-    'background:#2a2a44;border:1px outset #6a6a9a;cursor:pointer;line-height:0;'
+  // A press on the close button must not start a drag of the window.
+  close.addEventListener('mousedown', (e) => e.stopPropagation())
   close.addEventListener('click', (e) => {
     e.stopPropagation()
     opts.onClose()

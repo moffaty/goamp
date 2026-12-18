@@ -10,6 +10,8 @@ import {
 import { extractAudio, extractAudioUrl } from "../youtube/youtube-service";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
+import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroIcon } from "../webamp/retro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type Webamp from "webamp";
 
@@ -29,52 +31,40 @@ export function toggleGenrePanel() {
 }
 
 function createPanel() {
-  panel = document.createElement("div");
-  panel.id = "genre-panel-overlay";
-  panel.style.cssText = `
-    display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 500px; max-height: 80vh; background: #1a1a2e; border: 2px solid #444;
-    border-radius: 8px; color: #0f0; font-family: 'MS Sans Serif', 'Tahoma', sans-serif;
-    font-size: 11px; z-index: 10000; flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8);
-  `;
-  panel.innerHTML = `
-    <div style="background:#2a2a4a; padding:6px 10px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444;">
-      <span style="font-weight:bold; color:#0f0;">Genre Browser</span>
-      <button id="genre-close" style="background:none; border:none; color:#888; cursor:pointer; font-size:14px;">✕</button>
-    </div>
-    <div id="genre-content" style="padding: 12px; overflow-y: auto; max-height: calc(80vh - 40px);"></div>
-  `;
+  const win = retroPanel({
+    id: "genre-panel-overlay",
+    title: "Genres",
+    width: 440,
+    onClose: () => toggleGenrePanel(),
+    closeId: "genre-close",
+    closeLabel: "Close Genres",
+  });
+  panel = win.panel;
+  win.body.innerHTML = `<div id="genre-content" class="gr-section"></div>`;
   document.body.appendChild(panel);
-  panel.querySelector("#genre-close")!.addEventListener("click", () => toggleGenrePanel());
 }
 
 async function renderGenreList() {
   const content = panel?.querySelector("#genre-content") as HTMLDivElement;
   if (!content) return;
 
-  content.innerHTML = '<div style="color:#888;">Loading genres...</div>';
+  content.innerHTML = '<div class="gr-empty">Loading genres</div>';
 
   try {
     const genres = await listGenres();
     if (genres.length === 0) {
       content.innerHTML = `
-        <div style="color:#888; text-align:center; padding:20px;">
-          <div style="margin-bottom:8px;">No genres found yet.</div>
-          <div style="font-size:10px; color:#666;">Genres are collected from your tracks. Import playlists from SoundCloud or YouTube to see genres here.</div>
+        <div class="gr-empty">
+          No genres yet. They are collected from your tracks, so import a YouTube or SoundCloud playlist to fill this list
         </div>
       `;
       return;
     }
 
     content.innerHTML = `
-      <div style="margin-bottom:10px; color:#888; font-size:10px;">${genres.length} genre(s) in your library</div>
-      <div id="genre-grid" style="display:flex; flex-wrap:wrap; gap:6px;">
-        ${genres.map((g) => `
-          <button class="genre-btn" data-genre="${escapeHtml(g)}" style="padding:6px 12px; background:#2a2a4a; border:1px solid #444; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:4px;">
-            ${escapeHtml(g)}
-          </button>
-        `).join("")}
+      <span class="gr-meta">${genres.length} ${genres.length === 1 ? "genre" : "genres"} in your library</span>
+      <div id="genre-grid" class="gr-chips">
+        ${genres.map((g) => `<button class="gr-btn gr-btn--sm genre-btn" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}
       </div>
     `;
 
@@ -85,7 +75,7 @@ async function renderGenreList() {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
@@ -93,30 +83,25 @@ async function renderGenreTracks(genre: string) {
   const content = panel?.querySelector("#genre-content") as HTMLDivElement;
   if (!content) return;
 
-  content.innerHTML = '<div style="color:#888;">Loading tracks...</div>';
+  content.innerHTML = '<div class="gr-empty">Loading tracks</div>';
 
   try {
     const tracks = await getTracksByGenre(genre);
 
     content.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <span style="color:#fc0; font-weight:bold;">${escapeHtml(genre)} (${tracks.length})</span>
-        <div style="display:flex; gap:4px;">
-          <button id="genre-play-all" style="padding:3px 8px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-size:10px; border-radius:3px;">Play All</button>
-          <button id="genre-back" style="padding:3px 8px; background:#333; border:1px solid #555; color:#888; cursor:pointer; font-size:10px; border-radius:3px;">Back</button>
+      <div class="gr-section-head">
+        <span class="gr-section-title">${escapeHtml(genre)} <span class="gr-meta gr-mono">${tracks.length}</span></span>
+        <div class="gr-row-inline">
+          <button id="genre-back" class="gr-btn gr-btn--sm">Back</button>
+          <button id="genre-play-all" class="gr-btn gr-btn--sm gr-btn--primary"><span class="gr-icon">${retroIcon("play")}</span>Play all</button>
         </div>
       </div>
-      <div id="genre-track-list" style="max-height:55vh; overflow-y:auto;">
+      <div id="genre-track-list" class="gr-list" style="max-height:55vh">
         ${tracks.map((t, i) => `
-          <div class="genre-track" data-idx="${i}" style="display:flex; justify-content:space-between; align-items:center; padding:3px 6px; border-bottom:1px solid #222; cursor:pointer;">
-            <div style="flex:1; min-width:0;">
-              <span style="color:#0f0;">${escapeHtml(t.title)}</span>
-              <span style="color:#666;"> — ${escapeHtml(t.artist)}</span>
-            </div>
-            <div style="flex-shrink:0; display:flex; gap:4px; align-items:center;">
-              <span style="color:#555; font-size:9px;">${sourceIcon(t.source)}</span>
-              <span style="color:#555; font-size:10px;">${formatDuration(t.duration)}</span>
-            </div>
+          <div class="gr-row genre-track" data-idx="${i}">
+            <span class="gr-row-title">${escapeHtml(t.title)}<span class="gr-meta"> · ${escapeHtml(t.artist)}</span></span>
+            <span class="gr-row-meta">${sourceLabel(t.source)}</span>
+            <span class="gr-row-meta">${formatDuration(t.duration)}</span>
           </div>
         `).join("")}
       </div>
@@ -137,15 +122,15 @@ async function renderGenreTracks(genre: string) {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div style="color:#f00;">Error: ${e}</div>`;
+    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }
 }
 
-function sourceIcon(source: string): string {
+function sourceLabel(source: string): string {
   switch (source) {
-    case "youtube": return "▶";
+    case "youtube": return "YT";
     case "soundcloud": return "SC";
-    default: return "♪";
+    default: return "File";
   }
 }
 
@@ -202,54 +187,40 @@ export function toggleYouTubeSettings() {
 }
 
 function createYtSettingsPanel() {
-  ytSettingsPanel = document.createElement("div");
-  ytSettingsPanel.id = "yt-settings-overlay";
-  ytSettingsPanel.style.cssText = `
-    display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 460px; max-height: 80vh; background: #1a1a2e; border: 2px solid #444; border-radius: 8px;
-    color: #0f0; font-family: 'MS Sans Serif', 'Tahoma', sans-serif; font-size: 11px;
-    z-index: 10000; flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8);
-  `;
-  ytSettingsPanel.innerHTML = `
-    <div style="background:#2a2a4a; padding:6px 10px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444;">
-      <span style="font-weight:bold; color:#f00;">YouTube Settings</span>
-      <button id="yt-settings-close" style="background:none; border:none; color:#888; cursor:pointer; font-size:14px;">✕</button>
-    </div>
-    <div style="padding: 12px; overflow-y: auto; max-height: calc(80vh - 40px);">
-      <!-- Cookies auth -->
-      <div style="border:1px solid #333; border-radius:4px; padding:10px; margin-bottom:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <span style="font-weight:bold; color:#f00;">Cookies (auth)</span>
-          <span id="yt-cookies-status" style="font-size:10px; color:#888;"></span>
-        </div>
-        <div style="color:#888; font-size:10px; margin-bottom:8px;">
-          Export cookies from your browser (Netscape format) to access private playlists and age-restricted content.
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button id="yt-cookies-browse" style="flex:1; padding:5px; background:#333; border:1px solid #555; color:#f00; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Browse cookies.txt</button>
-          <button id="yt-cookies-clear" style="padding:5px 10px; background:#333; border:1px solid #555; color:#888; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Clear</button>
-        </div>
-        <div id="yt-cookies-msg" style="color:#888; margin-top:4px; font-size:10px;"></div>
+  const win = retroPanel({
+    id: "yt-settings-overlay",
+    title: "YouTube settings",
+    width: 400,
+    onClose: () => toggleYouTubeSettings(),
+    closeId: "yt-settings-close",
+    closeLabel: "Close YouTube Settings",
+  });
+  ytSettingsPanel = win.panel;
+  win.body.innerHTML = `
+    <section class="gr-section">
+      <div class="gr-section-head">
+        <span class="gr-section-title">Sign-in cookies</span>
+        <span id="yt-cookies-status" class="gr-meta"></span>
       </div>
+      <span class="gr-hint">Export cookies from your browser as cookies.txt (Netscape format) to play private playlists and age-restricted videos</span>
+      <div class="gr-row-inline">
+        <button id="yt-cookies-browse" class="gr-btn gr-btn--primary gr-grow">Choose cookies.txt</button>
+        <button id="yt-cookies-clear" class="gr-btn">Clear</button>
+      </div>
+      <div id="yt-cookies-msg" class="gr-msg"></div>
+    </section>
 
-      <!-- Playlist import -->
-      <div style="border:1px solid #333; border-radius:4px; padding:10px;">
-        <div style="margin-bottom:8px;">
-          <span style="font-weight:bold; color:#f00;">Import Playlist</span>
-        </div>
-        <div style="display:flex; gap:6px; margin-bottom:8px;">
-          <input id="yt-playlist-url" type="text" placeholder="YouTube playlist URL" style="flex:1; padding:4px 6px; background:#111; border:1px solid #444; color:#f00; font-family:inherit; font-size:11px; border-radius:3px;" />
-          <button id="yt-playlist-import" style="padding:5px 10px; background:#333; border:1px solid #555; color:#f00; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Import</button>
-        </div>
-        <div id="yt-import-msg" style="color:#888; font-size:10px;"></div>
+    <section class="gr-section">
+      <span class="gr-section-title">Import a playlist</span>
+      <div class="gr-row-inline">
+        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="Playlist URL" />
+        <button id="yt-playlist-import" class="gr-btn gr-btn--primary">Import</button>
       </div>
-    </div>
+      <div id="yt-import-msg" class="gr-msg"></div>
+    </section>
   `;
 
   document.body.appendChild(ytSettingsPanel);
-
-  ytSettingsPanel.querySelector("#yt-settings-close")!.addEventListener("click", () => toggleYouTubeSettings());
 
   // Cookies browse
   ytSettingsPanel.querySelector("#yt-cookies-browse")!.addEventListener("click", async () => {
@@ -261,10 +232,10 @@ function createYtSettingsPanel() {
       const path = typeof selected === "string" ? selected : selected;
       try {
         await youtubeSetCookies(path as string);
-        setYtMsg("yt-cookies-msg", `Saved: ${path}`, "#0f0");
+        setYtMsg("yt-cookies-msg", `Saved ${path}`, "ok");
         refreshYtStatus();
       } catch (e) {
-        setYtMsg("yt-cookies-msg", `Error: ${e}`, "#f00");
+        setYtMsg("yt-cookies-msg", `Error: ${errorText(e)}`, "error");
       }
     }
   });
@@ -272,7 +243,7 @@ function createYtSettingsPanel() {
   // Cookies clear
   ytSettingsPanel.querySelector("#yt-cookies-clear")!.addEventListener("click", async () => {
     await youtubeClearCookies();
-    setYtMsg("yt-cookies-msg", "Cookies cleared", "#888");
+    setYtMsg("yt-cookies-msg", "Cookies cleared", "muted");
     refreshYtStatus();
   });
 
@@ -281,12 +252,12 @@ function createYtSettingsPanel() {
     const input = ytSettingsPanel?.querySelector("#yt-playlist-url") as HTMLInputElement;
     const url = input?.value.trim();
     if (!url) return;
-    setYtMsg("yt-import-msg", "Fetching playlist...", "#fc0");
+    setYtMsg("yt-import-msg", "Fetching the playlist", "info");
 
     try {
       const tracks = await youtubeGetPlaylist(url);
       if (tracks.length === 0) {
-        setYtMsg("yt-import-msg", "No tracks found in playlist", "#888");
+        setYtMsg("yt-import-msg", "This playlist has no tracks", "muted");
         return;
       }
 
@@ -306,20 +277,16 @@ function createYtSettingsPanel() {
         });
       }
 
-      setYtMsg("yt-import-msg", `Imported "${name}" — ${tracks.length} tracks`, "#0f0");
+      setYtMsg("yt-import-msg", `Imported ${tracks.length} tracks into ${name}`, "ok");
       input.value = "";
     } catch (e) {
-      setYtMsg("yt-import-msg", `Error: ${e}`, "#f00");
+      setYtMsg("yt-import-msg", `Error: ${errorText(e)}`, "error");
     }
   });
 }
 
-function setYtMsg(id: string, text: string, color: string) {
-  const el = ytSettingsPanel?.querySelector(`#${id}`);
-  if (el) {
-    (el as HTMLDivElement).textContent = text;
-    (el as HTMLDivElement).style.color = color;
-  }
+function setYtMsg(id: string, text: string, tone: "ok" | "error" | "muted" | "info") {
+  setTone(ytSettingsPanel?.querySelector(`#${id}`), text, tone);
 }
 
 async function refreshYtStatus() {
@@ -328,11 +295,9 @@ async function refreshYtStatus() {
     const badge = ytSettingsPanel?.querySelector("#yt-cookies-status") as HTMLSpanElement;
     if (badge) {
       if (path) {
-        badge.textContent = "Active";
-        badge.style.color = "#0f0";
+        setTone(badge, "Active", "ok");
       } else {
-        badge.textContent = "No cookies";
-        badge.style.color = "#888";
+        setTone(badge, "Not set", "muted");
       }
     }
   } catch {

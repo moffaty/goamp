@@ -17,6 +17,7 @@ import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
 import type { UIRegistry } from "../core/UIRegistry";
 import { retroIcon } from "./retro";
+import { ensureRetroStyles } from "./retro-ui";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
@@ -98,15 +99,18 @@ function showScopeSubmenu(items: SubMenuItem[]): void {
   if (scopeSubmenu) scopeSubmenu.remove();
   scopeSubmenu = document.createElement("div");
   scopeSubmenu.style.cssText = `
-    position: fixed; background: #1a1a2e; border: 1px solid #444; z-index: 10002;
-    font-family: 'MS Sans Serif', Tahoma, sans-serif; font-size: 11px; color: #0f0;
+    position: fixed; z-index: 20001; padding: 4px 0;
+    background: var(--gr-face); border: 2px solid;
+    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
+    font-family: var(--gr-font); font-size: 12px; line-height: 16px; color: var(--gr-text);
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
     min-width: 160px;
   `;
   items.forEach((item) => {
     const row = document.createElement("div");
     row.style.cssText = "padding: 4px 12px; cursor: pointer;";
     row.textContent = item.label;
-    row.addEventListener("mouseenter", () => (row.style.background = "#2a2a4a"));
+    row.addEventListener("mouseenter", () => (row.style.background = "var(--gr-raised)"));
     row.addEventListener("mouseleave", () => (row.style.background = ""));
     row.addEventListener("click", () => {
       item.action();
@@ -262,12 +266,15 @@ function showGoampMenu(x: number, y: number) {
 
   menu = document.createElement("div");
   menu.id = "goamp-context-menu";
+  // Same face, bevel and type as the panel windows (retro-ui.ts).
+  ensureRetroStyles();
   menu.style.cssText = `
     position: fixed; z-index: 20000;
-    background: #1a1a2e; border: 1px solid #555; border-radius: 4px;
-    padding: 4px 0; min-width: 200px;
-    font-family: 'MS Sans Serif', 'Tahoma', sans-serif; font-size: 11px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.8);
+    background: var(--gr-face); border: 2px solid;
+    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
+    padding: 4px 0; min-width: 216px;
+    font-family: var(--gr-font); font-size: 12px; line-height: 16px;
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
   `;
 
   // Position: ensure it stays within viewport
@@ -277,16 +284,16 @@ function showGoampMenu(x: number, y: number) {
   for (const item of items) {
     if (item.separator) {
       const sep = document.createElement("div");
-      sep.style.cssText = "height:1px; background:#333; margin:3px 8px;";
+      sep.style.cssText = "height:1px; background:var(--gr-lo); border-bottom:1px solid var(--gr-hi); margin:4px 8px;";
       menu.appendChild(sep);
     }
 
     const row = document.createElement("div");
     row.style.cssText = `
       display: flex; justify-content: space-between; align-items: center;
-      padding: 4px 12px; cursor: pointer; color: #0f0;
+      padding: 4px 12px; cursor: pointer; color: var(--gr-text);
     `;
-    row.addEventListener("mouseenter", () => { row.style.background = "#333"; });
+    row.addEventListener("mouseenter", () => { row.style.background = "var(--gr-raised)"; });
     row.addEventListener("mouseleave", () => { row.style.background = "none"; });
     row.addEventListener("click", () => {
       closeGoampMenu();
@@ -294,21 +301,20 @@ function showGoampMenu(x: number, y: number) {
     });
 
     const label = document.createElement("span");
-    // Optional retro glyph before the label; empty markup ⇒ no span, no gap.
+    // Every label starts with the same 8px icon column, empty when the item
+    // has no glyph, so the labels line up.
     const iconMarkup = item.icon ? retroIcon(item.icon) : "";
-    if (iconMarkup) {
-      const iconSpan = document.createElement("span");
-      iconSpan.className = "goamp-menu-icon";
-      iconSpan.innerHTML = iconMarkup;
-      iconSpan.style.cssText = "display:inline-flex;align-items:center;margin-right:6px;";
-      label.style.cssText = "display:inline-flex;align-items:center;";
-      label.prepend(iconSpan);
-    }
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "goamp-menu-icon";
+    iconSpan.innerHTML = iconMarkup;
+    iconSpan.style.cssText = "display:inline-flex;align-items:center;width:8px;margin-right:8px;color:var(--gr-text-3);";
+    label.style.cssText = "display:inline-flex;align-items:center;white-space:pre;";
+    label.prepend(iconSpan);
     label.append(item.label);
 
     const shortcut = document.createElement("span");
     shortcut.textContent = item.shortcut || "";
-    shortcut.style.cssText = "color: #666; font-size: 10px; margin-left: 16px;";
+    shortcut.style.cssText = "color: var(--gr-text-3); font-family: var(--gr-mono); font-size: 11px; margin-left: 24px;";
 
     row.appendChild(label);
     row.appendChild(shortcut);

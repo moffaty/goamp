@@ -43,20 +43,18 @@ export class P2PFeature implements IFeature {
   /** Renders the peer-list panel: count header + async-loaded peer rows. */
   private renderPeerPanel(): HTMLElement {
     const el = document.createElement('div')
-    el.className = 'goamp-p2p-panel'
-    el.style.cssText =
-      'background:#1e1e1e;color:#00ff00;font-family:monospace;font-size:11px;padding:8px;border:2px inset #444;'
+    el.className = 'goamp-p2p-panel gr-body'
+    el.style.cssText = 'width:320px;'
 
     const header = document.createElement('div')
-    header.className = 'goamp-p2p-header'
-    header.textContent = `Connected Peers: ${this.peerCount}`
-    header.style.cssText = 'font-weight:bold;margin-bottom:6px;'
+    header.className = 'goamp-p2p-header gr-section-title'
+    header.textContent = `Connected peers: ${this.peerCount}`
     el.appendChild(header)
 
     const list = document.createElement('ul')
-    list.className = 'goamp-p2p-list'
-    list.style.cssText = 'list-style:none;margin:0;padding:0;'
-    list.textContent = 'Loading peers…'
+    list.className = 'goamp-p2p-list gr-lcd'
+    list.style.cssText = 'list-style:none;margin:0;max-height:320px;overflow-y:auto;'
+    list.textContent = 'Loading peers'
     el.appendChild(list)
 
     this.svc.peers()
