@@ -51,6 +51,49 @@ const ROUTES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Reads one whole HTTP request — the head up to the blank line, then
+/// `Content-Length` bytes of body — and returns the head.
+///
+/// The body is read and thrown away, never just left in the socket: closing a
+/// TCP stream with unread input makes the kernel send RST instead of FIN, and
+/// the client (reqwest) can then report "connection reset" in place of the
+/// response the stand already wrote. Last.fm's form POSTs and ListenBrainz's
+/// JSON submissions both carry bodies, and a head or body may arrive split
+/// over several reads, so a single `read` is not enough.
+fn read_request(stream: &mut std::net::TcpStream) -> String {
+    // A client that stalls mid-request must not wedge the listener thread.
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let head_end = loop {
+        if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return String::from_utf8_lossy(&data).into_owned(),
+            Ok(n) => data.extend_from_slice(&chunk[..n]),
+        }
+    };
+
+    let head = String::from_utf8_lossy(&data[..head_end]).into_owned();
+    let content_length = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+
+    let mut remaining = content_length.saturating_sub(data.len() - head_end);
+    while remaining > 0 {
+        match stream.read(&mut chunk[..remaining.min(4096)]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => remaining -= n,
+        }
+    }
+    head
+}
+
 /// Starts the stand if it is not running and points every external-base
 /// override at it. Call at the top of any test whose commands touch the
 /// network.
@@ -86,9 +129,7 @@ pub fn ensure() {
                 // per-connection keeps one bad request from taking the
                 // listener down with it.
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let mut buf = [0u8; 4096];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let request = String::from_utf8_lossy(&buf[..n]);
+                    let request = read_request(&mut stream);
                     // "GET /ws/2/recording?query=... HTTP/1.1" — the path is
                     // the second whitespace-separated token.
                     let path = request.split_whitespace().nth(1).unwrap_or("/");
@@ -201,5 +242,34 @@ mod tests {
             .output()
             .expect("curl runs");
         assert_eq!(String::from_utf8_lossy(&miss.stdout), "404");
+    }
+
+    /// A POST whose body is larger than one read still gets its recorded
+    /// response: the stand drains the body before answering, so closing the
+    /// socket cannot reset the connection under the client.
+    #[test]
+    fn the_stand_answers_a_post_with_a_large_body() {
+        super::ensure();
+        let base = crate::net_base::resolve("GOAMP_LISTENBRAINZ_API_URL", "unused");
+        let body = format!("{{\"payload\":\"{}\"}}", "x".repeat(64 * 1024));
+
+        for _ in 0..20 {
+            let res = std::process::Command::new("curl")
+                .args([
+                    "-s",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code}",
+                    "-H",
+                    "Content-Type: application/json",
+                    "--data-binary",
+                    &body,
+                    &format!("{base}/submit-listens"),
+                ])
+                .output()
+                .expect("curl runs");
+            assert_eq!(String::from_utf8_lossy(&res.stdout), "200");
+        }
     }
 }
