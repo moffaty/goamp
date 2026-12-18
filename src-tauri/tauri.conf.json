@@ -35,7 +35,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg5N0U5QUQ4RkFBNzgxQTQKUldTa2dhZjYySnAraVh4NXlMMjJ3Wno1SVpRb1B0S1hCTWpPOEdjRThMaE03SWx3akh0WGIyOVkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBQkUxNEUyQkYxQjIxNTAKUldSUUlSdS80aFMrT2w2SEhwZ0Q5cDBtQTg4Vy9GeTRHYnUzQlU4ZGJuQ3FTaWZQNDU2VURFSUcK",
       "endpoints": [
         "https://github.com/moffaty/goamp/releases/latest/download/latest.json"
       ]
