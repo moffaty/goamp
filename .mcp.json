@@ -1,0 +1,58 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "stdio",
+      "command": "wsl.exe",
+      "args": [
+        "--cd",
+        "/home/moffaty/projects/goamp",
+        "-e",
+        "env",
+        "PATH=/home/moffaty/.nvm/versions/node/v24.19.0/bin:/home/moffaty/.cargo/bin:/home/moffaty/.local/bin:/home/moffaty/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
+        "uvx",
+        "--from",
+        "git+https://github.com/oraios/serena",
+        "serena",
+        "start-mcp-server",
+        "--context",
+        "claude-code",
+        "--project",
+        "/home/moffaty/projects/goamp"
+      ],
+      "env": {}
+    },
+    "codegraph": {
+      "type": "stdio",
+      "command": "wsl.exe",
+      "args": [
+        "--cd",
+        "/home/moffaty/projects/goamp",
+        "-e",
+        "env",
+        "PATH=/home/moffaty/.nvm/versions/node/v24.19.0/bin:/home/moffaty/.cargo/bin:/home/moffaty/.local/bin:/home/moffaty/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
+        "codegraph",
+        "serve",
+        "--mcp",
+        "--path",
+        "/home/moffaty/projects/goamp",
+        "--no-telemetry"
+      ],
+      "env": {}
+    },
+    "context7": {
+      "type": "stdio",
+      "command": "wsl.exe",
+      "args": [
+        "--cd",
+        "/home/moffaty/projects/goamp",
+        "-e",
+        "env",
+        "PATH=/home/moffaty/.nvm/versions/node/v24.19.0/bin:/home/moffaty/.cargo/bin:/home/moffaty/.local/bin:/home/moffaty/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
+        "npx",
+        "-y",
+        "@upstash/context7-mcp"
+      ],
+      "env": {}
+    }
+  }
+}
