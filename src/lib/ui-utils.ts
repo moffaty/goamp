@@ -81,13 +81,24 @@ export function formatDuration(secs: number): string {
  * lifetime — the panel is created once — and no-op while it is hidden.
  * ponytail: uses mousedown, not click, so the menu-row click that opened the
  * panel can't bubble straight into this handler and re-close it.
+ *
+ * Only a primary-button press outside the player counts as "outside": the
+ * player (#webamp) and GOAMP's context menu stay usable while a panel is
+ * open, and the right-click that opens the menu must not close the panel —
+ * otherwise the menu entry that toggles it would re-open it instead.
  */
+const DISMISS_IGNORED = ["#webamp", "#goamp-context-menu"];
+
 export function wireDismiss(panel: HTMLElement, close: () => void): void {
   const isOpen = () => panel.style.display !== "none";
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && isOpen()) close();
   });
   document.addEventListener("mousedown", (e) => {
-    if (isOpen() && !panel.contains(e.target as Node)) close();
+    if (!isOpen() || e.button !== 0) return;
+    const target = e.target as Node;
+    if (panel.contains(target)) return;
+    if (target instanceof Element && DISMISS_IGNORED.some((sel) => target.closest(sel))) return;
+    close();
   });
 }
