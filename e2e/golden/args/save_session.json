@@ -1,0 +1,11 @@
+{
+  "tracks": [
+    {
+      "artist": "Session Artist",
+      "duration": 200.0,
+      "source": "local",
+      "source_id": "args-shape-session",
+      "title": "Session Track"
+    }
+  ]
+}

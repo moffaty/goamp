@@ -4,7 +4,10 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          {"type": "command", "command": "if echo \"$CLAUDE_FILE_PATHS\" | grep -q '\\.rs$'; then PATH=\"$HOME/.cargo/bin:$PATH\" cargo fmt --manifest-path src-tauri/Cargo.toml --quiet 2>/dev/null; fi"}
+          {
+            "type": "command",
+            "command": "if echo \"$CLAUDE_FILE_PATHS\" | grep -q '\\.rs$'; then PATH=\"$HOME/.cargo/bin:$PATH\" cargo fmt --manifest-path src-tauri/Cargo.toml --quiet 2>/dev/null; fi"
+          }
         ]
       }
     ],
@@ -12,26 +15,51 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          {"type": "command", "command": "if echo \"$CLAUDE_FILE_PATHS\" | grep -q -E 'Cargo\\.lock|pnpm-lock'; then echo 'BLOCK: lock files should not be edited directly' >&2; exit 2; fi"}
+          {
+            "type": "command",
+            "command": "if echo \"$CLAUDE_FILE_PATHS\" | grep -q -E 'Cargo\\.lock|pnpm-lock'; then echo 'BLOCK: lock files should not be edited directly' >&2; exit 2; fi"
+          }
         ]
       },
       {
         "matcher": "Bash",
         "hooks": [
-          {"type": "command", "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/destructive-command-guard.py"},
-          {"type": "command", "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/git-destructive-guard.py"}
+          {
+            "type": "command",
+            "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/destructive-command-guard.py"
+          },
+          {
+            "type": "command",
+            "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/git-destructive-guard.py"
+          }
         ]
       },
       {
         "matcher": "Bash|Read|Edit|Write",
         "hooks": [
-          {"type": "command", "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/secret-leak-guard.py"}
+          {
+            "type": "command",
+            "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/secret-leak-guard.py"
+          }
         ]
       },
       {
         "matcher": "Bash|Edit|Write",
         "hooks": [
-          {"type": "command", "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/self-harm-guard.py"}
+          {
+            "type": "command",
+            "command": "python3 /home/moffaty/projects/goamp/.claude/hooks/self-harm-guard.py"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "wsl.exe --cd /home/moffaty/projects/goamp -e env PATH=/home/moffaty/.nvm/versions/node/v24.19.0/bin:/home/moffaty/.cargo/bin:/home/moffaty/.local/bin:/home/moffaty/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin codegraph sync -q >/dev/null 2>&1 || true"
+          }
         ]
       }
     ]

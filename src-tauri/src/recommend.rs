@@ -118,14 +118,15 @@ pub fn hybrid_recommend(conn: &Connection, limit: usize) -> Vec<(String, f64, St
 
 // ─── Last.fm cold-start helpers ───
 
-const LASTFM_API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
-
 pub fn lastfm_similar_url(api_key: &str, artist: &str, track: &str) -> String {
     let enc_artist = urlencoding::encode(artist);
     let enc_track = urlencoding::encode(track);
     format!(
         "{}?method=track.getSimilar&artist={}&track={}&api_key={}&format=json&limit=20",
-        LASTFM_API_URL, enc_artist, enc_track, api_key
+        crate::scrobble::lastfm_api_url(),
+        enc_artist,
+        enc_track,
+        api_key
     )
 }
 
@@ -193,8 +194,8 @@ pub fn get_hybrid_recommendations<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub async fn get_coldstart_recommendations(
-    app: tauri::AppHandle,
+pub async fn get_coldstart_recommendations<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     limit: Option<u32>,
@@ -246,8 +247,8 @@ pub fn list_mood_channels<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn create_mood_channel(
-    app: tauri::AppHandle,
+pub fn create_mood_channel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     name: String,
     description: String,
 ) -> Result<MoodChannel, String> {
@@ -271,8 +272,8 @@ pub fn create_mood_channel(
 }
 
 #[tauri::command]
-pub fn add_seed_track(
-    app: tauri::AppHandle,
+pub fn add_seed_track<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     channel_id: String,
     canonical_id: String,
 ) -> Result<(), String> {
@@ -303,7 +304,10 @@ pub fn add_seed_track(
 }
 
 #[tauri::command]
-pub fn delete_mood_channel(app: tauri::AppHandle, channel_id: String) -> Result<(), String> {
+pub fn delete_mood_channel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    channel_id: String,
+) -> Result<(), String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -329,6 +333,7 @@ pub fn delete_mood_channel(app: tauri::AppHandle, channel_id: String) -> Result<
 mod tests {
     #[test]
     fn test_lastfm_similar_url() {
+        crate::verify::stand::ensure();
         let url = super::lastfm_similar_url("abc123", "Boards of Canada", "Dayvan Cowboy");
         assert!(url.contains("method=track.getSimilar"));
         assert!(url.contains("Boards"));

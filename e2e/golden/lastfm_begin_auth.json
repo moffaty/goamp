@@ -1,0 +1,4 @@
+{
+  "token": "stand-token",
+  "url": "https://www.last.fm/api/auth/?api_key=stand-api-key&token=stand-token"
+}

@@ -1,4 +1,18 @@
 {
+  "add_track_to_playlist": {
+    "album": "",
+    "artist": "Massive Attack",
+    "cover": "",
+    "duration": 330,
+    "genre": "",
+    "id": "<pinned>",
+    "original_artist": "",
+    "original_title": "",
+    "position": 2,
+    "source": "local",
+    "source_id": "seed-track-3",
+    "title": "Teardrop"
+  },
   "build_profile": {
     "generated_at": 0,
     "genre_weights": {},
@@ -29,6 +43,13 @@
     ],
     "total_listens": 4,
     "version": 1
+  },
+  "create_playlist": {
+    "created_at": 0,
+    "id": "<pinned>",
+    "name": "Recorder Playlist",
+    "track_count": 0,
+    "updated_at": 0
   },
   "feature_flags_list": [
     {
@@ -101,6 +122,36 @@
     ]
   ],
   "get_liked_tracks": [],
+  "get_playlist_tracks": [
+    {
+      "album": "",
+      "artist": "Portishead",
+      "cover": "",
+      "duration": 240,
+      "genre": "Trip-Hop",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 0,
+      "source": "local",
+      "source_id": "seed-track-1",
+      "title": "Roads"
+    },
+    {
+      "album": "",
+      "artist": "Massive Attack",
+      "cover": "",
+      "duration": 240,
+      "genre": "Electronic",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 1,
+      "source": "local",
+      "source_id": "seed-track-2",
+      "title": "Angel"
+    }
+  ],
   "get_seed_enabled": false,
   "get_top_tracks_cmd": [
     {
@@ -116,37 +167,87 @@
       "title": "Angel"
     }
   ],
+  "get_tracks_by_genre": [
+    {
+      "album": "",
+      "artist": "Massive Attack",
+      "cover": "",
+      "duration": 240,
+      "genre": "Electronic",
+      "id": "<pinned>",
+      "original_artist": "",
+      "original_title": "",
+      "position": 1,
+      "source": "local",
+      "source_id": "seed-track-2",
+      "title": "Angel"
+    }
+  ],
+  "lastfm_begin_auth": {
+    "token": "stand-token",
+    "url": "https://www.last.fm/api/auth/?api_key=stand-api-key&token=stand-token"
+  },
+  "lastfm_finish_auth": {
+    "key": "stand-key",
+    "name": "stand-user"
+  },
+  "lastfm_get_status": "seed-session-key",
+  "lastfm_setup": {
+    "builtin_key": false,
+    "custom_key": true,
+    "user": "seed-lastfm-user"
+  },
+  "list_genres": [
+    "Electronic",
+    "Trip-Hop"
+  ],
   "list_mood_channels": [
     {
       "description": "Relaxing and ambient music",
-      "id": "calm",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Calm",
       "seed_tracks": []
     },
     {
       "description": "New tracks from recommendations",
-      "id": "discovery",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Discovery",
       "seed_tracks": []
     },
     {
       "description": "Upbeat and driving tracks",
-      "id": "energetic",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Energetic",
       "seed_tracks": []
     },
     {
       "description": "Music for concentration",
-      "id": "focus",
+      "id": "<pinned>",
       "is_default": true,
       "name": "Focus",
       "seed_tracks": []
     }
   ],
-  "list_playlists": [],
+  "list_playlists": [
+    {
+      "created_at": 0,
+      "id": "<pinned>",
+      "name": "Seeded Playlist",
+      "track_count": 2,
+      "updated_at": 0
+    }
+  ],
   "list_tag_weights": [],
-  "load_session": []
+  "listenbrainz_get_status": "seed-lb-user",
+  "listenbrainz_save_token": "stand-user",
+  "load_session": [],
+  "scrobble_flush_queue": 0,
+  "scrobble_get_status": {
+    "lastfm": true,
+    "listenbrainz": true,
+    "queue_count": 0
+  }
 }

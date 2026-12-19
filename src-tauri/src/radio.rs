@@ -160,7 +160,12 @@ impl StreamCache {
 
 // ─── radio-browser.info API ───
 
-const RB_API: &str = "https://de1.api.radio-browser.info/json";
+fn rb_api() -> String {
+    crate::net_base::resolve(
+        "GOAMP_RADIO_BROWSER_URL",
+        "https://de1.api.radio-browser.info/json",
+    )
+}
 
 fn http_client() -> Client {
     Client::builder()
@@ -182,7 +187,8 @@ pub async fn radio_search(
 
     let mut url = format!(
         "{}/stations/search?limit={}&order=clickcount&reverse=true",
-        RB_API, limit
+        rb_api(),
+        limit
     );
     if !query.is_empty() {
         url.push_str(&format!("&name={}", urlencoding::encode(&query)));
@@ -203,7 +209,7 @@ pub async fn radio_search(
 pub async fn radio_top_stations(limit: Option<u32>) -> Result<Vec<RadioStation>, String> {
     let client = http_client();
     let limit = limit.unwrap_or(100);
-    let url = format!("{}/stations/topvote?limit={}", RB_API, limit);
+    let url = format!("{}/stations/topvote?limit={}", rb_api(), limit);
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     let stations: Vec<RadioStation> = resp.json().await.map_err(|e| e.to_string())?;
     Ok(stations)
@@ -215,7 +221,7 @@ pub async fn radio_by_tag(tag: String, limit: Option<u32>) -> Result<Vec<RadioSt
     let limit = limit.unwrap_or(50);
     let url = format!(
         "{}/stations/bytag/{}?limit={}&order=clickcount&reverse=true",
-        RB_API,
+        rb_api(),
         urlencoding::encode(&tag),
         limit
     );
@@ -227,7 +233,10 @@ pub async fn radio_by_tag(tag: String, limit: Option<u32>) -> Result<Vec<RadioSt
 #[tauri::command]
 pub async fn radio_tags() -> Result<Vec<RadioTag>, String> {
     let client = http_client();
-    let url = format!("{}/tags?order=stationcount&reverse=true&limit=200", RB_API);
+    let url = format!(
+        "{}/tags?order=stationcount&reverse=true&limit=200",
+        rb_api()
+    );
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     let tags: Vec<RadioTag> = resp.json().await.map_err(|e| e.to_string())?;
     // Filter out tags with very few stations
@@ -237,7 +246,10 @@ pub async fn radio_tags() -> Result<Vec<RadioTag>, String> {
 // ─── Favorite stations (DB) ───
 
 #[tauri::command]
-pub async fn radio_add_favorite(app: tauri::AppHandle, station_json: String) -> Result<(), String> {
+pub async fn radio_add_favorite<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    station_json: String,
+) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     conn.execute(
@@ -254,8 +266,8 @@ pub async fn radio_add_favorite(app: tauri::AppHandle, station_json: String) -> 
 }
 
 #[tauri::command]
-pub async fn radio_remove_favorite(
-    app: tauri::AppHandle,
+pub async fn radio_remove_favorite<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     stationuuid: String,
 ) -> Result<(), String> {
     let db = app.state::<Db>();
@@ -269,7 +281,9 @@ pub async fn radio_remove_favorite(
 }
 
 #[tauri::command]
-pub async fn radio_list_favorites(app: tauri::AppHandle) -> Result<Vec<RadioStation>, String> {
+pub async fn radio_list_favorites<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<RadioStation>, String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
@@ -306,8 +320,8 @@ pub async fn radio_list_favorites(app: tauri::AppHandle) -> Result<Vec<RadioStat
 // ─── Custom stations ───
 
 #[tauri::command]
-pub async fn radio_add_custom(
-    app: tauri::AppHandle,
+pub async fn radio_add_custom<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     name: String,
     url: String,
     tags: Option<String>,
@@ -324,7 +338,10 @@ pub async fn radio_add_custom(
 }
 
 #[tauri::command]
-pub async fn radio_remove_custom(app: tauri::AppHandle, id: String) -> Result<(), String> {
+pub async fn radio_remove_custom<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     conn.execute("DELETE FROM radio_custom WHERE id = ?1", [&id])
@@ -333,7 +350,9 @@ pub async fn radio_remove_custom(app: tauri::AppHandle, id: String) -> Result<()
 }
 
 #[tauri::command]
-pub async fn radio_list_custom(app: tauri::AppHandle) -> Result<Vec<RadioStation>, String> {
+pub async fn radio_list_custom<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<RadioStation>, String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
@@ -371,7 +390,10 @@ pub async fn radio_list_custom(app: tauri::AppHandle) -> Result<Vec<RadioStation
 // ─── Stream proxy ───
 
 #[tauri::command]
-pub async fn radio_play(app: tauri::AppHandle, station_json: String) -> Result<String, String> {
+pub async fn radio_play<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    station_json: String,
+) -> Result<String, String> {
     let station: RadioStation = serde_json::from_str(&station_json).map_err(|e| e.to_string())?;
     let state = app.state::<RadioStreamState>();
 
@@ -445,7 +467,7 @@ pub async fn radio_play(app: tauri::AppHandle, station_json: String) -> Result<S
 }
 
 #[tauri::command]
-pub async fn radio_stop(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn radio_stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let state = app.state::<RadioStreamState>();
     state.active.store(false, Ordering::SeqCst);
     {
@@ -456,7 +478,9 @@ pub async fn radio_stop(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn radio_now_playing(app: tauri::AppHandle) -> Result<Option<RadioNowPlaying>, String> {
+pub async fn radio_now_playing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<RadioNowPlaying>, String> {
     let state = app.state::<RadioStreamState>();
     if !state.active.load(Ordering::SeqCst) {
         return Ok(None);
@@ -471,15 +495,17 @@ pub async fn radio_now_playing(app: tauri::AppHandle) -> Result<Option<RadioNowP
 }
 
 #[tauri::command]
-pub async fn radio_list_cached(app: tauri::AppHandle) -> Result<Vec<CachedSegment>, String> {
+pub async fn radio_list_cached<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<CachedSegment>, String> {
     let state = app.state::<RadioStreamState>();
     let cache = state.cache.lock().await;
     Ok(cache.list_segments())
 }
 
 #[tauri::command]
-pub async fn radio_save_segment(
-    app: tauri::AppHandle,
+pub async fn radio_save_segment<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     index: usize,
     title: Option<String>,
 ) -> Result<String, String> {
@@ -526,8 +552,8 @@ pub async fn radio_save_segment(
 }
 
 #[tauri::command]
-pub async fn radio_save_last_secs(
-    app: tauri::AppHandle,
+pub async fn radio_save_last_secs<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     secs: f64,
     title: Option<String>,
 ) -> Result<String, String> {
@@ -584,14 +610,14 @@ fn sanitize_filename(name: &str) -> String {
 
 // ─── ICY stream reader ───
 
-async fn stream_radio(
+async fn stream_radio<R: tauri::Runtime>(
     url: &str,
     station_name: &str,
     station_uuid: &str,
     active: Arc<AtomicBool>,
     cache: Arc<TokioMutex<StreamCache>>,
     current_title: Arc<TokioMutex<String>>,
-    app: tauri::AppHandle,
+    app: tauri::AppHandle<R>,
 ) -> Result<(), String> {
     // Connect with ICY metadata header
     let client = reqwest::Client::builder()
@@ -763,7 +789,7 @@ use tokio::sync::broadcast;
 
 static PROXY_TX: OnceLock<broadcast::Sender<Vec<u8>>> = OnceLock::new();
 
-async fn start_proxy_server(app: tauri::AppHandle) -> Result<u16, String> {
+async fn start_proxy_server<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<u16, String> {
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 

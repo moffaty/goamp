@@ -1,5 +1,21 @@
 {
+  "add_track_to_playlist": {
+    "playlistId": "seed-playlist",
+    "track": {
+      "artist": "Massive Attack",
+      "duration": 330,
+      "source": "local",
+      "source_id": "seed-track-3",
+      "title": "Teardrop"
+    }
+  },
   "build_profile": {},
+  "create_playlist": {
+    "name": "Recorder Playlist"
+  },
+  "delete_playlist": {
+    "playlistId": "seed-playlist"
+  },
   "feature_flags_list": {},
   "get_community_charts_cmd": {
     "limit": 50
@@ -8,15 +24,59 @@
     "limit": 20
   },
   "get_liked_tracks": {},
+  "get_playlist_tracks": {
+    "playlistId": "seed-playlist"
+  },
   "get_seed_enabled": {},
   "get_top_tracks_cmd": {
     "limit": 50,
     "period": "all"
   },
+  "get_tracks_by_genre": {
+    "genre": "Electronic"
+  },
+  "lastfm_begin_auth": {},
+  "lastfm_finish_auth": {
+    "token": "stand-token"
+  },
+  "lastfm_get_status": {},
+  "lastfm_logout": {},
+  "lastfm_now_playing": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "title": "Stand Title"
+  },
+  "lastfm_save_settings": {
+    "apiKey": "stand-api-key",
+    "secret": "stand-secret"
+  },
+  "lastfm_scrobble": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "timestamp": 1700000000,
+    "title": "Stand Title"
+  },
+  "lastfm_setup": {},
+  "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},
   "list_tag_weights": {
     "scope": "global"
+  },
+  "listenbrainz_get_status": {},
+  "listenbrainz_logout": {},
+  "listenbrainz_now_playing": {
+    "artist": "Stand Artist",
+    "title": "Stand Title"
+  },
+  "listenbrainz_save_token": {
+    "token": "stand-token"
+  },
+  "listenbrainz_scrobble": {
+    "artist": "Stand Artist",
+    "duration": 200,
+    "timestamp": 1700000000,
+    "title": "Stand Title"
   },
   "load_session": {},
   "record_track_listen": {
@@ -33,8 +93,34 @@
     "scope": "global",
     "signal": 1
   },
+  "remove_track_from_playlist": {
+    "trackId": "seed-track-2"
+  },
+  "rename_track": {
+    "artist": "Renamed Artist",
+    "title": "Renamed Title",
+    "trackId": "seed-track-1"
+  },
+  "save_session": {
+    "tracks": [
+      {
+        "artist": "Session Artist",
+        "duration": 200,
+        "source": "local",
+        "source_id": "args-shape-session",
+        "title": "Session Track"
+      }
+    ]
+  },
+  "scrobble_flush_queue": {},
+  "scrobble_get_status": {},
   "set_track_like": {
     "canonicalId": "args-shape-track",
     "liked": true
+  },
+  "update_track_source": {
+    "source": "youtube",
+    "sourceId": "dQw4w9WgXcQ",
+    "trackId": "seed-track-1"
   }
 }

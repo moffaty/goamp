@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { luminance, ensureContrast, formatDuration, escapeHtml, getSkinColors } from "./ui-utils";
+import { describe, it, expect, vi } from "vitest";
+import { luminance, ensureContrast, formatDuration, escapeHtml, getSkinColors, wireDismiss } from "./ui-utils";
 
 describe("luminance", () => {
   it("returns 0 for black", () => {
@@ -130,5 +130,50 @@ describe("getSkinColors", () => {
     expect(colors.bg).toBe("#1d2439");
     expect(colors.fg).toBe("#2a3555");
     expect(colors.textBg).toBe("#0a0e1a");
+  });
+});
+
+describe("wireDismiss", () => {
+  function setup() {
+    document.body.innerHTML = `
+      <div id="panel" style="display:flex"><button id="inside"></button></div>
+      <div id="webamp"><button id="play"></button></div>
+      <div id="goamp-context-menu"><div id="row"></div></div>
+      <div id="elsewhere"></div>`;
+    const panel = document.getElementById("panel")!;
+    const close = vi.fn(() => { panel.style.display = "none"; });
+    wireDismiss(panel, close);
+    return { panel, close };
+  }
+  const press = (id: string, button = 0) =>
+    document.getElementById(id)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button }));
+
+  it("closes on a primary click outside the player", () => {
+    const { close } = setup();
+    press("elsewhere");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open for clicks inside the panel, the player and the context menu", () => {
+    const { close } = setup();
+    press("inside");
+    press("play");
+    press("row");
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("ignores non-primary buttons, so the right-click opening the menu keeps it open", () => {
+    const { close } = setup();
+    press("elsewhere", 2);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("closes on Escape only while open", () => {
+    const { panel, close } = setup();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(panel.style.display).toBe("none");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

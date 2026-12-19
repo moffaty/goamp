@@ -34,7 +34,11 @@ pub fn feature_flags_list<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn feature_flags_set(app: tauri::AppHandle, key: String, enabled: bool) -> Result<(), String> {
+pub fn feature_flags_set<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    key: String,
+    enabled: bool,
+) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     conn.execute(
@@ -47,7 +51,10 @@ pub fn feature_flags_set(app: tauri::AppHandle, key: String, enabled: bool) -> R
 }
 
 #[tauri::command]
-pub fn feature_flag_get(app: tauri::AppHandle, key: String) -> Result<bool, String> {
+pub fn feature_flag_get<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    key: String,
+) -> Result<bool, String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     let enabled: i32 = conn

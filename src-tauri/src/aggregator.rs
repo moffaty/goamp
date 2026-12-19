@@ -55,9 +55,9 @@ pub fn get_cached_recommendations(conn: &Connection, limit: usize) -> Vec<RecEnt
 }
 
 /// POST the local taste profile to the goamp-node sidecar for GossipSub broadcast.
-pub async fn sync_to_node(profile: &TasteProfile, port: u16) -> Result<(), String> {
+pub async fn sync_to_node(profile: &TasteProfile) -> Result<(), String> {
     let resp = crate::http::CLIENT
-        .post(format!("http://localhost:{port}/profiles/sync"))
+        .post(format!("{}/profiles/sync", crate::node_addr::base()))
         .json(profile)
         .header("User-Agent", "GOAMP/1.0")
         .send()
@@ -84,9 +84,12 @@ struct PeersResponse {
 
 /// Fetch peer taste profiles from the goamp-node sidecar.
 /// Returns (profile_hash, profile_data_json) ready to insert into Tauri SQLite.
-pub async fn fetch_peer_profiles(port: u16) -> Result<Vec<(String, String)>, String> {
+pub async fn fetch_peer_profiles() -> Result<Vec<(String, String)>, String> {
     let resp = crate::http::CLIENT
-        .get(format!("http://localhost:{port}/profiles/peers?limit=100"))
+        .get(format!(
+            "{}/profiles/peers?limit=100",
+            crate::node_addr::base()
+        ))
         .send()
         .await
         .map_err(|e| format!("fetch peers failed: {e}"))?;
@@ -110,7 +113,7 @@ pub async fn fetch_peer_profiles(port: u16) -> Result<Vec<(String, String)>, Str
 // ─── Tauri commands ───
 
 #[tauri::command]
-pub async fn sync_profile(app: tauri::AppHandle) -> Result<u32, String> {
+pub async fn sync_profile<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<u32, String> {
     let db = app.state::<crate::db::Db>();
     let profile = {
         let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -118,14 +121,14 @@ pub async fn sync_profile(app: tauri::AppHandle) -> Result<u32, String> {
     };
 
     let count = profile.liked_hashes.len() as u32;
-    sync_to_node(&profile, 7472).await?;
+    sync_to_node(&profile).await?;
     eprintln!("[GOAMP] Profile synced to node ({count} liked tracks)");
     Ok(count)
 }
 
 #[tauri::command]
-pub fn get_recommendations(
-    app: tauri::AppHandle,
+pub fn get_recommendations<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     limit: Option<u32>,
 ) -> Result<Vec<RecEntry>, String> {
     let db = app.state::<crate::db::Db>();

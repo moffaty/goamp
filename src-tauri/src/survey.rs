@@ -100,15 +100,17 @@ pub fn skip_survey(conn: &Connection, survey_id: i64) {
 // ─── Tauri commands ───
 
 #[tauri::command]
-pub fn survey_get_pending(app: tauri::AppHandle) -> Result<Option<Survey>, String> {
+pub fn survey_get_pending<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<Survey>, String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     Ok(get_pending_survey(&conn))
 }
 
 #[tauri::command]
-pub fn survey_respond(
-    app: tauri::AppHandle,
+pub fn survey_respond<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     survey_id: i64,
     response: String,
 ) -> Result<(), String> {
@@ -119,7 +121,10 @@ pub fn survey_respond(
 }
 
 #[tauri::command]
-pub fn survey_skip(app: tauri::AppHandle, survey_id: i64) -> Result<(), String> {
+pub fn survey_skip<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    survey_id: i64,
+) -> Result<(), String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     skip_survey(&conn, survey_id);
@@ -127,7 +132,10 @@ pub fn survey_skip(app: tauri::AppHandle, survey_id: i64) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn survey_mark_shown(app: tauri::AppHandle, survey_id: i64) -> Result<(), String> {
+pub fn survey_mark_shown<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    survey_id: i64,
+) -> Result<(), String> {
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     mark_shown(&conn, survey_id);

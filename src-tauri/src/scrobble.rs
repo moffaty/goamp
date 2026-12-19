@@ -6,7 +6,11 @@ use tauri::Manager;
 use crate::db::Db;
 use crate::md5::md5_hex;
 
-const LASTFM_API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
+/// The Last.fm API base. `recommend.rs` and `track_features.rs` call this
+/// same accessor rather than holding their own copy of the host.
+pub(crate) fn lastfm_api_url() -> String {
+    crate::net_base::resolve("GOAMP_LASTFM_API_URL", "https://ws.audioscrobbler.com/2.0/")
+}
 const LASTFM_API_KEY_SETTING: &str = "lastfm_api_key";
 const LASTFM_SECRET_SETTING: &str = "lastfm_secret";
 const LASTFM_SESSION_SETTING: &str = "lastfm_session_key";
@@ -15,7 +19,12 @@ const LASTFM_USER_SETTING: &str = "lastfm_user";
 /// allowed the app on the page `lastfm_begin_auth` opened.
 const LASTFM_ERR_TOKEN_NOT_AUTHORIZED: u32 = 14;
 
-const LB_API_URL: &str = "https://api.listenbrainz.org/1";
+fn lb_api_url() -> String {
+    crate::net_base::resolve(
+        "GOAMP_LISTENBRAINZ_API_URL",
+        "https://api.listenbrainz.org/1",
+    )
+}
 const LB_TOKEN_SETTING: &str = "listenbrainz_token";
 const LB_USERNAME_SETTING: &str = "listenbrainz_username";
 
@@ -103,7 +112,7 @@ pub struct LastfmSetup {
 }
 
 #[tauri::command]
-pub fn lastfm_setup(app: tauri::AppHandle) -> Result<LastfmSetup, String> {
+pub fn lastfm_setup<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<LastfmSetup, String> {
     let db = app.state::<Db>();
     let connected = db.get_setting(LASTFM_SESSION_SETTING).is_some();
     Ok(LastfmSetup {
@@ -134,7 +143,9 @@ struct LastfmError {
 /// where the user allows GOAMP. `lastfm_finish_auth` then trades the token
 /// for a session once they have.
 #[tauri::command]
-pub async fn lastfm_begin_auth(app: tauri::AppHandle) -> Result<LastfmAuthStart, String> {
+pub async fn lastfm_begin_auth<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<LastfmAuthStart, String> {
     let (api_key, secret) = lastfm_credentials(&app.state::<Db>())?;
     let mut params = BTreeMap::new();
     params.insert("api_key", api_key.as_str());
@@ -142,7 +153,7 @@ pub async fn lastfm_begin_auth(app: tauri::AppHandle) -> Result<LastfmAuthStart,
     let sig = api_sig(&params, &secret);
 
     let body = Client::new()
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&[
             ("method", "auth.getToken"),
             ("api_key", api_key.as_str()),
@@ -168,8 +179,8 @@ pub async fn lastfm_begin_auth(app: tauri::AppHandle) -> Result<LastfmAuthStart,
 /// Step two: `Ok(None)` while the user has not allowed GOAMP yet, so the
 /// caller can poll; the session once they have.
 #[tauri::command]
-pub async fn lastfm_finish_auth(
-    app: tauri::AppHandle,
+pub async fn lastfm_finish_auth<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     token: String,
 ) -> Result<Option<LastfmSession>, String> {
     let db = app.state::<Db>();
@@ -182,7 +193,7 @@ pub async fn lastfm_finish_auth(
     let sig = api_sig(&params, &secret);
 
     let body = Client::new()
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&[
             ("method", "auth.getSession"),
             ("api_key", api_key.as_str()),
@@ -223,7 +234,7 @@ fn parse_session_reply(body: &str) -> Result<Option<LastfmSession>, String> {
 }
 
 #[tauri::command]
-pub fn lastfm_logout(app: tauri::AppHandle) -> Result<(), String> {
+pub fn lastfm_logout<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     conn.execute(
@@ -235,8 +246,8 @@ pub fn lastfm_logout(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn lastfm_now_playing(
-    app: tauri::AppHandle,
+pub async fn lastfm_now_playing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     duration: Option<u32>,
@@ -276,7 +287,7 @@ pub async fn lastfm_now_playing(
 
     let client = Client::new();
     client
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&form)
         .send()
         .await
@@ -286,8 +297,8 @@ pub async fn lastfm_now_playing(
 }
 
 #[tauri::command]
-pub async fn lastfm_scrobble(
-    app: tauri::AppHandle,
+pub async fn lastfm_scrobble<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     timestamp: u64,
@@ -329,7 +340,7 @@ pub async fn lastfm_scrobble(
     if let Some(ref d) = dur_str {
         form.push(("duration[0]", d.clone()));
     }
-    let result = client.post(LASTFM_API_URL).form(&form).send().await;
+    let result = client.post(lastfm_api_url()).form(&form).send().await;
 
     match result {
         Ok(resp) if resp.status().is_success() => Ok(()),
@@ -362,8 +373,8 @@ pub async fn lastfm_scrobble(
 }
 
 #[tauri::command]
-pub fn lastfm_save_settings(
-    app: tauri::AppHandle,
+pub fn lastfm_save_settings<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     api_key: String,
     secret: String,
 ) -> Result<(), String> {
@@ -375,7 +386,9 @@ pub fn lastfm_save_settings(
 }
 
 #[tauri::command]
-pub fn lastfm_get_status(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub fn lastfm_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
     let db = app.state::<Db>();
     Ok(db.get_setting(LASTFM_SESSION_SETTING))
 }
@@ -383,14 +396,14 @@ pub fn lastfm_get_status(app: tauri::AppHandle) -> Result<Option<String>, String
 // ─── ListenBrainz commands ───
 
 #[tauri::command]
-pub async fn listenbrainz_save_token(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_save_token<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     token: String,
 ) -> Result<String, String> {
     // Validate token
     let client = Client::new();
     let resp = client
-        .get(format!("{}/validate-token", LB_API_URL))
+        .get(format!("{}/validate-token", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .send()
         .await
@@ -421,13 +434,15 @@ pub async fn listenbrainz_save_token(
 }
 
 #[tauri::command]
-pub fn listenbrainz_get_status(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub fn listenbrainz_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<String>, String> {
     let db = app.state::<Db>();
     Ok(db.get_setting(LB_USERNAME_SETTING))
 }
 
 #[tauri::command]
-pub fn listenbrainz_logout(app: tauri::AppHandle) -> Result<(), String> {
+pub fn listenbrainz_logout<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let db = app.state::<Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute("DELETE FROM settings WHERE key LIKE 'listenbrainz_%'", []);
@@ -435,8 +450,8 @@ pub fn listenbrainz_logout(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn listenbrainz_now_playing(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_now_playing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
 ) -> Result<(), String> {
@@ -457,7 +472,7 @@ pub async fn listenbrainz_now_playing(
 
     let client = Client::new();
     client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
@@ -469,8 +484,8 @@ pub async fn listenbrainz_now_playing(
 }
 
 #[tauri::command]
-pub async fn listenbrainz_scrobble(
-    app: tauri::AppHandle,
+pub async fn listenbrainz_scrobble<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     artist: String,
     title: String,
     timestamp: u64,
@@ -494,7 +509,7 @@ pub async fn listenbrainz_scrobble(
 
     let client = Client::new();
     let result = client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
@@ -532,7 +547,9 @@ pub async fn listenbrainz_scrobble(
 // ─── Scrobble queue ───
 
 #[tauri::command]
-pub fn scrobble_get_status(app: tauri::AppHandle) -> Result<ScrobbleStatus, String> {
+pub fn scrobble_get_status<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<ScrobbleStatus, String> {
     let db = app.state::<Db>();
     Ok(ScrobbleStatus {
         lastfm: db.get_setting(LASTFM_SESSION_SETTING).is_some(),
@@ -542,7 +559,9 @@ pub fn scrobble_get_status(app: tauri::AppHandle) -> Result<ScrobbleStatus, Stri
 }
 
 #[tauri::command]
-pub async fn scrobble_flush_queue(app: tauri::AppHandle) -> Result<u32, String> {
+pub async fn scrobble_flush_queue<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<u32, String> {
     let db = app.state::<Db>();
 
     // Read pending items (max 50 per flush)
@@ -635,7 +654,7 @@ async fn flush_lastfm_item(
     let sig = api_sig(&params, &secret);
 
     let resp = client
-        .post(LASTFM_API_URL)
+        .post(lastfm_api_url())
         .form(&[
             ("method", "track.scrobble"),
             ("api_key", &api_key),
@@ -680,7 +699,7 @@ async fn flush_lb_item(
     });
 
     let resp = client
-        .post(format!("{}/submit-listens", LB_API_URL))
+        .post(format!("{}/submit-listens", lb_api_url()))
         .header("Authorization", format!("Token {}", token))
         .header("Content-Type", "application/json")
         .body(payload.to_string())

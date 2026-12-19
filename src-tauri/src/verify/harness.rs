@@ -31,30 +31,107 @@ pub const GATE_COMMANDS: &[&str] = &[
     // `src/settings/FeatureFlagsPanel.ts`.
     "list_mood_channels",
     "list_tag_weights",
+    // The first command gated that reaches for a managed state other than
+    // `Db` (`app.state::<RadioStreamState>()`). It is here to keep
+    // `manage_shared_state` honest: drop a state from that function and this
+    // command panics rather than failing quietly.
+    "radio_now_playing",
+    // A second `RadioStreamState` consumer (`radio_now_playing` above is the
+    // first), and a smoke test of an otherwise ungated subsystem. It locks
+    // the in-memory segment `Vec` behind `RadioStreamState` and touches no
+    // filesystem — the temp-root redirect is proven separately, by
+    // `tempdirs.rs`'s test against Tauri's own `app_cache_dir()`.
+    "radio_list_cached",
+    // The playlists cycle. All 12 take `State<Db>`, so none needed
+    // genericization — the foundation's pass did not touch this file.
+    // `list_playlists` and `load_session` are already above.
+    "create_playlist",
+    "get_playlist_tracks",
+    "add_track_to_playlist",
+    "remove_track_from_playlist",
+    "delete_playlist",
+    "save_session",
+    "rename_track",
+    "list_genres",
+    "get_tracks_by_genre",
+    "update_track_source",
+    "lastfm_setup",
+    "lastfm_begin_auth",
+    "lastfm_finish_auth",
+    "lastfm_logout",
+    "lastfm_now_playing",
+    "lastfm_scrobble",
+    "lastfm_save_settings",
+    "lastfm_get_status",
+    "listenbrainz_save_token",
+    "listenbrainz_get_status",
+    "listenbrainz_logout",
+    "listenbrainz_now_playing",
+    "listenbrainz_scrobble",
+    "scrobble_get_status",
+    "scrobble_flush_queue",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
 pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-    let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![
-            crate::feature_flags::feature_flags_list,
-            crate::commands::playlists::list_playlists,
-            crate::charts::get_top_tracks_cmd,
-            crate::charts::get_community_charts_cmd,
-            crate::recommend::get_hybrid_recommendations,
-            crate::history::record_track_listen,
-            crate::history::get_liked_tracks,
-            crate::taste_profile::build_profile,
-            crate::commands::mood::record_track_signal,
-            crate::history::set_track_like,
-            crate::commands::playlists::load_session,
-            crate::commands::youtube::get_seed_enabled,
-            crate::recommend::list_mood_channels,
-            crate::commands::mood::list_tag_weights,
-        ])
-        .manage(crate::db::test_db())
-        .build(mock_context(noop_assets()))
-        .expect("failed to build mock app");
+    // Must run before any command resolves a path, so every gate test's
+    // filesystem writes land in the temp root instead of silently reaching
+    // the developer's real `$HOME` — the same fail-closed argument
+    // `net_base::resolve` makes for network overrides, made to hold by
+    // construction here rather than by every test remembering to call it.
+    crate::verify::tempdirs::ensure();
+
+    let app = crate::manage_shared_state(mock_builder().invoke_handler(tauri::generate_handler![
+        crate::feature_flags::feature_flags_list,
+        crate::commands::playlists::list_playlists,
+        crate::charts::get_top_tracks_cmd,
+        crate::charts::get_community_charts_cmd,
+        crate::recommend::get_hybrid_recommendations,
+        crate::history::record_track_listen,
+        crate::history::get_liked_tracks,
+        crate::taste_profile::build_profile,
+        crate::commands::mood::record_track_signal,
+        crate::history::set_track_like,
+        crate::commands::playlists::load_session,
+        crate::commands::youtube::get_seed_enabled,
+        crate::recommend::list_mood_channels,
+        crate::commands::mood::list_tag_weights,
+        crate::radio::radio_now_playing,
+        crate::radio::radio_list_cached,
+        crate::commands::playlists::create_playlist,
+        crate::commands::playlists::get_playlist_tracks,
+        crate::commands::playlists::add_track_to_playlist,
+        crate::commands::playlists::remove_track_from_playlist,
+        crate::commands::playlists::delete_playlist,
+        crate::commands::playlists::save_session,
+        crate::commands::playlists::rename_track,
+        crate::commands::playlists::list_genres,
+        crate::commands::playlists::get_tracks_by_genre,
+        crate::commands::playlists::update_track_source,
+        crate::scrobble::lastfm_setup,
+        crate::scrobble::lastfm_begin_auth,
+        crate::scrobble::lastfm_finish_auth,
+        crate::scrobble::lastfm_logout,
+        crate::scrobble::lastfm_now_playing,
+        crate::scrobble::lastfm_scrobble,
+        crate::scrobble::lastfm_save_settings,
+        crate::scrobble::lastfm_get_status,
+        crate::scrobble::listenbrainz_save_token,
+        crate::scrobble::listenbrainz_get_status,
+        crate::scrobble::listenbrainz_logout,
+        crate::scrobble::listenbrainz_now_playing,
+        crate::scrobble::listenbrainz_scrobble,
+        crate::scrobble::scrobble_get_status,
+        crate::scrobble::scrobble_flush_queue,
+        // Not a `GATE_COMMANDS` entry — registered so
+        // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
+        // (`track_id.rs`) can drive it over real IPC to prove the stand
+        // actually serves a command (F1/F2 of the foundation review).
+        crate::track_id::resolve_track_id,
+    ]))
+    .manage(crate::db::test_db())
+    .build(mock_context(noop_assets()))
+    .expect("failed to build mock app");
 
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -139,5 +216,45 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `radio_now_playing` reaches for `RadioStreamState` inside its body via
+    /// `app.state::<RadioStreamState>()`, which panics when that state was
+    /// never managed. Production manages it; the mock must too, or every
+    /// radio command is one `.state()` call away from killing the test
+    /// process. This test is the proof that both builders agree.
+    #[test]
+    fn a_command_reaching_for_managed_state_answers_in_the_mock() {
+        let (_app, webview) = mock_app();
+
+        let res = invoke(&webview, "radio_now_playing", serde_json::json!({}))
+            .expect("radio_now_playing must succeed with nothing playing");
+
+        assert!(
+            res.is_null(),
+            "nothing is playing, so the response must be null, got {res}"
+        );
+    }
+
+    /// `radio_list_cached` answers over real IPC and reports an empty list
+    /// against fresh in-memory `RadioStreamState` — a second consumer of the
+    /// managed state, alongside `radio_now_playing` above. This does *not*
+    /// exercise the temp-root redirect (`radio_list_cached` never touches
+    /// the filesystem — see the comment on it in `GATE_COMMANDS`); that
+    /// redirect is proven by `tempdirs.rs`'s
+    /// `the_cache_dir_resolves_inside_the_temp_root`, which asserts against
+    /// Tauri's own `app_cache_dir()`.
+    #[test]
+    fn radio_list_cached_answers_empty_over_ipc() {
+        let (_app, webview) = mock_app();
+
+        let res = invoke(&webview, "radio_list_cached", serde_json::json!({}))
+            .expect("radio_list_cached must succeed with an empty cache");
+
+        let rows = res.as_array().expect("the cached-segment list is an array");
+        assert!(
+            rows.is_empty(),
+            "fresh in-memory RadioStreamState has no cached segments, got {rows:?}"
+        );
     }
 }

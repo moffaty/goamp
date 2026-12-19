@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-const NODE_PORT: u16 = 7472;
-
 fn node_url(path: &str) -> String {
-    format!("http://localhost:{NODE_PORT}{path}")
+    format!("{}{path}", crate::node_addr::base())
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
