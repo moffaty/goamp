@@ -10,6 +10,7 @@ import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
 import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
+import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
 import { openFolder, openFiles, loadSkin } from "./file-actions";
@@ -264,6 +265,12 @@ function showGoampMenu(x: number, y: number) {
   const pick = (label: string) => commands.find((c) => c.label === label)!;
 
   const items: MenuItem[] = [];
+
+  // An update the user put off with "Later" stays one click away.
+  const updateVersion = pendingUpdateVersion();
+  if (updateVersion) {
+    items.push({ label: `Update to ${updateVersion}`, action: () => showUpdateWindow(), section: "Update" });
+  }
 
   // What is playing comes first: rating it is the most frequent action.
   const state = (webampRef as any)?.store?.getState?.();

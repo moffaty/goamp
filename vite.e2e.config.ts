@@ -15,6 +15,7 @@ export default defineConfig({
       '@tauri-apps/plugin-dialog': shim,
       '@tauri-apps/plugin-opener': shim,
       '@tauri-apps/plugin-updater': shim,
+      '@tauri-apps/plugin-process': shim,
       '@aptabase/web': resolve(__dirname, 'e2e/shim/analytics.ts'),
     },
   },
