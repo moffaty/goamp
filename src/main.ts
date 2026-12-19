@@ -18,6 +18,7 @@ import { AutoplayFeature } from './features/autoplay/AutoplayFeature'
 import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
 import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
 import { applyPixelSnap } from './webamp/pixel-snap'
+import { initWelcome } from './onboarding/welcome'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -64,6 +65,9 @@ try {
   // Webamp creates #webamp while rendering, so the zoom goes on after start.
   const webampEl = document.getElementById('webamp')
   if (webampEl) applyPixelSnap(webampEl)
+
+  // First run: after the session restore, so a restored playlist skips it.
+  initWelcome(webamp, transport)
 
   track('app_launched')
 } catch (e) {
