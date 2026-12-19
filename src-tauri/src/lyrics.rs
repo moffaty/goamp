@@ -31,7 +31,7 @@ impl Lyrics {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct LrclibRecord {
     #[serde(rename = "trackName", default)]
     track_name: String,
@@ -115,6 +115,22 @@ fn strip_noise_groups(s: &str) -> String {
     out
 }
 
+/// The title with every bracketed group removed, like "(Miami remix)" or
+/// "(from Suicide Squad: The Album)". A fallback when the full title misses.
+fn strip_all_groups(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    squash(out.trim())
+}
+
 /// Cut a trailing "ft. X" / "feat. X" / "featuring X".
 fn strip_featuring(s: &str) -> String {
     let lower = s.to_lowercase();
@@ -142,7 +158,7 @@ pub fn clean_track(artist: &str, title: &str) -> (String, String) {
 
     let mut title = squash(&strip_noise_groups(title));
     // "Artist - Title" in the title wins over the channel name.
-    for sep in [" - ", " – ", " — "] {
+    for sep in [" - ", " – ", " — ", ": "] {
         if let Some((a, t)) = title.split_once(sep) {
             let (a, t) = (a.trim(), t.trim());
             if !a.is_empty() && !t.is_empty() {
@@ -158,7 +174,11 @@ pub fn clean_track(artist: &str, title: &str) -> (String, String) {
 }
 
 fn cache_key(artist: &str, title: &str) -> String {
-    format!("{}\u{1f}{}", artist.to_lowercase(), title.to_lowercase())
+    format!(
+        "v2\u{1f}{}\u{1f}{}",
+        artist.to_lowercase(),
+        title.to_lowercase()
+    )
 }
 
 pub fn ensure_table(conn: &Connection) -> rusqlite::Result<()> {
@@ -294,18 +314,48 @@ async fn lookup(
         }
     }
 
-    let mut search = reqwest::Url::parse(&format!("{base}/search")).map_err(|e| e.to_string())?;
-    search
-        .query_pairs_mut()
-        .append_pair("track_name", title)
-        .append_pair("artist_name", artist);
-    let records = match fetch_json(search).await? {
-        Some(v) => serde_json::from_value::<Vec<LrclibRecord>>(v).unwrap_or_default(),
-        None => Vec::new(),
+    let bare = strip_all_groups(title);
+    let mut titles = vec![title.to_string()];
+    if !bare.is_empty() && bare != title {
+        titles.push(bare.clone());
+    }
+    for t in &titles {
+        let records = search(&base, &[("track_name", t), ("artist_name", artist)]).await?;
+        if let Some(hit) = best_match(records, artist, t, duration) {
+            return Ok(Lyrics::from(hit));
+        }
+    }
+    // Free text, for channels that are not the artist ("Fueled By Ramen and
+    // twenty one pilots") and titles that name the artist another way.
+    let short = if bare.is_empty() {
+        title
+    } else {
+        bare.as_str()
     };
-    Ok(best_match(records, artist, title, duration)
+    let q = if artist.is_empty() {
+        short.to_string()
+    } else {
+        format!("{artist} {short}")
+    };
+    let records = search(&base, &[("q", &q)]).await?;
+    Ok(best_match(records, artist, short, duration)
         .map(Lyrics::from)
         .unwrap_or_default())
+}
+
+/// LRCLIB's /search with `params`. A record that does not parse is skipped,
+/// not allowed to spoil the whole answer.
+async fn search(base: &str, params: &[(&str, &str)]) -> Result<Vec<LrclibRecord>, String> {
+    let mut url = reqwest::Url::parse(&format!("{base}/search")).map_err(|e| e.to_string())?;
+    url.query_pairs_mut().extend_pairs(params);
+    Ok(match fetch_json(url).await? {
+        Some(serde_json::Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|v| serde_json::from_value::<LrclibRecord>(v).ok())
+            .filter(|r| !Lyrics::from(r.clone()).is_empty())
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 fn now_secs() -> i64 {
@@ -350,6 +400,26 @@ pub async fn get_lyrics<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colon_titles_and_groups() {
+        assert_eq!(
+            clean_track(
+                "Fueled By Ramen",
+                "twenty one pilots: Stressed Out [OFFICIAL VIDEO]"
+            ),
+            ("twenty one pilots".into(), "Stressed Out".into())
+        );
+        assert_eq!(
+            strip_all_groups("World Hold On ( Miami remix )"),
+            "World Hold On"
+        );
+        assert_eq!(
+            strip_all_groups("Heathens (from Suicide Squad: The Album)"),
+            "Heathens"
+        );
+        assert_eq!(strip_all_groups("Roads"), "Roads");
+    }
 
     #[test]
     fn youtube_titles_are_cleaned() {
