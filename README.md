@@ -73,10 +73,11 @@ by right-clicking anywhere on the player. Scrobbling, YouTube and audio output
 share one Settings window with a tab each. The equalizer starts rolled up to
 its title bar; unroll it once and GOAMP remembers.
 
-Last.fm connects with one button in release builds, which carry GOAMP's own
-API key from the `GOAMP_LASTFM_API_KEY` and `GOAMP_LASTFM_SECRET` repository
-secrets. A build without them asks for your own key under *Use your own API
-key*. Panels opened from it behave like
+ListenBrainz is free: paste your user token and it connects. Last.fm connects
+with one button when a build carries GOAMP's own API key (the
+`GOAMP_LASTFM_API_KEY` and `GOAMP_LASTFM_SECRET` repository secrets). Current
+builds have none, because Last.fm API keys need a Last.fm Pro subscription; you
+can add your own key under *Use your own API key*. Panels opened from it behave like
 retro windows — draggable, remembered between runs, and collapsible to their
 titlebar.
 

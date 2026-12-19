@@ -26,6 +26,21 @@ export function mountScrobbleSettings(el: HTMLElement): () => void {
 
     <section class="gr-section">
       <div class="gr-section-head">
+        <span class="gr-section-title">ListenBrainz</span>
+        <span id="lb-status-badge" class="gr-meta"></span>
+      </div>
+      <label class="gr-label" for="lb-token">User token</label>
+      <div class="gr-row-inline">
+        <input id="lb-token" class="gr-input" type="text" placeholder="User token" />
+        <button id="lb-save" class="gr-btn gr-btn--primary">Connect</button>
+        <button id="lb-logout" class="gr-btn" style="display:none">Disconnect</button>
+      </div>
+      <div id="lb-msg" class="gr-msg"></div>
+      <span class="gr-hint">Free. Find your token at listenbrainz.org/settings</span>
+    </section>
+
+    <section class="gr-section">
+      <div class="gr-section-head">
         <span class="gr-section-title">Last.fm</span>
         <span id="lastfm-status-badge" class="gr-meta"></span>
       </div>
@@ -43,25 +58,11 @@ export function mountScrobbleSettings(el: HTMLElement): () => void {
           <label class="gr-label" for="scrobble-secret">Shared secret</label>
           <input id="scrobble-secret" class="gr-input" type="password" placeholder="Shared secret" />
           <button id="scrobble-save-keys" class="gr-btn">Save keys</button>
-          <span class="gr-hint">Create a key at last.fm/api/account/create</span>
+          <span class="gr-hint">Creating a key at last.fm/api/account/create needs a Last.fm Pro subscription</span>
         </div>
       </details>
     </section>
 
-    <section class="gr-section">
-      <div class="gr-section-head">
-        <span class="gr-section-title">ListenBrainz</span>
-        <span id="lb-status-badge" class="gr-meta"></span>
-      </div>
-      <label class="gr-label" for="lb-token">User token</label>
-      <div class="gr-row-inline">
-        <input id="lb-token" class="gr-input" type="text" placeholder="User token" />
-        <button id="lb-save" class="gr-btn gr-btn--primary">Connect</button>
-        <button id="lb-logout" class="gr-btn" style="display:none">Disconnect</button>
-      </div>
-      <div id="lb-msg" class="gr-msg"></div>
-      <span class="gr-hint">Find your token at listenbrainz.org/settings</span>
-    </section>
 
     <span class="gr-hint">A track is scrobbled once half of it or 4 minutes have played. Failed scrobbles wait in the queue and retry</span>
   `;
@@ -211,7 +212,6 @@ async function refreshLastfm() {
   const badge = root?.querySelector<HTMLSpanElement>("#lastfm-status-badge");
   const connect = root?.querySelector<HTMLButtonElement>("#lastfm-connect");
   const logout = root?.querySelector<HTMLButtonElement>("#lastfm-logout");
-  const ownKey = root?.querySelector<HTMLDetailsElement>("#lastfm-own-key");
   try {
     const setup = await scrobble.lastfmSetup();
     const connected = setup.user !== null;
@@ -223,8 +223,7 @@ async function refreshLastfm() {
       if (!waiting) connect.disabled = !canConnect;
     }
     if (!connected && !canConnect) {
-      if (ownKey) ownKey.open = true;
-      setMsg("lastfm-msg", "This build has no Last.fm key. Add your own below", "muted");
+      setMsg("lastfm-msg", "Last.fm needs your own API key. ListenBrainz above works for free", "muted");
     }
   } catch {
     if (badge) setTone(badge, "Unavailable", "muted");
