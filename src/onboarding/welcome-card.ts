@@ -10,7 +10,7 @@
  * The card is UI only: what each action does is passed in, which keeps it
  * testable without Webamp or the backend.
  */
-import { retroPanel, setTone, errorText } from '../webamp/retro-ui'
+import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
 import { escapeHtml } from '../lib/ui-utils'
 
 export const WELCOME_KEY = 'goamp:welcomed'
@@ -155,7 +155,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     actions.openFolder()
   })
 
-  document.body.appendChild(panel)
+  mountPanel(panel)
   placeBeside(panel, anchors)
   panel.style.display = 'flex'
   return panel
@@ -168,6 +168,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
  * controls stay reachable. With no visible anchor it keeps the default spot.
  */
 export function placeBeside(panel: HTMLElement, anchors: Element[]): void {
+  if (panel.classList.contains('gr-skin')) return
   const rects = anchors.map((a) => a.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
   if (rects.length === 0) return
   const left = Math.min(...rects.map((r) => r.left))

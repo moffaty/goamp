@@ -4,7 +4,7 @@ import {
   listCustomPresets,
 } from "./butterchurn";
 import { escapeHtml } from "../lib/ui-utils";
-import { retroPanel, setTone } from "./retro-ui";
+import { retroPanel, setTone, mountPanel } from "./retro-ui";
 import { retroIcon } from "./retro";
 import type Webamp from "webamp";
 import type { PlayerStore } from "../player/PlayerStore";
@@ -55,7 +55,7 @@ function openPanel() {
     <div id="viz-preset-list" class="gr-list" style="height:360px;max-height:55vh"></div>
   `;
 
-  document.body.appendChild(panel);
+  mountPanel(panel);
   renderPresetList(allPresets, customNames);
 
   const searchInput = panel.querySelector("#viz-search") as HTMLInputElement;

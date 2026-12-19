@@ -21,7 +21,7 @@ import {
 } from "../lib/tauri-ipc";
 import { escapeHtml, formatDuration, wireDismiss } from "../lib/ui-utils";
 import { listen } from "@tauri-apps/api/event";
-import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 
@@ -80,7 +80,7 @@ function createPanel() {
     <div id="radio-content" class="gr-section"></div>
   `;
 
-  document.body.appendChild(panel);
+  mountPanel(panel);
 
   wireDismiss(panel, () => { if (visible) toggleRadioPanel(); });
 

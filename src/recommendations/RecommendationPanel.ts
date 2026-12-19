@@ -1,7 +1,7 @@
 import { recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
 import { escapeHtml } from '../lib/ui-utils';
-import { retroPanel, setTone, errorText } from '../webamp/retro-ui';
+import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui';
 import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
 
@@ -15,7 +15,7 @@ export function initRecommendationPanel(_webamp: Webamp) {
 export function toggleRecommendationPanel() {
   if (!panelContainer) {
     panelContainer = buildPanel();
-    document.body.appendChild(panelContainer);
+    mountPanel(panelContainer);
   }
   visible = !visible;
   panelContainer.style.display = visible ? 'flex' : 'none';

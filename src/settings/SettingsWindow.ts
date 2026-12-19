@@ -1,4 +1,4 @@
-import { retroPanel } from "../webamp/retro-ui";
+import { retroPanel, mountPanel } from "../webamp/retro-ui";
 import { wireDismiss } from "../lib/ui-utils";
 import { mountScrobbleSettings } from "../scrobble/ScrobbleSettings";
 import { mountYouTubeSettings } from "./GenrePanel";
@@ -84,7 +84,7 @@ function createWindow() {
     win.body.appendChild(pane);
   }
 
-  document.body.appendChild(panel);
+  mountPanel(panel);
   wireDismiss(panel, () => {
     if (visible) closeSettings();
   });

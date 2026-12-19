@@ -8,7 +8,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import type Webamp from 'webamp'
-import { retroPanel, setTone, errorText } from '../webamp/retro-ui'
+import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
 import { escapeHtml } from '../lib/ui-utils'
 import { parseLrc, lineAt, type LrcLine } from './lrc'
 
@@ -102,7 +102,7 @@ function createPanel(): void {
     <div id="lyrics-msg" class="gr-msg" role="status"></div>
     <span class="gr-hint">Lyrics from lrclib.net</span>
   `
-  document.body.appendChild(panel)
+  mountPanel(panel)
 }
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T | null {

@@ -16,7 +16,24 @@ import {
   type TrackInput,
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
-import { getSkinColors, escapeHtml, formatDuration } from "../lib/ui-utils";
+import { escapeHtml, formatDuration } from "../lib/ui-utils";
+import type { getSkinColors } from "../lib/ui-utils";
+import { retroPanel, mountPanel } from "../webamp/retro-ui";
+
+/**
+ * Colors for the search window, as the shared panel variables. Inside a skin
+ * window they follow the skin's playlist colors; elsewhere (menus on the
+ * page) the GOAMP panel defaults.
+ */
+function skinVars(): ReturnType<typeof getSkinColors> {
+  return {
+    bg: "var(--gr-face)",
+    fg: "var(--gr-hi)",
+    text: "var(--gr-text)",
+    accent: "var(--gr-lcd)",
+    textBg: "var(--gr-deep)",
+  };
+}
 import type Webamp from "webamp";
 
 let overlay: HTMLElement | null = null;
@@ -54,18 +71,26 @@ export function openSearch(query?: string) {
 function openOverlay() {
   if (overlay) return;
 
-  const c = getSkinColors(webampRef);
+  const c = skinVars();
 
-  overlay = document.createElement("div");
-  overlay.id = "yt-search-overlay";
+  const win = retroPanel({
+    id: "yt-search-overlay",
+    title: "Search",
+    width: 460,
+    onClose: () => closeOverlay(),
+    closeId: "yt-search-close",
+    closeLabel: "Close search",
+    bodyClass: "gr-body--flush",
+  });
+  overlay = win.panel;
   // Restore last source
   const savedSource = localStorage.getItem("goamp_search_source") as SearchSource | null;
   if (savedSource === "youtube" || savedSource === "soundcloud") {
     currentSource = savedSource;
   }
 
-  overlay.innerHTML = `
-    <div class="yt-search-container" style="background:${c.bg};border-color:${c.fg}">
+  win.body.innerHTML = `
+    <div class="yt-search-container">
       <div class="yt-source-tabs" style="border-color:${c.fg}">
         <div class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">YouTube</div>
         <div class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">SoundCloud</div>
@@ -78,7 +103,6 @@ function openOverlay() {
         </div>
         <input type="text" id="yt-search-input" placeholder="Search ${currentSource === "soundcloud" ? "SoundCloud" : "YouTube"} or paste an album URL..." autocomplete="off"
                style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
-        <button id="yt-search-close" style="color:${c.text}">\u00d7</button>
       </div>
       <div id="yt-search-results" class="yt-search-results"></div>
       <div id="yt-search-status" class="yt-search-status" style="color:${c.text};border-color:${c.fg}">
@@ -87,8 +111,9 @@ function openOverlay() {
     </div>
   `;
 
-  document.body.appendChild(overlay);
   injectStyles(c);
+  mountPanel(overlay);
+  overlay.style.display = "flex";
 
   // Source tab handlers
   overlay.querySelectorAll(".yt-source-tab").forEach((tab) => {
@@ -118,7 +143,6 @@ function openOverlay() {
   });
 
   const input = document.getElementById("yt-search-input") as HTMLInputElement;
-  const closeBtn = document.getElementById("yt-search-close")!;
 
   // Restore last search query and results
   const lastQuery = localStorage.getItem("goamp_yt_last_query") || "";
@@ -154,21 +178,18 @@ function openOverlay() {
     }
   });
 
-  closeBtn.addEventListener("click", closeOverlay);
-
-  // Click outside container closes overlay
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) closeOverlay();
-  });
 }
 
 function closeOverlay() {
   hideSuggestions();
   if (overlay) {
     overlay.classList.add("yt-closing");
+    const closing = overlay;
+    overlay = null;
     setTimeout(() => {
-      overlay?.remove();
-      overlay = null;
+      // A skin window lives in a positioned wrapper of its own.
+      if (closing.classList.contains("gr-skin")) closing.parentElement?.remove();
+      else closing.remove();
     }, 150);
   }
 }
@@ -334,7 +355,7 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
   const totalLoaded = Math.ceil(allResults.length / PAGE_SIZE);
   if (totalLoaded <= 1 && !hasMore) return; // single page, no controls
 
-  const c = getSkinColors(webampRef);
+  const c = skinVars();
   const nav = document.createElement("div");
   nav.id = "yt-pagination";
   nav.className = "yt-pagination";
@@ -394,7 +415,7 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
 
 function renderPageContent(container: HTMLElement, items: YoutubeResult[]) {
   container.innerHTML = "";
-  const c = getSkinColors(webampRef);
+  const c = skinVars();
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -775,17 +796,6 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
       to { opacity: 0; transform: translateX(30px); }
     }
 
-    #yt-search-overlay {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.8);
-      z-index: 10000;
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      padding-top: 30px;
-      animation: yt-slide-in 0.2s ease-out;
-    }
     #yt-search-overlay.yt-closing {
       animation: yt-slide-out 0.15s ease-in forwards;
     }
@@ -811,32 +821,17 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
     }
 
     .yt-search-container {
-      width: 460px;
-      max-height: 75vh;
-      border: 2px solid;
+      height: min(560px, 75vh);
       display: flex;
       flex-direction: column;
-      font-family: "MS Sans Serif", "Microsoft Sans Serif", Arial, sans-serif;
+      color: var(--gr-text);
       font-size: 11px;
-      box-shadow: 1px 1px 0 rgba(255,255,255,0.1) inset, -1px -1px 0 rgba(0,0,0,0.3) inset;
-      position: relative;
-      overflow: hidden;
+      min-height: 0;
     }
-    /* CRT scanline overlay */
-    .yt-search-container::after {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: repeating-linear-gradient(
-        0deg,
-        transparent,
-        transparent 2px,
-        rgba(0,0,0,0.08) 2px,
-        rgba(0,0,0,0.08) 4px
-      );
-      pointer-events: none;
-      animation: yt-scanline 0.5s linear infinite;
-    }
+    .yt-search-container .yt-source-tabs,
+    .yt-search-container .yt-search-header,
+    .yt-search-container .yt-pagination,
+    .yt-search-container .yt-search-status { border-color: var(--gr-hi); }
 
     .yt-search-header {
       display: flex;

@@ -12,7 +12,7 @@ import {
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 
@@ -71,7 +71,7 @@ async function openPanel() {
     <div id="pl-status" class="gr-status">Select a playlist</div>
   `;
 
-  document.body.appendChild(panel);
+  mountPanel(panel);
   panel.style.display = "flex";
 
   document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist());

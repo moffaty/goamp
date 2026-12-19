@@ -9,7 +9,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { retroPanel, setTone, errorText, bringToFront } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, bringToFront, mountPanel } from "../webamp/retro-ui";
 import { placeBeside } from "../onboarding/welcome-card";
 
 export const UPDATE_ID = "update-banner";
@@ -64,7 +64,7 @@ export function showUpdateWindow(): void {
       <button id="update-dismiss" type="button" class="gr-btn">Later</button>
     </div>
   `;
-  document.body.appendChild(panel);
+  mountPanel(panel);
   const anchors = ["main-window", "equalizer-window", "playlist-window"]
     .map((id) => document.getElementById(id))
     .filter((el): el is HTMLElement => el !== null);

@@ -7,7 +7,7 @@ import {
 import { escapeHtml, wireDismiss } from "../lib/ui-utils";
 import { invoke } from "@tauri-apps/api/core";
 import type { TagWeight } from "../recommendations/mood-service";
-import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 
 let panel: HTMLDivElement | null = null;
@@ -31,7 +31,7 @@ function createPanel() {
   });
   panel = win.panel;
   win.body.innerHTML = `<div id="ff-list" class="gr-section"></div>`;
-  document.body.appendChild(panel);
+  mountPanel(panel);
   wireDismiss(panel, () => { if (visible) toggleFeatureFlagsPanel(); });
 }
 
