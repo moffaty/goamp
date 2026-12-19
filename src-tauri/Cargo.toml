@@ -1,6 +1,6 @@
 [package]
 name = "goamp"
-version = "0.1.2"
+version = "0.1.3"
 description = "Winamp-style music player powered by Go + Tauri"
 authors = ["moffaty"]
 edition = "2021"
