@@ -257,6 +257,23 @@ const CSS = `
   font-variant-numeric: tabular-nums;
 }
 .gr-lcd-dim { color: var(--gr-lcd-dim); }
+
+/* Lyrics: quiet lines, the one being sung lit on the LCD */
+.gr-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gr-lyrics {
+  height: 280px;
+  overflow-y: auto;
+  padding: 8px 4px;
+  background: var(--gr-deep);
+  border: 1px solid;
+  border-color: var(--gr-lo) var(--gr-hi) var(--gr-hi) var(--gr-lo);
+  font-size: 12px;
+  line-height: 20px;
+}
+.gr-lyrics:focus-visible { outline: 1px solid var(--gr-text-2); outline-offset: 1px; }
+.gr-lyric-line { padding: 0 6px; color: var(--gr-text-3); transition: color 150ms ease-out, background-color 150ms ease-out; }
+.gr-lyric-line.is-current { color: var(--gr-lcd); background: var(--gr-lcd-bg); }
+.gr-lyrics-plain { padding: 0 6px; color: var(--gr-text-2); white-space: pre-wrap; }
 .gr-lcd-big { font-size: 13px; line-height: 18px; }
 
 /* Status line at the foot of a window */

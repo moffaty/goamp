@@ -60,6 +60,7 @@ Alpha builds are not code-signed yet, so the OS will warn on first launch:
 | `Ctrl+Shift+O` | Open files |
 | `Ctrl+M` | Visualizer (Butterchurn) |
 | `Ctrl+Shift+M` | Visualizer presets |
+| `Ctrl+L` | Lyrics |
 | `Ctrl+S` | Load skin |
 | `Ctrl+D` | Settings: audio output |
 | `Ctrl+Shift+L` | Settings: scrobbling |

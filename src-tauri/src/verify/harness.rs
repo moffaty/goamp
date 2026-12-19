@@ -70,6 +70,8 @@ pub const GATE_COMMANDS: &[&str] = &[
     "listenbrainz_scrobble",
     "scrobble_get_status",
     "scrobble_flush_queue",
+    // Lyrics: reads LRCLIB (the stand's `/get` route) and caches in `Db`.
+    "get_lyrics",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
@@ -123,6 +125,7 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::scrobble::listenbrainz_scrobble,
         crate::scrobble::scrobble_get_status,
         crate::scrobble::scrobble_flush_queue,
+        crate::lyrics::get_lyrics,
         // Not a `GATE_COMMANDS` entry — registered so
         // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
         // (`track_id.rs`) can drive it over real IPC to prove the stand

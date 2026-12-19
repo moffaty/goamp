@@ -40,6 +40,10 @@ const ROUTES: &[(&str, &str)] = &[
     ),
     // ListenBrainz listen submission — driven by the queue-flush scenario.
     ("/submit-listens", r#"{"status":"ok"}"#),
+    (
+        "/get",
+        r#"{"id":1,"trackName":"Teardrop","artistName":"Massive Attack","albumName":"Mezzanine","duration":330.0,"instrumental":false,"plainLyrics":"Stand line one\nStand line two","syncedLyrics":"[00:12.00]Stand line one\n[00:16.50]Stand line two"}"#,
+    ),
     // Last.fm multiplexes every method through one endpoint; after `ensure()`
     // drops the production base to a bare host, every Last.fm call lands on
     // "/". This entry MUST stay last: "/" is a prefix of every path above, so
@@ -176,6 +180,7 @@ pub fn ensure() {
             "GOAMP_RADIO_BROWSER_URL",
             "GOAMP_NODE_BASE",
             "GOAMP_YTDLP_URL",
+            "GOAMP_LRCLIB_URL",
         ] {
             std::env::set_var(var, &addr);
         }

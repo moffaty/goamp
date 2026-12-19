@@ -68,6 +68,15 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
         // Mutating contracts — write settings, so ordered after the reads.
         ("lastfm_finish_auth", json!({ "token": "stand-token" })),
         ("listenbrainz_save_token", json!({ "token": "stand-token" })),
+        // --- lyrics (LRCLIB via the stand; caches its answer in `Db`) ---
+        (
+            "get_lyrics",
+            json!({
+                "artist": "Massive Attack - Topic",
+                "title": "Teardrop (Official Video)",
+                "duration": 330.0,
+            }),
+        ),
     ]
 }
 

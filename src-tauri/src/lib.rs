@@ -9,6 +9,7 @@ mod db;
 mod feature_flags;
 mod history;
 mod http;
+mod lyrics;
 mod md5;
 #[cfg(not(target_os = "android"))]
 mod media_keys;
@@ -198,6 +199,7 @@ pub fn run() {
             commands::p2p::p2p_peers,
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
+            lyrics::get_lyrics,
         ])
         .setup(|app| {
             db::init(app).expect("failed to initialize database");
