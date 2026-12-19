@@ -181,6 +181,7 @@ export const listen = async () => () => {}
 export const open = async () => '/fixtures'
 export const openUrl = async () => {}
 export const check = async () => null
+export const relaunch = async () => {}
 
 // Lets specs assert which commands the UI actually issued, and which of
 // those the shim rejected — and lets a spec call `invoke()` directly to

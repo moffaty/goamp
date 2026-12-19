@@ -19,12 +19,19 @@ impl NodeProcess {
         *self.0.lock().unwrap() = Some(child);
     }
 
-    #[allow(dead_code)]
     pub fn kill(&self) {
-        if let Some(child) = self.0.lock().unwrap().take() {
+        if let Some(child) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = child.kill();
         }
     }
+}
+
+/// Stop the node sidecar. Called before an update installs, because a
+/// running `goamp-node.exe` locks its file and the Windows installer fails.
+/// Also runs on app exit (see `lib.rs`).
+#[tauri::command]
+pub fn node_stop(state: tauri::State<'_, NodeProcess>) {
+    state.kill();
 }
 
 /// Spawn the goamp-node sidecar.

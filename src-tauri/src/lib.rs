@@ -82,6 +82,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
         .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
 
@@ -201,6 +202,7 @@ pub fn run() {
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
             lyrics::get_lyrics,
+            node::node_stop,
         ])
         .setup(|app| {
             db::init(app).expect("failed to initialize database");
@@ -245,6 +247,16 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // The node sidecar is a separate process: without this it outlives
+            // the app, and its locked .exe breaks the next update's installer.
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(desktop)]
+                app.state::<node::NodeProcess>().kill();
+                #[cfg(not(desktop))]
+                let _ = app;
+            }
+        });
 }
