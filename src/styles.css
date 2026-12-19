@@ -21,3 +21,15 @@ html, body {
   height: 100%;
   background: transparent;
 }
+
+/* The skin is pixel art. At a fractional display scale (125%, 150%) or on a
+   Retina screen the browser would smooth it into a blur, so pixels stay hard.
+   The Milkdrop visualizer draws a real image and keeps smooth scaling. */
+#webamp,
+#webamp * {
+  image-rendering: pixelated;
+}
+
+#webamp .gen-middle-center canvas {
+  image-rendering: auto;
+}

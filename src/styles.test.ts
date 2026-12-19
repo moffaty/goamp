@@ -14,4 +14,12 @@ describe("styles.css — transparent borderless window", () => {
   it("#app is transparent so Webamp's skin defines the visible region", () => {
     expect(/#app\s*\{[^}]*background:\s*transparent/m.test(css)).toBe(true);
   });
+
+  it("keeps the pixel-art skin sharp at fractional display scales", () => {
+    expect(/#webamp \*\s*\{[^}]*image-rendering:\s*pixelated/m.test(css)).toBe(true);
+  });
+
+  it("lets the Milkdrop visualizer scale smoothly", () => {
+    expect(/#webamp \.gen-middle-center canvas\s*\{[^}]*image-rendering:\s*auto/m.test(css)).toBe(true);
+  });
 });
