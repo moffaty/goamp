@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tauri::Manager;
 
@@ -48,7 +48,7 @@ fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
 }
 
 /// Directory for managed binaries (yt-dlp etc)
-fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
+pub(crate) fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let dir = app
         .path()
         .app_data_dir()
@@ -58,7 +58,7 @@ fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     dir
 }
 
-fn ytdlp_filename() -> &'static str {
+pub(crate) fn ytdlp_filename() -> &'static str {
     if cfg!(target_os = "windows") {
         "yt-dlp.exe"
     } else {
@@ -66,101 +66,96 @@ fn ytdlp_filename() -> &'static str {
     }
 }
 
-/// Find yt-dlp: next to exe → app_data/bin → system PATH
-fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
-    let name = ytdlp_filename();
+/// The yt-dlp chosen for this run, so the version comparison below runs
+/// once and not before every call. Cleared when an update installs a new one.
+static RESOLVED_YTDLP: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
-    // Next to executable
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let p = dir.join(name);
-            if p.exists() {
-                return Some(p);
-            }
+pub(crate) fn forget_resolved_ytdlp() {
+    *RESOLVED_YTDLP.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The copy bundled next to the executable, if there is one.
+fn bundled_ytdlp() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let p = exe.parent()?.join(ytdlp_filename());
+    p.exists().then_some(p)
+}
+
+/// The copy GOAMP downloads and keeps current in `app_data/bin`.
+fn managed_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
+    let p = bin_dir(app).join(ytdlp_filename());
+    p.exists().then_some(p)
+}
+
+/// Every yt-dlp binary GOAMP manages or ships, for version checks.
+pub(crate) fn ytdlp_candidates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
+    bundled_ytdlp()
+        .into_iter()
+        .chain(managed_ytdlp(app))
+        .collect()
+}
+
+/// Find yt-dlp: the newer of the bundled and the auto-updated copy, else
+/// the system PATH.
+async fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
+    if let Some(p) = RESOLVED_YTDLP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        if p.exists() || p == Path::new("yt-dlp") {
+            return Some(p);
         }
     }
 
-    // In managed bin dir (auto-downloaded)
-    let p = bin_dir(app).join(name);
-    if p.exists() {
-        return Some(p);
+    let chosen = match (bundled_ytdlp(), managed_ytdlp(app)) {
+        (Some(b), Some(m)) => {
+            let bv = crate::ytdlp_update::installed_version(&b).await;
+            let mv = crate::ytdlp_update::installed_version(&m).await;
+            if crate::ytdlp_update::prefer_managed(bv.as_deref(), mv.as_deref()) {
+                Some(m)
+            } else {
+                Some(b)
+            }
+        }
+        (b, m) => b.or(m),
     }
+    .or_else(system_ytdlp);
 
-    // System PATH
+    if let Some(p) = &chosen {
+        *RESOLVED_YTDLP.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
+    }
+    chosen
+}
+
+fn system_ytdlp() -> Option<PathBuf> {
     let check_cmd = if cfg!(target_os = "windows") {
         "where"
     } else {
         "which"
     };
-    if let Ok(output) = std::process::Command::new(check_cmd).arg("yt-dlp").output() {
-        if output.status.success() {
-            return Some(PathBuf::from("yt-dlp"));
-        }
-    }
-
-    None
+    let output = std::process::Command::new(check_cmd)
+        .arg("yt-dlp")
+        .output()
+        .ok()?;
+    output.status.success().then(|| PathBuf::from("yt-dlp"))
 }
 
-/// The one external host the foundation's accessor table missed: every other
-/// base has a `GOAMP_*` override and goes through `net_base::resolve`, but
-/// this one dialed `reqwest::get` directly. `ensure_ytdlp` is reachable from
-/// `search_youtube`/`import_playlist`/`youtube_get_playlist`, which the gate
-/// covers — without this override a machine with no `yt-dlp` on `PATH` would
-/// have the first gated invocation download ~30MB from GitHub for real.
-fn download_url() -> String {
-    let production_default = if cfg!(target_os = "windows") {
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
-    } else if cfg!(target_os = "macos") {
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
-    } else {
-        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
-    };
-    crate::net_base::resolve("GOAMP_YTDLP_URL", production_default)
-}
-
-/// Download yt-dlp from GitHub releases into app_data/bin/
+/// First run with no yt-dlp anywhere: download the latest one, verified
+/// against the release checksums, into app_data/bin/.
 async fn download_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let dest = bin_dir(app).join(ytdlp_filename());
-    let url = download_url();
-
-    eprintln!("[GOAMP] Downloading yt-dlp from {}", url);
-
-    let response = reqwest::get(url)
+    eprintln!("[GOAMP] Downloading yt-dlp");
+    crate::ytdlp_update::install_latest(&dest)
         .await
-        .map_err(|e| format!("Failed to download yt-dlp: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "yt-dlp download failed: HTTP {}",
-            response.status()
-        ));
-    }
-
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read yt-dlp download: {}", e))?;
-
-    fs::write(&dest, &bytes).map_err(|e| format!("Failed to save yt-dlp: {}", e))?;
-
-    // Make executable on unix
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(0o755));
-    }
-
-    eprintln!(
-        "[GOAMP] yt-dlp downloaded: {} ({} bytes)",
-        dest.display(),
-        bytes.len()
-    );
+        .map_err(|e| format!("Failed to download yt-dlp: {e}"))?;
+    forget_resolved_ytdlp();
     Ok(dest)
 }
 
 /// Get yt-dlp path, downloading if necessary
 async fn ensure_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
-    if let Some(path) = find_ytdlp(app) {
+    if let Some(path) = find_ytdlp(app).await {
         return Ok(path);
     }
     download_ytdlp(app).await
@@ -180,7 +175,7 @@ fn new_command(program: &PathBuf) -> tokio::process::Command {
     cmd
 }
 
-async fn run_ytdlp<R: tauri::Runtime>(
+async fn exec_ytdlp<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     args: &[&str],
 ) -> Result<std::process::Output, String> {
@@ -196,6 +191,23 @@ async fn run_ytdlp<R: tauri::Runtime>(
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         eprintln!("[GOAMP] yt-dlp stderr: {}", stderr);
+    }
+    Ok(output)
+}
+
+async fn run_ytdlp<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    args: &[&str],
+) -> Result<std::process::Output, String> {
+    let output = exec_ytdlp(app, args).await?;
+
+    // An outdated extractor: fetch a newer yt-dlp and try once more.
+    if !output.status.success()
+        && crate::ytdlp_update::looks_outdated(&String::from_utf8_lossy(&output.stderr))
+        && crate::ytdlp_update::update_now(app).await
+    {
+        eprintln!("[GOAMP] yt-dlp updated after a failure, retrying");
+        return exec_ytdlp(app, args).await;
     }
 
     Ok(output)
