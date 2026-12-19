@@ -172,31 +172,12 @@ async function playTracks(tracks: PlaylistTrack[]) {
 
 // ─── YouTube Settings (cookies + playlist import) ───
 
-export function initYouTubeSettings() {
-  // Lazy — created on first toggle
-}
+let ytSettingsPanel: HTMLElement | null = null;
 
-let ytSettingsPanel: HTMLDivElement | null = null;
-let ytSettingsVisible = false;
-
-export function toggleYouTubeSettings() {
-  if (!ytSettingsPanel) createYtSettingsPanel();
-  ytSettingsVisible = !ytSettingsVisible;
-  ytSettingsPanel!.style.display = ytSettingsVisible ? "flex" : "none";
-  if (ytSettingsVisible) refreshYtStatus();
-}
-
-function createYtSettingsPanel() {
-  const win = retroPanel({
-    id: "yt-settings-overlay",
-    title: "YouTube settings",
-    width: 400,
-    onClose: () => toggleYouTubeSettings(),
-    closeId: "yt-settings-close",
-    closeLabel: "Close YouTube Settings",
-  });
-  ytSettingsPanel = win.panel;
-  win.body.innerHTML = `
+/** Builds the YouTube tab of Settings into `root`; returns its on-show refresh. */
+export function mountYouTubeSettings(root: HTMLElement): () => void {
+  ytSettingsPanel = root;
+  root.innerHTML = `
     <section class="gr-section">
       <div class="gr-section-head">
         <span class="gr-section-title">Sign-in cookies</span>
@@ -219,8 +200,6 @@ function createYtSettingsPanel() {
       <div id="yt-import-msg" class="gr-msg"></div>
     </section>
   `;
-
-  document.body.appendChild(ytSettingsPanel);
 
   // Cookies browse
   ytSettingsPanel.querySelector("#yt-cookies-browse")!.addEventListener("click", async () => {
@@ -283,6 +262,8 @@ function createYtSettingsPanel() {
       setYtMsg("yt-import-msg", `Error: ${errorText(e)}`, "error");
     }
   });
+
+  return () => void refreshYtStatus();
 }
 
 function setYtMsg(id: string, text: string, tone: "ok" | "error" | "muted" | "info") {

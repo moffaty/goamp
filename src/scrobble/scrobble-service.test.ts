@@ -19,17 +19,24 @@ describe("Last.fm service", () => {
     expect(mockInvoke).toHaveBeenCalledWith("lastfm_save_settings", { apiKey: "key123", secret: "secret456" });
   });
 
-  it("lastfmGetAuthUrl returns URL", async () => {
-    mockInvoke.mockResolvedValue("https://last.fm/auth?api_key=k");
-    const url = await service.lastfmGetAuthUrl();
-    expect(url).toContain("last.fm");
+  it("lastfmBeginAuth returns the token and the page to open", async () => {
+    mockInvoke.mockResolvedValue({ token: "t1", url: "https://www.last.fm/api/auth/?api_key=k&token=t1" });
+    const start = await service.lastfmBeginAuth();
+    expect(mockInvoke).toHaveBeenCalledWith("lastfm_begin_auth", undefined);
+    expect(start.url).toContain("token=t1");
   });
 
-  it("lastfmAuth sends token and returns session", async () => {
+  it("lastfmFinishAuth sends the token and returns the session", async () => {
     mockInvoke.mockResolvedValue({ name: "user1", key: "sess_key" });
-    const session = await service.lastfmAuth("tok");
-    expect(mockInvoke).toHaveBeenCalledWith("lastfm_auth", { token: "tok" });
-    expect(session.name).toBe("user1");
+    const session = await service.lastfmFinishAuth("tok");
+    expect(mockInvoke).toHaveBeenCalledWith("lastfm_finish_auth", { token: "tok" });
+    expect(session?.name).toBe("user1");
+  });
+
+  it("lastfmLogout calls the backend", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    await service.lastfmLogout();
+    expect(mockInvoke).toHaveBeenCalledWith("lastfm_logout", undefined);
   });
 
   it("lastfmNowPlaying sends artist, title, and optional duration", async () => {

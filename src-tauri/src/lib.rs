@@ -94,8 +94,10 @@ pub fn run() {
             media_keys::update_media_metadata,
             #[cfg(not(target_os = "android"))]
             media_keys::update_media_playback,
-            scrobble::lastfm_get_auth_url,
-            scrobble::lastfm_auth,
+            scrobble::lastfm_setup,
+            scrobble::lastfm_begin_auth,
+            scrobble::lastfm_finish_auth,
+            scrobble::lastfm_logout,
             scrobble::lastfm_now_playing,
             scrobble::lastfm_scrobble,
             scrobble::lastfm_save_settings,

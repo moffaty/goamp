@@ -12,7 +12,6 @@ import { applyOnTop, isOnTop, setOnTop, sendToBack } from '../../webamp/window-l
 import { initSearchOverlay } from '../../youtube/SearchOverlay'
 import { initPlaylistPanel } from '../../playlists/PlaylistPanel'
 import { initAudioDevicePanel, restoreAudioDevice } from '../../settings/AudioDevicePanel'
-import { initScrobbleSettings } from '../../scrobble/ScrobbleSettings'
 import { initGoampMenu } from '../../webamp/goamp-menu'
 import { initVisualizerPanel } from '../../webamp/VisualizerPanel'
 import { initMilkdropController } from '../../webamp/milkdrop-controller'
@@ -54,7 +53,6 @@ export class WebampUIFeature implements IFeature {
     initSearchOverlay(this.webamp)
     initPlaylistPanel(this.webamp)
     initAudioDevicePanel(this.webamp)
-    initScrobbleSettings()
     initVisualizerPanel(this.webamp, store)
     initGenrePanel(this.webamp)
     initRadioPanel(this.webamp)

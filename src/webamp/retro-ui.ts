@@ -105,6 +105,8 @@ const CSS = `
 
 /* Groups */
 .gr-section { display: flex; flex-direction: column; gap: 8px; }
+.gr-pane { display: flex; flex-direction: column; gap: 12px; }
+.gr-pane[hidden] { display: none; }
 .gr-section + .gr-section { padding-top: 12px; border-top: 1px solid rgba(216, 217, 240, 0.08); }
 .gr-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gr-section-title { color: var(--gr-text); font-size: 12px; }
@@ -117,6 +119,10 @@ const CSS = `
 .gr-meta { color: var(--gr-text-3); font-size: 11px; }
 .gr-mono { font-family: var(--gr-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .gr-hint { color: var(--gr-text-3); font-size: 11px; }
+.gr-details > summary { color: var(--gr-text-2); font-size: 11px; cursor: pointer; width: fit-content; }
+.gr-details > summary:hover { color: var(--gr-text); }
+.gr-details > summary:focus-visible { outline: 1px solid var(--gr-text-2); outline-offset: 1px; }
+.gr-details[open] > summary { margin-bottom: 8px; }
 .gr-msg { font-size: 11px; color: var(--gr-text-2); min-height: 16px; }
 .gr-msg:empty { display: none; }
 .gr-tone-ok { color: var(--gr-lcd) !important; }
