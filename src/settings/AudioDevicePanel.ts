@@ -1,60 +1,21 @@
 import type Webamp from "webamp";
 import { escapeHtml } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { setTone, errorText } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 
-let panel: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
 
 export function initAudioDevicePanel(webamp: Webamp) {
   webampRef = webamp;
 }
 
-export function toggleAudioDevicePanel() {
-  if (panel) {
-    closePanel();
-  } else {
-    openPanel();
-  }
-}
-
-async function openPanel() {
-  if (panel) return;
-
-  const win = retroPanel({
-    id: "audio-device-overlay",
-    title: "Audio output",
-    width: 320,
-    onClose: closePanel,
-    closeId: "ad-close-btn",
-    closeLabel: "Close Audio Output",
-    bodyClass: "gr-body--flush",
-  });
-  panel = win.panel;
-  win.body.innerHTML = `
-    <div style="padding:8px">
-      <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
-    </div>
-    <div id="ad-status" class="gr-status">Pick an output device</div>
+/** Builds the Audio output tab of Settings into `root`; returns its on-show refresh. */
+export function mountAudioDevices(root: HTMLElement): () => void {
+  root.innerHTML = `
+    <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
+    <div id="ad-status" class="gr-msg">Pick an output device</div>
   `;
-
-  document.body.appendChild(panel);
-  panel.style.display = "flex";
-  document.addEventListener("keydown", panelKeyHandler);
-
-  await renderDevices();
-}
-
-function panelKeyHandler(e: KeyboardEvent) {
-  if (e.key === "Escape") closePanel();
-}
-
-function closePanel() {
-  if (panel) {
-    document.removeEventListener("keydown", panelKeyHandler);
-    panel.remove();
-    panel = null;
-  }
+  return () => void renderDevices();
 }
 
 async function renderDevices() {

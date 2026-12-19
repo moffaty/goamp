@@ -2,12 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { isOnTop, setOnTop, sendToBack } from "./window-layer";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
-import { toggleAudioDevicePanel } from "../settings/AudioDevicePanel";
-import { toggleScrobbleSettings } from "../scrobble/ScrobbleSettings";
+import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
 import { toggleVisualizerPanel } from "./VisualizerPanel";
 import { toggleMilkdrop } from "./milkdrop-controller";
-import { toggleGenrePanel, toggleYouTubeSettings } from "../settings/GenrePanel";
+import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
@@ -247,9 +246,9 @@ export function shortcutCommands(): MenuItem[] {
       shortcut: "Ctrl+S",
       action: () => { if (webampRef) loadSkin(webampRef); },
     },
-    { label: "Audio Devices", shortcut: "Ctrl+D", action: () => toggleAudioDevicePanel(), section: "Settings" },
-    { label: "Scrobbling", shortcut: "Ctrl+Shift+L", action: () => toggleScrobbleSettings() },
-    { label: "YouTube Settings", shortcut: "Ctrl+Shift+Y", action: () => toggleYouTubeSettings() },
+    { label: "Audio Devices", shortcut: "Ctrl+D", action: () => toggleSettings("audio"), section: "Settings" },
+    { label: "Scrobbling", shortcut: "Ctrl+Shift+L", action: () => toggleSettings("scrobbling") },
+    { label: "YouTube Settings", shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
     { label: "Feature Flags", shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
   ];
 }

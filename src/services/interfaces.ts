@@ -129,10 +129,28 @@ export interface IPlaylistService {
   getTracksByGenre(genre: string): Promise<PlaylistTrack[]>
 }
 
+export interface LastfmSetup {
+  /** This build carries GOAMP's own Last.fm key, so one button connects. */
+  builtin_key: boolean
+  /** The user saved their own key, which takes precedence. */
+  custom_key: boolean
+  /** The signed-in Last.fm user, or null when not connected. */
+  user: string | null
+}
+
+export interface LastfmSession {
+  name: string
+  key: string
+}
+
 export interface IScrobbleService {
   lastfmSaveSettings(apiKey: string, secret: string): Promise<void>
-  lastfmGetAuthUrl(): Promise<string>
-  lastfmAuth(token: string): Promise<{ name: string; key: string }>
+  lastfmSetup(): Promise<LastfmSetup>
+  /** Gets a request token and the page where the user allows GOAMP. */
+  lastfmBeginAuth(): Promise<{ token: string; url: string }>
+  /** Null while the user has not allowed GOAMP yet; poll until a session. */
+  lastfmFinishAuth(token: string): Promise<LastfmSession | null>
+  lastfmLogout(): Promise<void>
   lastfmGetStatus(): Promise<string | null>
   lastfmNowPlaying(artist: string, title: string, duration?: number): Promise<void>
   lastfmScrobble(artist: string, title: string, timestamp: number, duration?: number): Promise<void>

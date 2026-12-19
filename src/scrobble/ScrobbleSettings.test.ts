@@ -1,99 +1,166 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("@tauri-apps/plugin-opener", () => ({
-  openUrl: vi.fn(),
+const { openUrl, mockScrobble } = vi.hoisted(() => ({
+  openUrl: vi.fn().mockResolvedValue(undefined),
+  mockScrobble: {
+    lastfmSaveSettings: vi.fn(),
+    lastfmSetup: vi.fn(),
+    lastfmBeginAuth: vi.fn(),
+    lastfmFinishAuth: vi.fn(),
+    lastfmLogout: vi.fn(),
+    lastfmGetStatus: vi.fn(),
+    listenbrainzSaveToken: vi.fn(),
+    listenbrainzGetStatus: vi.fn(),
+    listenbrainzLogout: vi.fn(),
+    getStatus: vi.fn(),
+    flushQueue: vi.fn(),
+  },
 }));
 
-const mockScrobble = {
-  lastfmSaveSettings: vi.fn().mockResolvedValue(undefined),
-  lastfmGetAuthUrl: vi.fn().mockResolvedValue("https://last.fm/auth?api_key=test"),
-  lastfmAuth: vi.fn().mockResolvedValue({ name: "testuser", key: "sesskey" }),
-  lastfmGetStatus: vi.fn().mockResolvedValue(null),
-  listenbrainzSaveToken: vi.fn().mockResolvedValue("lb_user"),
-  listenbrainzGetStatus: vi.fn().mockResolvedValue(null),
-  listenbrainzLogout: vi.fn().mockResolvedValue(undefined),
-  getStatus: vi.fn().mockResolvedValue({ lastfm: false, listenbrainz: false, queue_count: 0 }),
-  flushQueue: vi.fn().mockResolvedValue(0),
-};
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+vi.mock("../services/index", () => ({ scrobble: mockScrobble }));
 
-vi.mock("../services/index", () => ({
-  scrobble: mockScrobble,
-  playlists: {},
-  history: {},
-  settings: {},
-  radio: {},
-  recommendations: {},
-}));
+import { mountScrobbleSettings, LASTFM_POLL_MS, LASTFM_POLL_LIMIT_MS } from "./ScrobbleSettings";
 
-async function freshModule() {
-  vi.resetModules();
-  return await import("./ScrobbleSettings");
+let root: HTMLDivElement;
+
+function setup(over: Partial<{ builtin_key: boolean; custom_key: boolean; user: string | null }> = {}) {
+  mockScrobble.lastfmSetup.mockResolvedValue({ builtin_key: true, custom_key: false, user: null, ...over });
 }
 
-describe("ScrobbleSettings panel", () => {
-  afterEach(() => {
-    document.getElementById("scrobble-settings-overlay")?.remove();
-    localStorage.clear();
+async function mount() {
+  const show = mountScrobbleSettings(root);
+  show();
+  await vi.waitFor(() => expect(mockScrobble.getStatus).toHaveBeenCalled());
+  await flush();
+}
+
+async function flush() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  setup();
+  mockScrobble.lastfmSaveSettings.mockResolvedValue(undefined);
+  mockScrobble.lastfmLogout.mockResolvedValue(undefined);
+  mockScrobble.listenbrainzGetStatus.mockResolvedValue(null);
+  mockScrobble.getStatus.mockResolvedValue({ lastfm: false, listenbrainz: false, queue_count: 0 });
+  mockScrobble.lastfmBeginAuth.mockResolvedValue({ token: "t1", url: "https://www.last.fm/api/auth/?api_key=k&token=t1" });
+  root = document.createElement("div");
+  document.body.appendChild(root);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  root.remove();
+  localStorage.clear();
+});
+
+describe("Scrobbling settings tab", () => {
+  it("offers one Connect button and hides the key fields", async () => {
+    await mount();
+    expect($<HTMLButtonElement>("lastfm-connect").disabled).toBe(false);
+    expect($<HTMLDetailsElement>("lastfm-own-key").open).toBe(false);
+    expect($<HTMLInputElement>("scrobble-secret").type).toBe("password");
+    expect($("lastfm-status-badge").textContent).toBe("Not connected");
   });
 
-  it("creates panel with all expected elements", async () => {
-    const { initScrobbleSettings, toggleScrobbleSettings } = await freshModule();
-    initScrobbleSettings();
-    toggleScrobbleSettings();
+  it("connects through the browser and polls until Last.fm allows it", async () => {
+    vi.useFakeTimers();
+    mockScrobble.lastfmFinishAuth
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ name: "rj", key: "sk" });
+    await mount();
 
-    const panel = document.getElementById("scrobble-settings-overlay");
-    expect(panel).not.toBeNull();
-    expect(panel!.style.display).toBe("flex");
+    $("lastfm-connect").click();
+    await flush();
+    expect(openUrl).toHaveBeenCalledWith("https://www.last.fm/api/auth/?api_key=k&token=t1");
+    expect($<HTMLButtonElement>("lastfm-connect").disabled).toBe(true);
+    expect($("lastfm-cancel").style.display).not.toBe("none");
 
-    // Check for key elements
-    expect(document.getElementById("scrobble-api-key")).not.toBeNull();
-    expect(document.getElementById("scrobble-secret")).not.toBeNull();
-    expect(document.getElementById("lb-token")).not.toBeNull();
-    expect(document.getElementById("scrobble-queue-text")).not.toBeNull();
-    expect(document.getElementById("scrobble-close")).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS);
+    expect(mockScrobble.lastfmFinishAuth).toHaveBeenCalledTimes(1);
+    expect($("lastfm-msg").textContent).toContain("Allow GOAMP");
 
-    // Input types
-    expect((document.getElementById("scrobble-api-key") as HTMLInputElement).type).toBe("text");
-    expect((document.getElementById("scrobble-secret") as HTMLInputElement).type).toBe("password");
+    setup({ user: "rj" });
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS);
+    expect(mockScrobble.lastfmFinishAuth).toHaveBeenCalledWith("t1");
+    expect($("lastfm-msg").textContent).toBe("Connected as rj");
+    expect(localStorage.getItem("goamp_lastfm_enabled")).toBe("1");
+    await vi.waitFor(() => expect($("lastfm-status-badge").textContent).toBe("rj"));
+    expect($("lastfm-logout").style.display).not.toBe("none");
   });
 
-  it("toggles visibility", async () => {
-    const { initScrobbleSettings, toggleScrobbleSettings } = await freshModule();
-    initScrobbleSettings();
+  it("stops polling when the user cancels", async () => {
+    vi.useFakeTimers();
+    mockScrobble.lastfmFinishAuth.mockResolvedValue(null);
+    await mount();
 
-    toggleScrobbleSettings(); // show
-    const panel = document.getElementById("scrobble-settings-overlay")!;
-    expect(panel.style.display).toBe("flex");
-
-    toggleScrobbleSettings(); // hide
-    expect(panel.style.display).toBe("none");
-
-    toggleScrobbleSettings(); // show again
-    expect(panel.style.display).toBe("flex");
+    $("lastfm-connect").click();
+    await flush();
+    $("lastfm-cancel").click();
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS * 3);
+    expect(mockScrobble.lastfmFinishAuth).not.toHaveBeenCalled();
+    expect($<HTMLButtonElement>("lastfm-connect").disabled).toBe(false);
+    expect($("lastfm-msg").textContent).toBe("Cancelled");
   });
 
-  it("save keys button calls lastfmSaveSettings", async () => {
-    const { initScrobbleSettings, toggleScrobbleSettings } = await freshModule();
+  it("gives up after the time limit", async () => {
+    vi.useFakeTimers();
+    mockScrobble.lastfmFinishAuth.mockResolvedValue(null);
+    await mount();
 
-    initScrobbleSettings();
-    toggleScrobbleSettings();
-
-    (document.getElementById("scrobble-api-key") as HTMLInputElement).value = "mykey";
-    (document.getElementById("scrobble-secret") as HTMLInputElement).value = "mysecret";
-    document.getElementById("scrobble-save-keys")!.click();
-
-    await vi.waitFor(() => {
-      expect(mockScrobble.lastfmSaveSettings).toHaveBeenCalledWith("mykey", "mysecret");
-    });
+    $("lastfm-connect").click();
+    await flush();
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_LIMIT_MS + LASTFM_POLL_MS);
+    expect($("lastfm-msg").textContent).toContain("Timed out");
+    const calls = mockScrobble.lastfmFinishAuth.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS * 3);
+    expect(mockScrobble.lastfmFinishAuth.mock.calls.length).toBe(calls);
   });
 
-  it("close button hides panel", async () => {
-    const { initScrobbleSettings, toggleScrobbleSettings } = await freshModule();
-    initScrobbleSettings();
-    toggleScrobbleSettings();
+  it("reports a Last.fm error instead of polling forever", async () => {
+    vi.useFakeTimers();
+    mockScrobble.lastfmFinishAuth.mockRejectedValue("Last.fm: Token has expired");
+    await mount();
 
-    document.getElementById("scrobble-close")!.click();
-    const panel = document.getElementById("scrobble-settings-overlay")!;
-    expect(panel.style.display).toBe("none");
+    $("lastfm-connect").click();
+    await flush();
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS);
+    expect($("lastfm-msg").textContent).toBe("Sign-in failed: Last.fm: Token has expired");
+    await vi.advanceTimersByTimeAsync(LASTFM_POLL_MS * 3);
+    expect(mockScrobble.lastfmFinishAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the key fields when this build has no Last.fm key", async () => {
+    setup({ builtin_key: false });
+    await mount();
+    expect($<HTMLButtonElement>("lastfm-connect").disabled).toBe(true);
+    expect($<HTMLDetailsElement>("lastfm-own-key").open).toBe(true);
+    expect($("lastfm-msg").textContent).toContain("no Last.fm key");
+  });
+
+  it("saves the user's own keys", async () => {
+    await mount();
+    $<HTMLInputElement>("scrobble-api-key").value = "mykey";
+    $<HTMLInputElement>("scrobble-secret").value = "mysecret";
+    $("scrobble-save-keys").click();
+    await vi.waitFor(() => expect(mockScrobble.lastfmSaveSettings).toHaveBeenCalledWith("mykey", "mysecret"));
+  });
+
+  it("disconnects", async () => {
+    setup({ user: "rj" });
+    localStorage.setItem("goamp_lastfm_enabled", "1");
+    await mount();
+    expect($("lastfm-connect").style.display).toBe("none");
+
+    setup({ user: null });
+    $("lastfm-logout").click();
+    await vi.waitFor(() => expect(mockScrobble.lastfmLogout).toHaveBeenCalled());
+    await vi.waitFor(() => expect($("lastfm-status-badge").textContent).toBe("Not connected"));
+    expect(localStorage.getItem("goamp_lastfm_enabled")).toBeNull();
   });
 });

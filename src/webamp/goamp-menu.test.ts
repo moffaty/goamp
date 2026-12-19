@@ -12,11 +12,8 @@ vi.mock("../youtube/SearchOverlay", () => ({
 vi.mock("../playlists/PlaylistPanel", () => ({
   togglePlaylistPanel: vi.fn(),
 }));
-vi.mock("../settings/AudioDevicePanel", () => ({
-  toggleAudioDevicePanel: vi.fn(),
-}));
-vi.mock("../scrobble/ScrobbleSettings", () => ({
-  toggleScrobbleSettings: vi.fn(),
+vi.mock("../settings/SettingsWindow", () => ({
+  toggleSettings: vi.fn(),
 }));
 vi.mock("../settings/FeatureFlagsPanel", () => ({
   toggleFeatureFlagsPanel: vi.fn(),
@@ -32,6 +29,7 @@ vi.mock("./bridge", () => ({
 
 import { initGoampMenu, buildSignalMenuItems, buildDynamicMenuItems, shortcutCommands } from "./goamp-menu";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
+import { toggleSettings } from "../settings/SettingsWindow";
 import { UIRegistry } from "../core/UIRegistry";
 
 
@@ -91,6 +89,14 @@ describe("initGoampMenu", () => {
     const keys = shortcutCommands().map((c) => c.shortcut);
     expect(keys.every(Boolean)).toBe(true);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("settings entries open the matching Settings tab", () => {
+    const run = (label: string) => shortcutCommands().find((c) => c.label === label)!.action();
+    run("Scrobbling");
+    run("YouTube Settings");
+    run("Audio Devices");
+    expect(vi.mocked(toggleSettings).mock.calls).toEqual([["scrobbling"], ["youtube"], ["audio"]]);
   });
 
   it("the title-bar menu button opens the GOAMP menu", () => {

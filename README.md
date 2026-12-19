@@ -61,15 +61,22 @@ Alpha builds are not code-signed yet, so the OS will warn on first launch:
 | `Ctrl+M` | Visualizer (Butterchurn) |
 | `Ctrl+Shift+M` | Visualizer presets |
 | `Ctrl+S` | Load skin |
-| `Ctrl+D` | Audio output |
-| `Ctrl+Shift+L` | Scrobbling |
-| `Ctrl+Shift+Y` | YouTube settings |
+| `Ctrl+D` | Settings: audio output |
+| `Ctrl+Shift+L` | Settings: scrobbling |
+| `Ctrl+Shift+Y` | Settings: YouTube |
 
 On macOS use `Cmd` instead of `Ctrl`. Shortcuts match physical keys, so they
 work on any keyboard layout.
 
 The full menu opens from the button at the left of the player's title bar, or
-by right-clicking anywhere on the player. Panels opened from it behave like
+by right-clicking anywhere on the player. Scrobbling, YouTube and audio output
+share one Settings window with a tab each. The equalizer starts rolled up to
+its title bar; unroll it once and GOAMP remembers.
+
+Last.fm connects with one button in release builds, which carry GOAMP's own
+API key from the `GOAMP_LASTFM_API_KEY` and `GOAMP_LASTFM_SECRET` repository
+secrets. A build without them asks for your own key under *Use your own API
+key*. Panels opened from it behave like
 retro windows — draggable, remembered between runs, and collapsible to their
 titlebar.
 
