@@ -10,7 +10,7 @@ import {
 import { extractAudio, extractAudioUrl } from "../youtube/youtube-service";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type Webamp from "webamp";
@@ -41,7 +41,7 @@ function createPanel() {
   });
   panel = win.panel;
   win.body.innerHTML = `<div id="genre-content" class="gr-section"></div>`;
-  document.body.appendChild(panel);
+  mountPanel(panel);
 }
 
 async function renderGenreList() {

@@ -10,6 +10,19 @@
  * - Square corners, a 4px grid, one interface face and one mono face.
  */
 import { retroWindow } from './retro'
+import {
+  applySkinColors,
+  ensureSkinStyles,
+  freeSpot,
+  isSkinWindow,
+  layerRoom,
+  layerZoom,
+  overlaps,
+  skinFrameHtml,
+  snapToAny,
+  webampLayer,
+  windowBoxes,
+} from './skin-window'
 
 const STYLE_ID = 'goamp-retro-ui'
 
@@ -311,7 +324,18 @@ let topZ = 19000
 
 /** Raises a floating window above every other GOAMP window. */
 export function bringToFront(el: HTMLElement): void {
-  el.style.zIndex = String(++topZ)
+  // A skin window is stacked by its positioned wrapper in Webamp's layer.
+  const target = isSkinWindow(el) && el.parentElement ? el.parentElement : el
+  target.style.zIndex = String(++topZ)
+}
+
+/**
+ * Puts a panel on the page. A skin window is already in Webamp's layer and
+ * stays there; anything else goes to the body.
+ */
+export function mountPanel(panel: HTMLElement): void {
+  if (isSkinWindow(panel) && panel.isConnected) return
+  document.body.appendChild(panel)
 }
 
 type Pos = { left: number; top: number }
@@ -359,6 +383,10 @@ export function retroPanel(opts: {
   bodyClass?: string
 }): RetroPanel {
   ensureRetroStyles()
+  // Once Webamp has rendered, panels are drawn by the skin and live beside
+  // its windows. Before that (and in unit tests) they are retro windows.
+  const layer = webampLayer()
+  if (layer) return skinPanel(opts, layer)
   const panel = document.createElement('div')
   panel.id = opts.id
   panel.className = 'gr-panel'
@@ -393,6 +421,140 @@ export function retroPanel(opts: {
     body,
   )
   panel.appendChild(frame)
+  bringToFront(panel)
+  return { panel, body }
+}
+
+type SkinPos = { x: number; y: number }
+
+function loadSkinPos(id: string): SkinPos | null {
+  try {
+    const raw = localStorage.getItem(`goamp-skin-pos:${id}`)
+    const pos = raw ? (JSON.parse(raw) as SkinPos) : null
+    return pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) ? pos : null
+  } catch {
+    return null
+  }
+}
+
+function saveSkinPos(id: string, pos: SkinPos): void {
+  try {
+    localStorage.setItem(`goamp-skin-pos:${id}`, JSON.stringify(pos))
+  } catch {
+    /* storage full or blocked: position just is not remembered */
+  }
+}
+
+/**
+ * A panel drawn by the skin, in Webamp's layer. Same contract as a retro
+ * panel: `panel` carries the id and is shown with display:flex. Each time it
+ * is shown it keeps its place if that place is free, and otherwise moves to
+ * free space beside the player's windows instead of covering them.
+ */
+function skinPanel(
+  opts: {
+    id: string
+    title: string
+    width: number
+    onClose: () => void
+    closeId?: string
+    closeLabel?: string
+    bodyClass?: string
+  },
+  layer: HTMLElement,
+): RetroPanel {
+  ensureSkinStyles()
+  const root = document.createElement('div')
+  root.dataset.goampSkin = ''
+  root.style.cssText = 'position:absolute;top:0;left:0;'
+  root.innerHTML = skinFrameHtml({
+    id: opts.id,
+    title: opts.title,
+    width: opts.width,
+    closeId: opts.closeId,
+    closeLabel: opts.closeLabel ?? `Close ${opts.title}`,
+  })
+  const panel = root.firstElementChild as HTMLDivElement
+  const body = panel.querySelector<HTMLDivElement>('.goamp-skin-body')!
+  body.className = `goamp-skin-body gr-body${opts.bodyClass ? ` ${opts.bodyClass}` : ''}`
+  applySkinColors(panel)
+  layer.appendChild(root)
+
+  let pos: SkinPos = loadSkinPos(opts.id) ?? { x: 0, y: 0 }
+  const moveTo = (p: SkinPos) => {
+    pos = { x: Math.round(p.x), y: Math.round(p.y) }
+    root.style.transform = `translate(${pos.x}px, ${pos.y}px)`
+  }
+  moveTo(pos)
+
+  const close = panel.querySelector<HTMLButtonElement>('.gen-close')!
+  close.addEventListener('mousedown', (e) => e.stopPropagation())
+  close.addEventListener('click', (e) => {
+    e.stopPropagation()
+    opts.onClose()
+  })
+
+  // Where to stand when shown: here if free and on screen, else free space.
+  const place = () => {
+    const room = layerRoom(layer)
+    panel.style.maxHeight = `${Math.floor(room.height)}px`
+    panel.style.maxWidth = `${Math.floor(room.width)}px`
+    const size = { width: panel.offsetWidth, height: panel.offsetHeight }
+    const taken = windowBoxes(root)
+    const here = { ...pos, ...size }
+    const onScreen =
+      here.x >= room.x &&
+      here.y >= room.y &&
+      here.x + size.width <= room.x + room.width &&
+      here.y + Math.min(size.height, room.height) <= room.y + room.height
+    const seen = loadSkinPos(opts.id) !== null
+    if (seen && onScreen && !taken.some((t) => overlaps(here, t))) return
+    const spot = freeSpot(size, taken, room)
+    if (spot) moveTo(spot)
+    else if (!onScreen) moveTo({ x: Math.max(room.x, 0), y: Math.max(room.y, 0) })
+  }
+  let shown = false
+  new MutationObserver(() => {
+    const visible = panel.style.display !== 'none'
+    if (visible && !shown) {
+      place()
+      bringToFront(panel)
+    }
+    shown = visible
+  }).observe(panel, { attributes: true, attributeFilter: ['style'] })
+
+  // Drag by the frame, snapping to the other windows like Webamp does.
+  panel.addEventListener('mousedown', (e) => {
+    bringToFront(panel)
+    if (e.button !== 0) return
+    const t = e.target as HTMLElement
+    if (t.closest('.goamp-skin-body, .gen-close')) return
+    e.preventDefault()
+    const zoom = layerZoom()
+    const start = { mx: e.clientX, my: e.clientY, ...pos }
+    const others = windowBoxes(root)
+    const move = (ev: MouseEvent) => {
+      moveTo(
+        snapToAny(
+          {
+            x: start.x + (ev.clientX - start.mx) / zoom,
+            y: start.y + (ev.clientY - start.my) / zoom,
+            width: panel.offsetWidth,
+            height: panel.offsetHeight,
+          },
+          others,
+        ),
+      )
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      saveSkinPos(opts.id, pos)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  })
+
   bringToFront(panel)
   return { panel, body }
 }

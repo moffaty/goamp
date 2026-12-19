@@ -8,6 +8,7 @@ import type { UIRegistry } from '../../core/UIRegistry'
 import { PanelHost } from '../../webamp/PanelHost'
 import { track as analyticsTrack } from '../../lib/analytics'
 import { setupWindowDrag, setupClickThrough } from '../../webamp/window-drag'
+import { registerSkinSource } from '../../webamp/skin-window'
 import { applyOnTop, isOnTop, setOnTop, sendToBack } from '../../webamp/window-layer'
 import { initSearchOverlay } from '../../youtube/SearchOverlay'
 import { initPlaylistPanel } from '../../playlists/PlaylistPanel'
@@ -57,6 +58,7 @@ export class WebampUIFeature implements IFeature {
     initGenrePanel(this.webamp)
     initRadioPanel(this.webamp)
     initRecommendationPanel(this.webamp)
+    registerSkinSource(this.webamp)
     initGoampMenu(this.webamp, registry)
     initMilkdropController(store)
     renderMoodTabs().catch(() => {})
