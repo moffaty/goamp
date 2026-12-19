@@ -24,6 +24,11 @@
     "limit": 20
   },
   "get_liked_tracks": {},
+  "get_lyrics": {
+    "artist": "Massive Attack - Topic",
+    "duration": 330,
+    "title": "Teardrop (Official Video)"
+  },
   "get_playlist_tracks": {
     "playlistId": "seed-playlist"
   },

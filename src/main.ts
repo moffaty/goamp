@@ -19,6 +19,7 @@ import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overla
 import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
 import { applyPixelSnap } from './webamp/pixel-snap'
 import { initWelcome } from './onboarding/welcome'
+import { initLyrics } from './lyrics/LyricsPanel'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -68,6 +69,7 @@ try {
 
   // First run: after the session restore, so a restored playlist skips it.
   initWelcome(webamp, transport)
+  initLyrics(webamp)
 
   track('app_launched')
 } catch (e) {

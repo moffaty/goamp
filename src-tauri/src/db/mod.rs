@@ -335,6 +335,8 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
         ",
     )?;
 
+    crate::lyrics::ensure_table(conn)?;
+
     Ok(())
 }
 

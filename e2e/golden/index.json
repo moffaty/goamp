@@ -122,6 +122,11 @@
     ]
   ],
   "get_liked_tracks": [],
+  "get_lyrics": {
+    "instrumental": false,
+    "plain": "Stand line one\nStand line two",
+    "synced": "[00:12.00]Stand line one\n[00:16.50]Stand line two"
+  },
   "get_playlist_tracks": [
     {
       "album": "",

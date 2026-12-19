@@ -9,6 +9,7 @@ import { toggleMilkdrop } from "./milkdrop-controller";
 import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
+import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
 import { openFolder, openFiles, loadSkin } from "./file-actions";
@@ -241,6 +242,7 @@ export function shortcutCommands(): MenuItem[] {
     },
     { label: "Visualizer", shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: "View" },
     { label: "Visualizer Presets", shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
+    { label: "Lyrics", shortcut: "Ctrl+L", action: () => toggleLyricsPanel() },
     {
       label: "Load Skin",
       shortcut: "Ctrl+S",
@@ -288,6 +290,7 @@ function showGoampMenu(x: number, y: number) {
     pick("Open Files"),
     pick("Visualizer"),
     pick("Visualizer Presets"),
+    { ...pick("Lyrics"), checked: isLyricsOpen() },
     pick("Load Skin"),
     {
       // Persistent toggle — pins the window above all others.
