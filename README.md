@@ -52,18 +52,33 @@ Alpha builds are not code-signed yet, so the OS will warn on first launch:
 | `D` | Dislike — this track will never come back in autoplay |
 | `N` | Normal — mark as rated, no opinion |
 | `Ctrl+Y` | YouTube search |
+| `Ctrl+I` | Internet radio |
+| `Ctrl+G` | Genres |
+| `Ctrl+E` | Recommendations |
+| `Ctrl+P` | Playlists |
 | `Ctrl+O` | Open folder |
 | `Ctrl+Shift+O` | Open files |
-| `Ctrl+P` | Playlists |
-| `Ctrl+R` | Internet radio |
-| `Ctrl+G` | Genres |
-| `Ctrl+V` | Visualizer (Butterchurn) |
-| `V` | Visualizer presets |
+| `Ctrl+M` | Visualizer (Butterchurn) |
+| `Ctrl+Shift+M` | Visualizer presets |
+| `Ctrl+S` | Load skin |
+| `Ctrl+D` | Settings: audio output |
+| `Ctrl+Shift+L` | Settings: scrobbling |
+| `Ctrl+Shift+Y` | Settings: YouTube |
 
-Right-click anywhere on Webamp for the full menu (Pin on Top, To-Bottom,
-Autoplay, Charts, Peers, settings, etc.). Panels opened from that menu behave
-like retro windows — draggable, remembered between runs, and collapsible to
-their titlebar.
+On macOS use `Cmd` instead of `Ctrl`. Shortcuts match physical keys, so they
+work on any keyboard layout.
+
+The full menu opens from the button at the left of the player's title bar, or
+by right-clicking anywhere on the player. Scrobbling, YouTube and audio output
+share one Settings window with a tab each. The equalizer starts rolled up to
+its title bar; unroll it once and GOAMP remembers.
+
+Last.fm connects with one button in release builds, which carry GOAMP's own
+API key from the `GOAMP_LASTFM_API_KEY` and `GOAMP_LASTFM_SECRET` repository
+secrets. A build without them asks for your own key under *Use your own API
+key*. Panels opened from it behave like
+retro windows — draggable, remembered between runs, and collapsible to their
+titlebar.
 
 ## Development
 

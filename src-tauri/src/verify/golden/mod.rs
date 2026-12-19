@@ -103,6 +103,7 @@ fn seed_scrobble_settings<R: tauri::Runtime>(app: &tauri::App<R>) {
     db.set_setting("lastfm_api_key", "stand-api-key");
     db.set_setting("lastfm_secret", "stand-secret");
     db.set_setting("lastfm_session_key", "seed-session-key");
+    db.set_setting("lastfm_user", "seed-lastfm-user");
     db.set_setting("listenbrainz_token", "seed-lb-token");
     db.set_setting("listenbrainz_username", "seed-lb-user");
 }

@@ -12,11 +12,8 @@ vi.mock("../youtube/SearchOverlay", () => ({
 vi.mock("../playlists/PlaylistPanel", () => ({
   togglePlaylistPanel: vi.fn(),
 }));
-vi.mock("../settings/AudioDevicePanel", () => ({
-  toggleAudioDevicePanel: vi.fn(),
-}));
-vi.mock("../scrobble/ScrobbleSettings", () => ({
-  toggleScrobbleSettings: vi.fn(),
+vi.mock("../settings/SettingsWindow", () => ({
+  toggleSettings: vi.fn(),
 }));
 vi.mock("../settings/FeatureFlagsPanel", () => ({
   toggleFeatureFlagsPanel: vi.fn(),
@@ -30,8 +27,9 @@ vi.mock("./bridge", () => ({
   loadSkin: vi.fn(),
 }));
 
-import { initGoampMenu, buildSignalMenuItems, buildDynamicMenuItems } from "./goamp-menu";
+import { initGoampMenu, buildSignalMenuItems, buildDynamicMenuItems, shortcutCommands } from "./goamp-menu";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
+import { toggleSettings } from "../settings/SettingsWindow";
 import { UIRegistry } from "../core/UIRegistry";
 
 
@@ -78,6 +76,51 @@ describe("initGoampMenu", () => {
     expect(labels).toContain("Playlists");
     expect(labels).toContain("Audio Devices");
     expect(labels).toContain("Scrobbling");
+  });
+
+  it("the shortcut shown in the menu works from the keyboard", () => {
+    initGoampMenu({} as any);
+    vi.mocked(toggleSearchOverlay).mockClear();
+    document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyY", ctrlKey: true, cancelable: true }));
+    expect(toggleSearchOverlay).toHaveBeenCalledOnce();
+  });
+
+  it("every listed shortcut is unique", () => {
+    const keys = shortcutCommands().map((c) => c.shortcut);
+    expect(keys.every(Boolean)).toBe(true);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("settings entries open the matching Settings tab", () => {
+    const run = (label: string) => shortcutCommands().find((c) => c.label === label)!.action();
+    run("Scrobbling");
+    run("YouTube Settings");
+    run("Audio Devices");
+    expect(vi.mocked(toggleSettings).mock.calls).toEqual([["scrobbling"], ["youtube"], ["audio"]]);
+  });
+
+  it("the title-bar menu button opens the GOAMP menu", () => {
+    const option = document.createElement("div");
+    option.id = "option-context";
+    webampEl.appendChild(option);
+    initGoampMenu({} as any);
+
+    option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(document.getElementById("goamp-context-menu")).not.toBeNull();
+
+    option.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(document.getElementById("goamp-context-menu")).toBeNull();
+  });
+
+  it("groups the menu into labelled sections", () => {
+    initGoampMenu({} as any);
+    webampEl.querySelector(".webamp-inner")!.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 100, clientY: 100 })
+    );
+    const sections = Array.from(document.querySelectorAll("#goamp-context-menu .goamp-menu-section")).map(
+      (el) => el.textContent
+    );
+    expect(sections).toEqual(["Listen", "Files", "View", "Settings"]);
   });
 
   it("clicking menu item triggers action", () => {
@@ -177,8 +220,8 @@ describe("buildSignalMenuItems", () => {
   it("returns boost and block items", () => {
     const items = buildSignalMenuItems("hash_abc", "Rick Astley", "Never Gonna Give You Up");
     const labels = items.map((i) => i.label);
-    expect(labels).toContain("↑ Recommend similar");
-    expect(labels).toContain("✕ Don't recommend");
+    expect(labels).toContain("More like this");
+    expect(labels).toContain("Not for me");
   });
 });
 

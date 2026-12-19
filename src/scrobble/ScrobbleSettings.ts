@@ -1,261 +1,266 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { scrobble } from "../services/index";
-import { wireDismiss } from "../lib/ui-utils";
+import { setTone, errorText } from "../webamp/retro-ui";
 
-let panel: HTMLDivElement | null = null;
-let visible = false;
+/** How often to ask Last.fm whether the user has allowed GOAMP yet. */
+export const LASTFM_POLL_MS = 3000;
+/** Give up waiting after this long; Last.fm tokens expire after an hour. */
+export const LASTFM_POLL_LIMIT_MS = 5 * 60 * 1000;
 
-export function initScrobbleSettings() {
-  // Panel created on first toggle
-}
+let root: HTMLElement | null = null;
+/** Bumped to cancel a running Last.fm sign-in. */
+let authRun = 0;
+let waiting = false;
 
-export function toggleScrobbleSettings() {
-  if (!panel) createPanel();
-  if (!panel) return;
-  visible = !visible;
-  panel.style.display = visible ? "flex" : "none";
-  if (visible) refreshAllStatus();
-}
+type Tone = "ok" | "error" | "muted" | "info";
 
-function createPanel() {
-  panel = document.createElement("div");
-  panel.id = "scrobble-settings-overlay";
-  panel.style.cssText = `
-    display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 460px; max-width: calc(100vw - 24px); box-sizing: border-box; max-height: 80vh; background: #1a1a2e; border: 2px solid #444; border-radius: 8px;
-    color: #0f0; font-family: 'MS Sans Serif', 'Tahoma', sans-serif; font-size: 11px;
-    z-index: 10000; flex-direction: column; padding: 0;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+/** Builds the Scrobbling tab of Settings into `el`; returns its on-show refresh. */
+export function mountScrobbleSettings(el: HTMLElement): () => void {
+  root = el;
+  authRun++;
+  el.innerHTML = `
+    <div id="scrobble-queue-bar" class="gr-lcd gr-section-head">
+      <span id="scrobble-queue-text"></span>
+      <button id="scrobble-flush-btn" class="gr-btn gr-btn--sm" style="display:none">Send now</button>
+    </div>
+
+    <section class="gr-section">
+      <div class="gr-section-head">
+        <span class="gr-section-title">Last.fm</span>
+        <span id="lastfm-status-badge" class="gr-meta"></span>
+      </div>
+      <div class="gr-row-inline">
+        <button id="lastfm-connect" class="gr-btn gr-btn--primary gr-grow">Connect Last.fm</button>
+        <button id="lastfm-cancel" class="gr-btn" style="display:none">Cancel</button>
+        <button id="lastfm-logout" class="gr-btn" style="display:none">Disconnect</button>
+      </div>
+      <div id="lastfm-msg" class="gr-msg"></div>
+      <details id="lastfm-own-key" class="gr-details">
+        <summary>Use your own API key</summary>
+        <div class="gr-section">
+          <label class="gr-label" for="scrobble-api-key">API key</label>
+          <input id="scrobble-api-key" class="gr-input" type="text" placeholder="API key" />
+          <label class="gr-label" for="scrobble-secret">Shared secret</label>
+          <input id="scrobble-secret" class="gr-input" type="password" placeholder="Shared secret" />
+          <button id="scrobble-save-keys" class="gr-btn">Save keys</button>
+          <span class="gr-hint">Create a key at last.fm/api/account/create</span>
+        </div>
+      </details>
+    </section>
+
+    <section class="gr-section">
+      <div class="gr-section-head">
+        <span class="gr-section-title">ListenBrainz</span>
+        <span id="lb-status-badge" class="gr-meta"></span>
+      </div>
+      <label class="gr-label" for="lb-token">User token</label>
+      <div class="gr-row-inline">
+        <input id="lb-token" class="gr-input" type="text" placeholder="User token" />
+        <button id="lb-save" class="gr-btn gr-btn--primary">Connect</button>
+        <button id="lb-logout" class="gr-btn" style="display:none">Disconnect</button>
+      </div>
+      <div id="lb-msg" class="gr-msg"></div>
+      <span class="gr-hint">Find your token at listenbrainz.org/settings</span>
+    </section>
+
+    <span class="gr-hint">A track is scrobbled once half of it or 4 minutes have played. Failed scrobbles wait in the queue and retry</span>
   `;
 
-  panel.innerHTML = `
-    <div style="background:#2a2a4a; padding:6px 10px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444;">
-      <span style="font-weight:bold; color:#0f0;">Scrobbling Settings</span>
-      <button id="scrobble-close" aria-label="Close Scrobbling Settings" style="background:none; border:none; color:#888; cursor:pointer; font-size:14px;">✕</button>
-    </div>
-    <div style="padding: 12px; overflow-y: auto; max-height: calc(80vh - 40px);">
-      <!-- Queue status -->
-      <div id="scrobble-queue-bar" style="margin-bottom:10px; padding:6px 8px; background:#111; border:1px solid #333; border-radius:4px; display:flex; justify-content:space-between; align-items:center;">
-        <span id="scrobble-queue-text" style="color:#888;"></span>
-        <button id="scrobble-flush-btn" style="padding:2px 8px; background:#333; border:1px solid #555; color:#fc0; cursor:pointer; font-size:10px; border-radius:2px; display:none;">Flush</button>
-      </div>
-
-      <!-- Last.fm section -->
-      <div style="border:1px solid #333; border-radius:4px; padding:10px; margin-bottom:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <span style="font-weight:bold; color:#d51007;">Last.fm</span>
-          <span id="lastfm-status-badge" style="font-size:10px; color:#888;"></span>
-        </div>
-        <div style="margin-bottom: 8px;">
-          <label style="display:block; margin-bottom:3px; color:#aaa;">API Key</label>
-          <input id="scrobble-api-key" type="text" placeholder="Your Last.fm API key" style="width:100%; box-sizing:border-box; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-        </div>
-        <div style="margin-bottom: 8px;">
-          <label style="display:block; margin-bottom:3px; color:#aaa;">Shared Secret</label>
-          <input id="scrobble-secret" type="password" placeholder="Your Last.fm shared secret" style="width:100%; box-sizing:border-box; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-        </div>
-        <div style="display:flex; gap:6px; margin-bottom:8px;">
-          <button id="scrobble-save-keys" style="flex:1; padding:5px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Save Keys</button>
-          <button id="scrobble-auth" style="flex:1; padding:5px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Authorize</button>
-        </div>
-        <div id="scrobble-auth-flow" style="display:none;">
-          <div style="margin-bottom:6px; color:#aaa;">Paste the token from the Last.fm page:</div>
-          <div style="display:flex; gap:6px;">
-            <input id="scrobble-token" type="text" placeholder="Token" style="flex:1; padding:4px 6px; background:#111; border:1px solid #444; color:#0f0; font-family:inherit; font-size:11px; border-radius:3px;" />
-            <button id="scrobble-confirm" style="padding:5px 10px; background:#333; border:1px solid #555; color:#0f0; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Confirm</button>
-          </div>
-        </div>
-        <div id="lastfm-msg" style="color:#888; margin-top:4px; font-size:10px;"></div>
-        <div style="margin-top:6px; color:#666; font-size:10px;">
-          Get your API key at <span style="color:#888;">last.fm/api/account/create</span>
-        </div>
-      </div>
-
-      <!-- ListenBrainz section -->
-      <div style="border:1px solid #333; border-radius:4px; padding:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <span style="font-weight:bold; color:#eb743b;">ListenBrainz</span>
-          <span id="lb-status-badge" style="font-size:10px; color:#888;"></span>
-        </div>
-        <div style="margin-bottom:8px;">
-          <label style="display:block; margin-bottom:3px; color:#aaa;">User Token</label>
-          <div style="display:flex; gap:6px;">
-            <input id="lb-token" type="text" placeholder="Your ListenBrainz user token" style="flex:1; padding:4px 6px; background:#111; border:1px solid #444; color:#eb743b; font-family:inherit; font-size:11px; border-radius:3px;" />
-            <button id="lb-save" style="padding:5px 10px; background:#333; border:1px solid #555; color:#eb743b; cursor:pointer; font-family:inherit; font-size:11px; border-radius:3px;">Connect</button>
-          </div>
-        </div>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <button id="lb-logout" style="padding:3px 8px; background:#333; border:1px solid #555; color:#888; cursor:pointer; font-size:10px; border-radius:2px; display:none;">Disconnect</button>
-        </div>
-        <div id="lb-msg" style="color:#888; margin-top:4px; font-size:10px;"></div>
-        <div style="margin-top:6px; color:#666; font-size:10px;">
-          Get your token at <span style="color:#888;">listenbrainz.org/settings</span>
-        </div>
-      </div>
-
-      <div style="margin-top:10px; color:#666; font-size:10px; text-align:center;">
-        Scrobbles after 50% played or 4 minutes. Failed scrobbles are queued for retry.
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(panel);
-
-  // ─── Close ───
-  panel.querySelector("#scrobble-close")!.addEventListener("click", () => {
-    toggleScrobbleSettings();
-  });
-  wireDismiss(panel, () => { if (visible) toggleScrobbleSettings(); });
-
-  // ─── Queue flush ───
-  panel.querySelector("#scrobble-flush-btn")!.addEventListener("click", async () => {
-    const btn = panel?.querySelector("#scrobble-flush-btn") as HTMLButtonElement | null;
-    if (btn) btn.textContent = "...";
+  on("#scrobble-flush-btn", async (btn) => {
+    btn.textContent = "Sending";
     try {
       const count = await scrobble.flushQueue();
-      if (btn) btn.textContent = count > 0 ? `Flushed ${count}` : "Nothing to flush";
+      btn.textContent = count > 0 ? `Sent ${count}` : "Nothing to send";
       setTimeout(() => refreshAllStatus(), 1000);
     } catch (e) {
-      if (btn) btn.textContent = "Error";
+      btn.textContent = "Error";
       console.error("[GOAMP] Flush failed:", e);
     }
   });
 
-  // ─── Last.fm: Save keys ───
-  panel.querySelector("#scrobble-save-keys")!.addEventListener("click", async () => {
-    const apiKey = (panel?.querySelector("#scrobble-api-key") as HTMLInputElement | null)?.value.trim() ?? "";
-    const secret = (panel?.querySelector("#scrobble-secret") as HTMLInputElement | null)?.value.trim() ?? "";
+  on("#lastfm-connect", () => connectLastfm());
+  on("#lastfm-cancel", () => {
+    authRun++;
+    showAuthWaiting(false);
+    setMsg("lastfm-msg", "Cancelled", "muted");
+  });
+  on("#lastfm-logout", async () => {
+    try {
+      await scrobble.lastfmLogout();
+      localStorage.removeItem("goamp_lastfm_enabled");
+      setMsg("lastfm-msg", "Disconnected", "muted");
+    } catch (e) {
+      setMsg("lastfm-msg", `Could not disconnect: ${errorText(e)}`, "error");
+    }
+    refreshAllStatus();
+  });
+
+  on("#scrobble-save-keys", async () => {
+    const apiKey = inputValue("#scrobble-api-key");
+    const secret = inputValue("#scrobble-secret");
     if (!apiKey || !secret) return;
     try {
       await scrobble.lastfmSaveSettings(apiKey, secret);
-      setMsg("lastfm-msg", "Keys saved", "#0f0");
+      setMsg("lastfm-msg", "Keys saved. Connect to sign in with them", "ok");
     } catch (e) {
-      setMsg("lastfm-msg", `Error: ${e}`, "#f00");
+      setMsg("lastfm-msg", `Error: ${errorText(e)}`, "error");
     }
-  });
-
-  // ─── Last.fm: Authorize ───
-  panel.querySelector("#scrobble-auth")!.addEventListener("click", async () => {
-    try {
-      const url = await scrobble.lastfmGetAuthUrl();
-      openUrl(url);
-      const authFlow = panel?.querySelector<HTMLDivElement>("#scrobble-auth-flow");
-      if (authFlow) authFlow.style.display = "block";
-      setMsg("lastfm-msg", "Authorize in browser, then paste token below", "#ff0");
-    } catch (e) {
-      setMsg("lastfm-msg", `Error: ${e}`, "#f00");
-    }
-  });
-
-  // ─── Last.fm: Confirm token ───
-  panel.querySelector("#scrobble-confirm")!.addEventListener("click", async () => {
-    const token = (panel?.querySelector("#scrobble-token") as HTMLInputElement | null)?.value.trim() ?? "";
-    if (!token) return;
-    try {
-      const session = await scrobble.lastfmAuth(token);
-      setMsg("lastfm-msg", `Authenticated as: ${session.name}`, "#0f0");
-      const authFlow = panel?.querySelector<HTMLDivElement>("#scrobble-auth-flow");
-      if (authFlow) authFlow.style.display = "none";
-      localStorage.setItem("goamp_lastfm_enabled", "1");
-      refreshAllStatus();
-    } catch (e) {
-      setMsg("lastfm-msg", `Auth failed: ${e}`, "#f00");
-    }
-  });
-
-  // ─── ListenBrainz: Save token ───
-  panel.querySelector("#lb-save")!.addEventListener("click", async () => {
-    const token = (panel?.querySelector("#lb-token") as HTMLInputElement | null)?.value.trim() ?? "";
-    if (!token) return;
-    const btn = panel?.querySelector("#lb-save") as HTMLButtonElement | null;
-    if (btn) btn.textContent = "...";
-    try {
-      const username = await scrobble.listenbrainzSaveToken(token);
-      setMsg("lb-msg", `Connected as: ${username}`, "#0f0");
-      localStorage.setItem("goamp_lb_enabled", "1");
-      if (btn) btn.textContent = "Connect";
-      refreshAllStatus();
-    } catch (e) {
-      setMsg("lb-msg", `Error: ${e}`, "#f00");
-      if (btn) btn.textContent = "Connect";
-    }
-  });
-
-  // ─── ListenBrainz: Logout ───
-  panel.querySelector("#lb-logout")!.addEventListener("click", async () => {
-    await scrobble.listenbrainzLogout();
-    localStorage.removeItem("goamp_lb_enabled");
-    setMsg("lb-msg", "Disconnected", "#888");
     refreshAllStatus();
   });
+
+  on("#lb-save", async (btn) => {
+    const token = inputValue("#lb-token");
+    if (!token) return;
+    btn.textContent = "Connecting";
+    try {
+      const username = await scrobble.listenbrainzSaveToken(token);
+      setMsg("lb-msg", `Connected as ${username}`, "ok");
+      localStorage.setItem("goamp_lb_enabled", "1");
+      refreshAllStatus();
+    } catch (e) {
+      setMsg("lb-msg", `Error: ${errorText(e)}`, "error");
+    }
+    btn.textContent = "Connect";
+  });
+
+  on("#lb-logout", async () => {
+    await scrobble.listenbrainzLogout();
+    localStorage.removeItem("goamp_lb_enabled");
+    setMsg("lb-msg", "Disconnected", "muted");
+    refreshAllStatus();
+  });
+
+  return () => void refreshAllStatus();
 }
 
-function setMsg(id: string, text: string, color: string) {
-  const el = panel?.querySelector(`#${id}`);
-  if (el) {
-    (el as HTMLDivElement).textContent = text;
-    (el as HTMLDivElement).style.color = color;
+/**
+ * The Last.fm desktop flow: get a token, open the page where the user allows
+ * GOAMP, then poll until Last.fm hands out a session for it.
+ */
+async function connectLastfm() {
+  const run = ++authRun;
+  let token: string;
+  try {
+    const start = await scrobble.lastfmBeginAuth();
+    token = start.token;
+    await openUrl(start.url);
+  } catch (e) {
+    setMsg("lastfm-msg", `Could not reach Last.fm: ${errorText(e)}`, "error");
+    return;
+  }
+  if (run !== authRun) return;
+  showAuthWaiting(true);
+  setMsg("lastfm-msg", "Allow GOAMP on the Last.fm page that just opened", "info");
+
+  const deadline = Date.now() + LASTFM_POLL_LIMIT_MS;
+  while (run === authRun) {
+    await new Promise((resolve) => setTimeout(resolve, LASTFM_POLL_MS));
+    if (run !== authRun) return;
+    try {
+      const session = await scrobble.lastfmFinishAuth(token);
+      if (run !== authRun) return;
+      if (session) {
+        authRun++;
+        localStorage.setItem("goamp_lastfm_enabled", "1");
+        showAuthWaiting(false);
+        setMsg("lastfm-msg", `Connected as ${session.name}`, "ok");
+        refreshAllStatus();
+        return;
+      }
+    } catch (e) {
+      if (run !== authRun) return;
+      authRun++;
+      showAuthWaiting(false);
+      setMsg("lastfm-msg", `Sign-in failed: ${errorText(e)}`, "error");
+      return;
+    }
+    if (Date.now() >= deadline) {
+      authRun++;
+      showAuthWaiting(false);
+      setMsg("lastfm-msg", "Timed out waiting for Last.fm. Connect again to retry", "muted");
+      return;
+    }
+  }
+}
+
+function showAuthWaiting(on: boolean) {
+  waiting = on;
+  const connect = root?.querySelector<HTMLButtonElement>("#lastfm-connect");
+  const cancel = root?.querySelector<HTMLButtonElement>("#lastfm-cancel");
+  if (connect) {
+    connect.disabled = waiting;
+    connect.textContent = waiting ? "Waiting for Last.fm" : "Connect Last.fm";
+  }
+  if (cancel) cancel.style.display = waiting ? "inline-flex" : "none";
+}
+
+function on(selector: string, handler: (el: HTMLButtonElement) => void) {
+  const el = root?.querySelector<HTMLButtonElement>(selector);
+  el?.addEventListener("click", () => handler(el));
+}
+
+function inputValue(selector: string): string {
+  return root?.querySelector<HTMLInputElement>(selector)?.value.trim() ?? "";
+}
+
+function setMsg(id: string, text: string, tone: Tone) {
+  setTone(root?.querySelector(`#${id}`), text, tone);
+}
+
+async function refreshLastfm() {
+  const badge = root?.querySelector<HTMLSpanElement>("#lastfm-status-badge");
+  const connect = root?.querySelector<HTMLButtonElement>("#lastfm-connect");
+  const logout = root?.querySelector<HTMLButtonElement>("#lastfm-logout");
+  const ownKey = root?.querySelector<HTMLDetailsElement>("#lastfm-own-key");
+  try {
+    const setup = await scrobble.lastfmSetup();
+    const connected = setup.user !== null;
+    if (badge) setTone(badge, connected ? setup.user || "Connected" : "Not connected", connected ? "ok" : "muted");
+    if (logout) logout.style.display = connected ? "inline-flex" : "none";
+    const canConnect = setup.builtin_key || setup.custom_key;
+    if (connect) {
+      connect.style.display = connected ? "none" : "inline-flex";
+      if (!waiting) connect.disabled = !canConnect;
+    }
+    if (!connected && !canConnect) {
+      if (ownKey) ownKey.open = true;
+      setMsg("lastfm-msg", "This build has no Last.fm key. Add your own below", "muted");
+    }
+  } catch {
+    if (badge) setTone(badge, "Unavailable", "muted");
   }
 }
 
 async function refreshAllStatus() {
-  // Last.fm status
-  try {
-    const sessionKey = await scrobble.lastfmGetStatus();
-    const badge = panel?.querySelector("#lastfm-status-badge") as HTMLSpanElement;
-    if (badge) {
-      if (sessionKey) {
-        badge.textContent = "Connected";
-        badge.style.color = "#0f0";
-      } else {
-        badge.textContent = "Not connected";
-        badge.style.color = "#888";
-      }
-    }
-  } catch {
-    // ignore
-  }
+  await refreshLastfm();
 
-  // ListenBrainz status
   try {
     const username = await scrobble.listenbrainzGetStatus();
-    const badge = panel?.querySelector("#lb-status-badge") as HTMLSpanElement;
-    const logoutBtn = panel?.querySelector("#lb-logout") as HTMLButtonElement;
-    if (badge) {
-      if (username) {
-        badge.textContent = username;
-        badge.style.color = "#0f0";
-        if (logoutBtn) logoutBtn.style.display = "inline-block";
-      } else {
-        badge.textContent = "Not connected";
-        badge.style.color = "#888";
-        if (logoutBtn) logoutBtn.style.display = "none";
-      }
-    }
+    const badge = root?.querySelector<HTMLSpanElement>("#lb-status-badge");
+    const logoutBtn = root?.querySelector<HTMLButtonElement>("#lb-logout");
+    if (badge) setTone(badge, username || "Not connected", username ? "ok" : "muted");
+    if (logoutBtn) logoutBtn.style.display = username ? "inline-flex" : "none";
   } catch {
-    // ignore
+    // backend unavailable: leave the badge as it was
   }
 
-  // Queue status
   try {
     const status = await scrobble.getStatus();
-    const text = panel?.querySelector("#scrobble-queue-text") as HTMLSpanElement;
-    const flushBtn = panel?.querySelector("#scrobble-flush-btn") as HTMLButtonElement;
+    const text = root?.querySelector<HTMLSpanElement>("#scrobble-queue-text");
+    const flushBtn = root?.querySelector<HTMLButtonElement>("#scrobble-flush-btn");
     if (text) {
       if (status.queue_count > 0) {
-        text.textContent = `${status.queue_count} scrobble(s) queued`;
-        text.style.color = "#fc0";
+        text.textContent = `${status.queue_count} ${status.queue_count === 1 ? "scrobble" : "scrobbles"} waiting`;
         if (flushBtn) {
-          flushBtn.style.display = "inline-block";
-          flushBtn.textContent = "Flush";
+          flushBtn.style.display = "inline-flex";
+          flushBtn.textContent = "Send now";
         }
       } else {
-        text.textContent = "No queued scrobbles";
-        text.style.color = "#888";
+        text.textContent = "Queue empty";
         if (flushBtn) flushBtn.style.display = "none";
       }
     }
   } catch {
-    // ignore
+    // backend unavailable: leave the queue line as it was
   }
 }

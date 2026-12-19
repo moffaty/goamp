@@ -37,31 +37,35 @@ export class ChartsFeature implements IFeature {
   /** "Your Top Tracks" panel with a Week/Month/All period toggle. */
   private renderChartsPanel(): HTMLElement {
     const el = document.createElement('div')
-    el.className = 'goamp-charts-panel'
-    el.style.cssText =
-      'background:#1e1e1e;color:#00ff00;font-family:monospace;font-size:11px;padding:8px;border:2px inset #444;'
+    // The chart itself is the LCD, the panel's one bright element.
+    el.className = 'goamp-charts-panel gr-body'
+    el.style.cssText = 'width:320px;'
 
     const header = document.createElement('div')
+    header.className = 'gr-section-title'
     header.textContent = 'Your Top Tracks'
-    header.style.cssText = 'font-weight:bold;margin-bottom:6px;'
     el.appendChild(header)
 
     const list = document.createElement('ol')
-    list.className = 'goamp-charts-list'
-    list.style.cssText = 'margin:0;padding-left:20px;'
+    list.className = 'goamp-charts-list gr-lcd'
+    list.style.cssText = 'margin:0;padding:8px 8px 8px 32px;max-height:320px;overflow-y:auto;'
 
     const load = (tab: Tab) => {
-      list.textContent = 'Loading…'
+      list.textContent = 'Loading'
       tab.load(this.svc)
         .then((tracks) => {
           list.textContent = ''
           if (tracks.length === 0) {
-            list.textContent = 'No plays yet — go listen to something'
+            list.textContent = 'No plays yet. Listen to something first'
             return
           }
           for (const t of tracks) {
             const li = document.createElement('li')
-            li.textContent = `${t.title} — ${t.artist}  (${t.play_count})`
+            li.append(`${t.title} · ${t.artist} `)
+            const count = document.createElement('span')
+            count.className = 'gr-lcd-dim'
+            count.textContent = `${t.play_count}`
+            li.appendChild(count)
             list.appendChild(li)
           }
         })
@@ -69,18 +73,28 @@ export class ChartsFeature implements IFeature {
     }
 
     const toggle = document.createElement('div')
-    toggle.style.cssText = 'margin-bottom:6px;'
+    toggle.className = 'gr-tabs'
+    toggle.setAttribute('role', 'tablist')
+    const buttons: HTMLButtonElement[] = []
+    const select = (tab: Tab, btn: HTMLButtonElement) => {
+      for (const b of buttons) {
+        b.classList.toggle('is-active', b === btn)
+        b.setAttribute('aria-selected', String(b === btn))
+      }
+      load(tab)
+    }
     for (const tab of TABS) {
       const btn = document.createElement('button')
+      btn.className = 'gr-tab'
       btn.textContent = tab.label
-      btn.style.cssText = 'margin-right:4px;font-family:monospace;'
-      btn.addEventListener('click', () => load(tab))
+      btn.addEventListener('click', () => select(tab, btn))
+      buttons.push(btn)
       toggle.appendChild(btn)
     }
     el.appendChild(toggle)
     el.appendChild(list)
 
-    load(TABS[0])
+    select(TABS[0], buttons[0])
     return el
   }
 

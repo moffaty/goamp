@@ -8,12 +8,7 @@
 const ONBOARDED_KEY = 'autoplay:onboarded'
 const OVERLAY_ID = 'goamp-autoplay-onboarding'
 
-const KBD_STYLE =
-  'background:#222;border:1px solid #555;border-radius:3px;padding:1px 7px;' +
-  'font-family:monospace;color:#0f0;font-size:11px;margin-right:6px'
-const BTN_STYLE =
-  'background:#0a0;color:#fff;border:none;padding:6px 14px;border-radius:3px;' +
-  'cursor:pointer;font-family:inherit;font-size:12px'
+import { retroWindow } from '../../webamp/retro'
 
 /** Show the onboarding once. Subsequent calls are no-ops. */
 export function showOnboardingOnce(): void {
@@ -25,40 +20,33 @@ export function showOnboardingOnce(): void {
 function render(): void {
   const card = document.createElement('div')
   card.id = OVERLAY_ID
+  card.className = 'gr-panel'
+  card.setAttribute('role', 'dialog')
+  card.setAttribute('aria-label', 'Autoplay is on')
   Object.assign(card.style, {
     position: 'fixed',
     top: '50%',
     left: '50%',
     transform: 'translate(-50%, -50%)',
-    background: 'rgba(20, 20, 30, 0.96)',
-    color: '#fff',
-    fontFamily: '"MS Sans Serif", Tahoma, sans-serif',
-    fontSize: '12px',
-    padding: '18px 22px',
-    borderRadius: '4px',
-    border: '1px solid #4a4',
     zIndex: '999995',
-    maxWidth: '380px',
-    lineHeight: '1.55',
-    boxShadow: '0 4px 22px rgba(0,0,0,0.6)',
+    width: '360px',
   })
 
-  card.innerHTML = `
-    <div style="font-weight:bold;color:#0f0;margin-bottom:8px;font-size:13px">♪ Autoplay is on</div>
-    <div style="margin-bottom:12px">
-      The queue auto-fills with similar tracks. Help GOAMP learn your taste —
-      rate the playing track with one key:
+  const body = document.createElement('div')
+  body.className = 'gr-body'
+  body.innerHTML = `
+    <div>The queue fills itself with similar tracks. Rate what plays and GOAMP learns your taste.</div>
+    <div class="gr-list">
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">L</span><span class="gr-row-title">Like: more tracks like this</span></div>
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">D</span><span class="gr-row-title">Dislike: this track never comes back</span></div>
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">N</span><span class="gr-row-title">Normal: no opinion, stops the prompt</span></div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px">
-      <div><kbd style="${KBD_STYLE}">L</kbd>like — we'll prefer similar tracks</div>
-      <div><kbd style="${KBD_STYLE}">D</kbd>dislike — this track won't come back</div>
-      <div><kbd style="${KBD_STYLE}">N</kbd>normal — no opinion (silences the rate prompt)</div>
+    <div class="gr-hint">Every few tracks a prompt with these buttons asks about the current one.</div>
+    <div class="gr-row-inline" style="justify-content:flex-end">
+      <button id="${OVERLAY_ID}-ok" class="gr-btn gr-btn--primary">Got it</button>
     </div>
-    <div style="opacity:0.75;margin-bottom:12px;font-size:11px">
-      Every few tracks we'll prompt you to rate the current one if you haven't.
-    </div>
-    <button id="${OVERLAY_ID}-ok" style="${BTN_STYLE}">Got it</button>
   `
+  card.appendChild(retroWindow({ title: 'Autoplay is on', onClose: () => dismissOnboarding(), dragTarget: card }, body))
 
   card.querySelector(`#${OVERLAY_ID}-ok`)?.addEventListener('click', () => dismissOnboarding())
   document.body.appendChild(card)

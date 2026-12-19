@@ -16,6 +16,7 @@ import { P2PFeature } from './features/p2p/P2PFeature'
 import { ChartsFeature } from './features/charts/ChartsFeature'
 import { AutoplayFeature } from './features/autoplay/AutoplayFeature'
 import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
+import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -23,15 +24,12 @@ installGlobalErrorHandlers()
 try {
   initAnalytics()
 
+  const eqOpen = eqStartsOpen()
   const webamp = new Webamp({
-    __initialWindowLayout: {
-      main: { position: { x: 0, y: 0 } },
-      equalizer: { position: { x: 0, y: 116 } },
-      playlist: { position: { x: 0, y: 232 }, size: [0, 4] },
-    },
+    __initialWindowLayout: initialWindowLayout(eqOpen),
     initialTracks: [
       {
-        metaData: { artist: 'GOAMP', title: 'Press Ctrl+O to open a folder' },
+        metaData: { artist: 'GOAMP', title: 'Ctrl+Y to search, Ctrl+O to open a folder' },
         // ponytail: 44-byte silent WAV. An empty url makes webamp's <audio>
         // raise MEDIA_ERR_SRC_NOT_SUPPORTED on every cold start; a valid
         // zero-sample source keeps the placeholder row without the error.
@@ -41,6 +39,7 @@ try {
     ],
     __butterchurnOptions: getButterchurnOptions(),
   } as any)
+  applyEqLayout(webamp, eqOpen)
 
   const transport = new TauriTransport()
   const renderer = new WebampRenderer(webamp)

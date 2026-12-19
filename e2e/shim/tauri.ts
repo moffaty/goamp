@@ -83,7 +83,29 @@ const WRITE_COMMANDS = new Set([
   'update_media_playback',
   'track_event',
   'track_page_view',
+  'lastfm_logout',
 ])
+
+// A spec can start the app in another account state than the golden one
+// (for example Last.fm signed out) by setting `window.__E2E_OVERRIDES__`
+// in `page.addInitScript`. An override may only change values: its key set
+// must equal the golden response's, so it cannot invent a shape the real
+// backend never returned.
+function override(command: string): { hit: boolean; value?: unknown } {
+  const overrides = (globalThis as unknown as { __E2E_OVERRIDES__?: Record<string, unknown> })
+    .__E2E_OVERRIDES__
+  if (!overrides || !(command in overrides)) return { hit: false }
+  const value = overrides[command]
+  const golden = responses[command]
+  if (golden && typeof golden === 'object' && !Array.isArray(golden)) {
+    const want = Object.keys(golden).sort().join(',')
+    const got = Object.keys((value ?? {}) as object).sort().join(',')
+    if (want !== got) {
+      reject(command, `[e2e] override for \`${command}\` has keys [${got}], golden has [${want}]`)
+    }
+  }
+  return { hit: true, value }
+}
 
 // Fixture track for the local-playback scenario (Task 8). The dialog shim's
 // `open` resolves to this directory, and these two commands are what
@@ -124,6 +146,8 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
   calls.push({ command, args })
   validateArgs(command, args)
   if (command in local) return local[command] as T
+  const o = override(command)
+  if (o.hit) return o.value as T
   if (command in responses) return responses[command] as T
   if (command === 'resolve_track_id') return 'e2e-canonical-id' as T
   if (command in BOOT_STUBS) return BOOT_STUBS[command] as T

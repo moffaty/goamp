@@ -14,6 +14,10 @@ pub(crate) fn lastfm_api_url() -> String {
 const LASTFM_API_KEY_SETTING: &str = "lastfm_api_key";
 const LASTFM_SECRET_SETTING: &str = "lastfm_secret";
 const LASTFM_SESSION_SETTING: &str = "lastfm_session_key";
+const LASTFM_USER_SETTING: &str = "lastfm_user";
+/// Last.fm answers auth.getSession with this code until the user has
+/// allowed the app on the page `lastfm_begin_auth` opened.
+const LASTFM_ERR_TOKEN_NOT_AUTHORIZED: u32 = 14;
 
 fn lb_api_url() -> String {
     crate::net_base::resolve(
@@ -74,56 +78,171 @@ fn queue_count(db: &Db) -> u32 {
 
 // ─── Last.fm commands ───
 
-#[tauri::command]
-pub fn lastfm_get_auth_url<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<String, String> {
-    let db = app.state::<Db>();
-    let api_key = db
-        .get_setting(LASTFM_API_KEY_SETTING)
-        .ok_or("Last.fm API key not set. Go to Settings to configure.")?;
-    Ok(format!("https://www.last.fm/api/auth/?api_key={}", api_key))
+/// The app's own Last.fm key, baked in at build time. Release CI passes it
+/// from repository secrets; a local build without it falls back to keys the
+/// user saved. Last.fm desktop apps ship their secret this way by design.
+fn builtin_credentials() -> Option<(String, String)> {
+    let key = option_env!("GOAMP_LASTFM_API_KEY").unwrap_or("");
+    let secret = option_env!("GOAMP_LASTFM_SECRET").unwrap_or("");
+    (!key.is_empty() && !secret.is_empty()).then(|| (key.to_string(), secret.to_string()))
+}
+
+fn saved_credentials(db: &Db) -> Option<(String, String)> {
+    let key = db.get_setting(LASTFM_API_KEY_SETTING).unwrap_or_default();
+    let secret = db.get_setting(LASTFM_SECRET_SETTING).unwrap_or_default();
+    (!key.is_empty() && !secret.is_empty()).then_some((key, secret))
+}
+
+/// Keys the user saved win over the built-in ones: a session key only works
+/// with the API key that created it.
+pub(crate) fn lastfm_credentials(db: &Db) -> Result<(String, String), String> {
+    saved_credentials(db)
+        .or_else(builtin_credentials)
+        .ok_or_else(|| "Last.fm is not set up: add an API key in Settings".to_string())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LastfmSetup {
+    /// This build carries the app's own key, so one button is enough.
+    pub builtin_key: bool,
+    /// The user saved their own key, which takes precedence.
+    pub custom_key: bool,
+    /// The signed-in Last.fm user, if any.
+    pub user: Option<String>,
 }
 
 #[tauri::command]
-pub async fn lastfm_auth<R: tauri::Runtime>(
+pub fn lastfm_setup<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<LastfmSetup, String> {
+    let db = app.state::<Db>();
+    let connected = db.get_setting(LASTFM_SESSION_SETTING).is_some();
+    Ok(LastfmSetup {
+        builtin_key: builtin_credentials().is_some(),
+        custom_key: saved_credentials(&db).is_some(),
+        user: connected.then(|| db.get_setting(LASTFM_USER_SETTING).unwrap_or_default()),
+    })
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LastfmAuthStart {
+    pub token: String,
+    pub url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenResponse {
+    token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct LastfmError {
+    error: u32,
+    message: String,
+}
+
+/// Step one of the Last.fm desktop flow: get a request token and the page
+/// where the user allows GOAMP. `lastfm_finish_auth` then trades the token
+/// for a session once they have.
+#[tauri::command]
+pub async fn lastfm_begin_auth<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<LastfmAuthStart, String> {
+    let (api_key, secret) = lastfm_credentials(&app.state::<Db>())?;
+    let mut params = BTreeMap::new();
+    params.insert("api_key", api_key.as_str());
+    params.insert("method", "auth.getToken");
+    let sig = api_sig(&params, &secret);
+
+    let body = Client::new()
+        .post(lastfm_api_url())
+        .form(&[
+            ("method", "auth.getToken"),
+            ("api_key", api_key.as_str()),
+            ("api_sig", sig.as_str()),
+            ("format", "json"),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("read failed: {e}"))?;
+    if let Ok(err) = serde_json::from_str::<LastfmError>(&body) {
+        return Err(format!("Last.fm: {}", err.message));
+    }
+    let token = serde_json::from_str::<TokenResponse>(&body)
+        .map_err(|e| format!("parse error: {e}"))?
+        .token;
+    let url = format!("https://www.last.fm/api/auth/?api_key={api_key}&token={token}");
+    Ok(LastfmAuthStart { token, url })
+}
+
+/// Step two: `Ok(None)` while the user has not allowed GOAMP yet, so the
+/// caller can poll; the session once they have.
+#[tauri::command]
+pub async fn lastfm_finish_auth<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     token: String,
-) -> Result<LastfmSession, String> {
+) -> Result<Option<LastfmSession>, String> {
     let db = app.state::<Db>();
-    let api_key = db
-        .get_setting(LASTFM_API_KEY_SETTING)
-        .ok_or("Last.fm API key not set")?;
-    let secret = db
-        .get_setting(LASTFM_SECRET_SETTING)
-        .ok_or("Last.fm secret not set")?;
+    let (api_key, secret) = lastfm_credentials(&db)?;
 
     let mut params = BTreeMap::new();
     params.insert("api_key", api_key.as_str());
     params.insert("method", "auth.getSession");
     params.insert("token", token.as_str());
-
     let sig = api_sig(&params, &secret);
 
-    let client = Client::new();
-    let resp = client
+    let body = Client::new()
         .post(lastfm_api_url())
         .form(&[
             ("method", "auth.getSession"),
-            ("api_key", &api_key),
-            ("token", &token),
-            ("api_sig", &sig),
+            ("api_key", api_key.as_str()),
+            ("token", token.as_str()),
+            ("api_sig", sig.as_str()),
             ("format", "json"),
         ])
         .send()
         .await
-        .map_err(|e| format!("request failed: {e}"))?;
+        .map_err(|e| format!("request failed: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("read failed: {e}"))?;
 
-    let body = resp.text().await.map_err(|e| format!("read failed: {e}"))?;
-    let parsed: AuthSessionResponse =
-        serde_json::from_str(&body).map_err(|e| format!("parse error: {e} body: {body}"))?;
+    match parse_session_reply(&body)? {
+        None => Ok(None),
+        Some(session) => {
+            db.set_setting(LASTFM_SESSION_SETTING, &session.key);
+            db.set_setting(LASTFM_USER_SETTING, &session.name);
+            eprintln!("[GOAMP] Last.fm authenticated as: {}", session.name);
+            Ok(Some(session))
+        }
+    }
+}
 
-    db.set_setting(LASTFM_SESSION_SETTING, &parsed.session.key);
-    eprintln!("[GOAMP] Last.fm authenticated as: {}", parsed.session.name);
-    Ok(parsed.session)
+/// Reads an auth.getSession reply: `None` while the token still waits for the
+/// user, an error for any other Last.fm failure.
+fn parse_session_reply(body: &str) -> Result<Option<LastfmSession>, String> {
+    if let Ok(err) = serde_json::from_str::<LastfmError>(body) {
+        if err.error == LASTFM_ERR_TOKEN_NOT_AUTHORIZED {
+            return Ok(None);
+        }
+        return Err(format!("Last.fm: {}", err.message));
+    }
+    serde_json::from_str::<AuthSessionResponse>(body)
+        .map(|r| Some(r.session))
+        .map_err(|e| format!("parse error: {e}"))
+}
+
+#[tauri::command]
+pub fn lastfm_logout<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    let db = app.state::<Db>();
+    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute(
+        "DELETE FROM settings WHERE key IN (?1, ?2)",
+        rusqlite::params![LASTFM_SESSION_SETTING, LASTFM_USER_SETTING],
+    )
+    .map_err(|e| format!("logout failed: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -134,8 +253,7 @@ pub async fn lastfm_now_playing<R: tauri::Runtime>(
     duration: Option<u32>,
 ) -> Result<(), String> {
     let db = app.state::<Db>();
-    let api_key = db.get_setting(LASTFM_API_KEY_SETTING).ok_or("no api key")?;
-    let secret = db.get_setting(LASTFM_SECRET_SETTING).ok_or("no secret")?;
+    let (api_key, secret) = lastfm_credentials(&db)?;
     let sk = db
         .get_setting(LASTFM_SESSION_SETTING)
         .ok_or("not authenticated")?;
@@ -187,8 +305,7 @@ pub async fn lastfm_scrobble<R: tauri::Runtime>(
     duration: Option<u32>,
 ) -> Result<(), String> {
     let db = app.state::<Db>();
-    let api_key = db.get_setting(LASTFM_API_KEY_SETTING).ok_or("no api key")?;
-    let secret = db.get_setting(LASTFM_SECRET_SETTING).ok_or("no secret")?;
+    let (api_key, secret) = lastfm_credentials(&db)?;
     let sk = db
         .get_setting(LASTFM_SESSION_SETTING)
         .ok_or("not authenticated")?;
@@ -262,9 +379,10 @@ pub fn lastfm_save_settings<R: tauri::Runtime>(
     secret: String,
 ) -> Result<(), String> {
     let db = app.state::<Db>();
-    db.set_setting(LASTFM_API_KEY_SETTING, &api_key);
-    db.set_setting(LASTFM_SECRET_SETTING, &secret);
-    Ok(())
+    db.set_setting(LASTFM_API_KEY_SETTING, api_key.trim());
+    db.set_setting(LASTFM_SECRET_SETTING, secret.trim());
+    // A session only works with the key that created it.
+    lastfm_logout(app.clone())
 }
 
 #[tauri::command]
@@ -518,8 +636,7 @@ async fn flush_lastfm_item(
     track: &str,
     timestamp: u64,
 ) -> Result<(), String> {
-    let api_key = db.get_setting(LASTFM_API_KEY_SETTING).ok_or("no api key")?;
-    let secret = db.get_setting(LASTFM_SECRET_SETTING).ok_or("no secret")?;
+    let (api_key, secret) = lastfm_credentials(db)?;
     let sk = db
         .get_setting(LASTFM_SESSION_SETTING)
         .ok_or("not authenticated")?;
@@ -601,6 +718,27 @@ async fn flush_lb_item(
 mod tests {
     use super::*;
     use crate::db::test_db;
+
+    #[test]
+    fn session_reply_waits_while_token_is_not_authorized() {
+        let body =
+            r#"{"error":14,"message":"Unauthorized Token - This token has not been authorized"}"#;
+        assert!(super::parse_session_reply(body).unwrap().is_none());
+    }
+
+    #[test]
+    fn session_reply_reports_other_errors() {
+        let body = r#"{"error":15,"message":"Token has expired"}"#;
+        let err = super::parse_session_reply(body).unwrap_err();
+        assert!(err.contains("Token has expired"), "{err}");
+    }
+
+    #[test]
+    fn session_reply_returns_the_session() {
+        let body = r#"{"session":{"name":"rj","key":"abc","subscriber":0}}"#;
+        let session = super::parse_session_reply(body).unwrap().unwrap();
+        assert_eq!((session.name.as_str(), session.key.as_str()), ("rj", "abc"));
+    }
 
     #[test]
     fn test_api_sig_deterministic() {

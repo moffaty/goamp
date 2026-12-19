@@ -7,17 +7,17 @@ async function openMenu(page: any) {
   return menu
 }
 
-test('scrobble panel closes on ✕ in a narrow window', async ({ page }) => {
+test('settings window closes on ✕ in a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 560 })
   await page.goto('/')
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
 
   const menu = await openMenu(page)
   await menu.getByText('Scrobbling', { exact: true }).click()
-  const overlay = page.locator('#scrobble-settings-overlay')
+  const overlay = page.locator('#settings-window')
   await expect(overlay).toBeVisible()
 
-  await page.getByRole('button', { name: 'Close Scrobbling Settings' }).click()
+  await page.getByRole('button', { name: 'Close Settings' }).click()
   await expect(overlay).toBeHidden()
 })
 
@@ -34,16 +34,16 @@ test('radio panel closes on ✕', async ({ page }) => {
   await expect(panel).toBeHidden()
 })
 
-test('scrobble panel reopens after close (toggle flag stays in sync)', async ({ page }) => {
+test('settings window reopens after close (toggle flag stays in sync)', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
 
-  const overlay = page.locator('#scrobble-settings-overlay')
+  const overlay = page.locator('#settings-window')
 
   let menu = await openMenu(page)
   await menu.getByText('Scrobbling', { exact: true }).click()
   await expect(overlay).toBeVisible()
-  await page.locator('#scrobble-close').click()
+  await page.locator('#settings-close').click()
   await expect(overlay).toBeHidden()
 
   // reopen

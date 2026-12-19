@@ -56,15 +56,17 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
             }),
         ),
         ("create_playlist", json!({ "name": "Recorder Playlist" })),
-        // --- scrobble (reads first; the two auth commands mutate settings
-        // and must come last) ---
-        ("lastfm_get_auth_url", json!({})),
+        // --- scrobble (reads first; finishing Last.fm auth and saving the
+        // ListenBrainz token mutate settings and must come last) ---
+        ("lastfm_setup", json!({})),
         ("lastfm_get_status", json!({})),
         ("listenbrainz_get_status", json!({})),
         ("scrobble_get_status", json!({})),
         ("scrobble_flush_queue", json!({})),
+        // Reads the stand only, but its token feeds the next case.
+        ("lastfm_begin_auth", json!({})),
         // Mutating contracts — write settings, so ordered after the reads.
-        ("lastfm_auth", json!({ "token": "stand-token" })),
+        ("lastfm_finish_auth", json!({ "token": "stand-token" })),
         ("listenbrainz_save_token", json!({ "token": "stand-token" })),
     ]
 }
@@ -160,5 +162,6 @@ pub(crate) fn write_command_cases() -> Vec<(&'static str, serde_json::Value)> {
             json!({ "artist": "Stand Artist", "title": "Stand Title", "timestamp": 1700000000, "duration": 200 }),
         ),
         ("listenbrainz_logout", json!({})),
+        ("lastfm_logout", json!({})),
     ]
 }

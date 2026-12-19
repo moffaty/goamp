@@ -2,12 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { isOnTop, setOnTop, sendToBack } from "./window-layer";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
-import { toggleAudioDevicePanel } from "../settings/AudioDevicePanel";
-import { toggleScrobbleSettings } from "../scrobble/ScrobbleSettings";
+import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
 import { toggleVisualizerPanel } from "./VisualizerPanel";
 import { toggleMilkdrop } from "./milkdrop-controller";
-import { toggleGenrePanel, toggleYouTubeSettings } from "../settings/GenrePanel";
+import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
@@ -17,11 +16,15 @@ import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
 import type { UIRegistry } from "../core/UIRegistry";
 import { retroIcon } from "./retro";
+import { ensureRetroStyles } from "./retro-ui";
+import { bindShortcuts } from "./shortcuts";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
 // Cached P2P-seeding preference, refreshed on menu init; toggled via the menu item.
 let seedEnabled = false;
+// Shortcuts are bound once, even if the menu is initialised again.
+let shortcutsBound = false;
 
 interface SubMenuItem {
   label: string;
@@ -35,6 +38,10 @@ export interface MenuItem {
   separator?: boolean;
   /** Optional retro glyph name (see retroIcon); rendered before the label. */
   icon?: string;
+  /** Starts a new labelled group in the menu. */
+  section?: string;
+  /** A toggle: true shows a check mark in the icon column. */
+  checked?: boolean;
 }
 
 /**
@@ -68,7 +75,8 @@ export function buildSignalMenuItems(
   if (activeMood) {
     return [
       {
-        label: "↑ Recommend similar",
+        label: "More like this",
+        icon: "up",
         action: () =>
           showScopeSubmenu([
             { label: `In ${activeMood} only`, action: () => boost(`mood:${activeMood}`) },
@@ -76,7 +84,8 @@ export function buildSignalMenuItems(
           ]),
       },
       {
-        label: "✕ Don't recommend",
+        label: "Not for me",
+        icon: "down",
         action: () =>
           showScopeSubmenu([
             { label: `In ${activeMood} only`, action: () => block(`mood:${activeMood}`) },
@@ -87,8 +96,8 @@ export function buildSignalMenuItems(
   }
 
   return [
-    { label: "↑ Recommend similar", action: () => boost("global") },
-    { label: "✕ Don't recommend", action: () => block("global") },
+    { label: "More like this", icon: "up", action: () => boost("global") },
+    { label: "Not for me", icon: "down", action: () => block("global") },
   ];
 }
 
@@ -98,15 +107,18 @@ function showScopeSubmenu(items: SubMenuItem[]): void {
   if (scopeSubmenu) scopeSubmenu.remove();
   scopeSubmenu = document.createElement("div");
   scopeSubmenu.style.cssText = `
-    position: fixed; background: #1a1a2e; border: 1px solid #444; z-index: 10002;
-    font-family: 'MS Sans Serif', Tahoma, sans-serif; font-size: 11px; color: #0f0;
+    position: fixed; z-index: 20001; padding: 4px 0;
+    background: var(--gr-face); border: 2px solid;
+    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
+    font-family: var(--gr-font); font-size: 12px; line-height: 16px; color: var(--gr-text);
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
     min-width: 160px;
   `;
   items.forEach((item) => {
     const row = document.createElement("div");
     row.style.cssText = "padding: 4px 12px; cursor: pointer;";
     row.textContent = item.label;
-    row.addEventListener("mouseenter", () => (row.style.background = "#2a2a4a"));
+    row.addEventListener("mouseenter", () => (row.style.background = "var(--gr-raised)"));
     row.addEventListener("mouseleave", () => (row.style.background = ""));
     row.addEventListener("click", () => {
       item.action();
@@ -156,6 +168,33 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
     showGoampMenu(e.clientX, e.clientY);
   }, true);
 
+  // Every command with a shortcut works from the keyboard, not only from
+  // the menu that advertises it.
+  if (!shortcutsBound) {
+    shortcutsBound = true;
+    bindShortcuts(() => shortcutCommands().map((c) => ({ keys: c.shortcut!, run: c.action })));
+  }
+
+  // The button at the left of the player's title bar ("Winamp Menu") opens
+  // the GOAMP menu: the one visible way in, besides right-click.
+  const onOptionButton = (e: Event): HTMLElement | null =>
+    (e.target as HTMLElement | null)?.closest?.("#webamp #option-context") ?? null;
+  document.addEventListener("mousedown", (e) => {
+    if (!onOptionButton(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  document.addEventListener("click", (e) => {
+    const btn = onOptionButton(e);
+    if (!btn) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (menu?.isConnected) { closeGoampMenu(); return; }
+    const r = btn.getBoundingClientRect();
+    showGoampMenu(r.left, r.bottom + 2);
+  }, true);
+  document.querySelector("#webamp #option")?.setAttribute("title", "GOAMP menu");
+
   // Close on click outside
   document.addEventListener("mousedown", (e) => {
     if (menu && !menu.contains(e.target as Node)) {
@@ -170,17 +209,90 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
   });
 }
 
+/** Feature flags are a debugging tool: listed only in dev builds or with goamp_dev=1. */
+function isDevMode(): boolean {
+  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  return !!env?.DEV || localStorage.getItem("goamp_dev") === "1";
+}
+
+/**
+ * Every GOAMP command with a keyboard shortcut. The menu shows these keys and
+ * bindShortcuts() listens for the same list, so the two cannot drift apart.
+ */
+export function shortcutCommands(): MenuItem[] {
+  return [
+    { label: "Search", shortcut: "Ctrl+Y", action: () => toggleSearchOverlay(), section: "Listen" },
+    { label: "Internet Radio", shortcut: "Ctrl+I", action: () => toggleRadioPanel() },
+    { label: "Genres", shortcut: "Ctrl+G", action: () => toggleGenrePanel() },
+    { label: "Recommendations", shortcut: "Ctrl+E", action: () => toggleRecommendationPanel() },
+    { label: "Playlists", shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
+    {
+      label: "Open Folder",
+      shortcut: "Ctrl+O",
+      action: () => { if (webampRef) openFolder(webampRef); },
+      icon: "folder",
+      section: "Files",
+    },
+    {
+      label: "Open Files",
+      shortcut: "Ctrl+Shift+O",
+      action: () => { if (webampRef) openFiles(webampRef); },
+      icon: "folder",
+    },
+    { label: "Visualizer", shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: "View" },
+    { label: "Visualizer Presets", shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
+    {
+      label: "Load Skin",
+      shortcut: "Ctrl+S",
+      action: () => { if (webampRef) loadSkin(webampRef); },
+    },
+    { label: "Audio Devices", shortcut: "Ctrl+D", action: () => toggleSettings("audio"), section: "Settings" },
+    { label: "Scrobbling", shortcut: "Ctrl+Shift+L", action: () => toggleSettings("scrobbling") },
+    { label: "YouTube Settings", shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
+    { label: "Feature Flags", shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
+  ];
+}
+
 function showGoampMenu(x: number, y: number) {
   closeGoampMenu();
 
   const onTop = isOnTop();
   const autoplayEnabled = isAutoplayEnabled();
+  const commands = shortcutCommands();
+  const pick = (label: string) => commands.find((c) => c.label === label)!;
 
-  const items: MenuItem[] = [
-    // ── Window z-order ───────────────────────────────────────────────
+  const items: MenuItem[] = [];
+
+  // What is playing comes first: rating it is the most frequent action.
+  const state = (webampRef as any)?.store?.getState?.();
+  const currentTrack = state?.tracks?.[state?.playlist?.currentTrack];
+  if (currentTrack) {
+    const canonicalId = `${currentTrack.artist ?? ""}:${currentTrack.defaultName ?? ""}:${currentTrack.url ?? ""}`;
+    const signals = buildSignalMenuItems(canonicalId, currentTrack.artist ?? "", currentTrack.defaultName ?? "");
+    signals[0].section = "Now playing";
+    items.push(...signals);
+  }
+
+  items.push(
+    pick("Search"),
+    pick("Internet Radio"),
+    pick("Genres"),
+    pick("Recommendations"),
+    pick("Playlists"),
+    {
+      label: "Autoplay (Infinite Playlist)",
+      checked: autoplayEnabled,
+      action: () => toggleAutoplay(),
+    },
+    pick("Open Folder"),
+    pick("Open Files"),
+    pick("Visualizer"),
+    pick("Visualizer Presets"),
+    pick("Load Skin"),
     {
       // Persistent toggle — pins the window above all others.
-      label: `${onTop ? "✓ " : "  "}On-Top`,
+      label: "On-Top",
+      checked: onTop,
       action: () => setOnTop(!onTop),
     },
     {
@@ -188,13 +300,13 @@ function showGoampMenu(x: number, y: number) {
       label: "To-Bottom",
       action: () => { void sendToBack(); },
     },
-    {
-      label: `${autoplayEnabled ? "✓ " : "  "}Autoplay (Infinite Playlist)`,
-      action: () => toggleAutoplay(),
-    },
+    pick("Audio Devices"),
+    pick("Scrobbling"),
+    pick("YouTube Settings"),
     {
       // Opt-in P2P seeding of downloaded tracks (default off).
-      label: `${seedEnabled ? "✓ " : "  "}Seed downloads (P2P)`,
+      label: "Seed downloads (P2P)",
+      checked: seedEnabled,
       action: () => {
         if (!seedEnabled) {
           // Informed consent before sharing any downloaded audio with peers.
@@ -208,85 +320,52 @@ function showGoampMenu(x: number, y: number) {
         setSeedEnabled(seedEnabled).catch(() => {});
       },
     },
-    { label: "Search", shortcut: "Ctrl+Y", action: () => toggleSearchOverlay(), separator: true },
-    { label: "Genres", shortcut: "Ctrl+G", action: () => toggleGenrePanel() },
-    { label: "Internet Radio", shortcut: "Ctrl+R", action: () => toggleRadioPanel() },
-    { label: "Recommendations", shortcut: "Ctrl+Shift+R", action: () => toggleRecommendationPanel() },
-    { label: "Playlists", shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
-    { label: "Visualizer", shortcut: "Ctrl+V", action: () => toggleMilkdrop() },
-    { label: "Visualizer Presets", shortcut: "V", action: () => toggleVisualizerPanel() },
-    {
-      label: "Open Folder",
-      shortcut: "Ctrl+O",
-      action: () => { if (webampRef) openFolder(webampRef); },
-      separator: true,
-      icon: "folder",
-    },
-    {
-      label: "Open Files",
-      shortcut: "Ctrl+Shift+O",
-      action: () => { if (webampRef) openFiles(webampRef); },
-      icon: "folder",
-    },
-    {
-      label: "Load Skin",
-      shortcut: "Ctrl+S",
-      action: () => { if (webampRef) loadSkin(webampRef); },
-      separator: true,
-    },
-    { label: "Audio Devices", shortcut: "Ctrl+D", action: () => toggleAudioDevicePanel() },
-    {
-      label: "Scrobbling",
-      shortcut: "Ctrl+Shift+L",
-      action: () => toggleScrobbleSettings(),
-    },
-    {
-      label: "YouTube Settings",
-      shortcut: "Ctrl+Shift+Y",
-      action: () => toggleYouTubeSettings(),
-      separator: true,
-    },
-    { label: "Feature Flags", shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
-  ];
-
-  const state = (webampRef as any)?.store?.getState?.();
-  const currentTrack = state?.tracks?.[state?.playlist?.currentTrack];
-  if (currentTrack) {
-    const canonicalId = `${currentTrack.artist ?? ""}:${currentTrack.defaultName ?? ""}:${currentTrack.url ?? ""}`;
-    items.push({ label: "", action: () => {}, separator: true });
-    items.push(...buildSignalMenuItems(canonicalId, currentTrack.artist ?? "", currentTrack.defaultName ?? ""));
-  }
+  );
+  if (isDevMode()) items.push(pick("Feature Flags"));
 
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
   items.push(...buildDynamicMenuItems(registryRef));
 
   menu = document.createElement("div");
   menu.id = "goamp-context-menu";
+  menu.setAttribute("role", "menu");
+  // Same face, bevel and type as the panel windows (retro-ui.ts).
+  ensureRetroStyles();
   menu.style.cssText = `
     position: fixed; z-index: 20000;
-    background: #1a1a2e; border: 1px solid #555; border-radius: 4px;
-    padding: 4px 0; min-width: 200px;
-    font-family: 'MS Sans Serif', 'Tahoma', sans-serif; font-size: 11px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.8);
+    background: var(--gr-face); border: 2px solid;
+    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
+    padding: 4px 0; min-width: 232px;
+    font-family: var(--gr-font); font-size: 12px; line-height: 16px;
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
   `;
 
-  // Position: ensure it stays within viewport
-  menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - items.length * 26 - 20)}px`;
-
+  let first = true;
   for (const item of items) {
-    if (item.separator) {
-      const sep = document.createElement("div");
-      sep.style.cssText = "height:1px; background:#333; margin:3px 8px;";
-      menu.appendChild(sep);
+    if (item.section || item.separator) {
+      if (!first) {
+        const sep = document.createElement("div");
+        sep.style.cssText = "height:1px; background:var(--gr-lo); border-bottom:1px solid var(--gr-hi); margin:4px 8px;";
+        menu.appendChild(sep);
+      }
+      if (item.section) {
+        const head = document.createElement("div");
+        head.className = "goamp-menu-section";
+        head.textContent = item.section;
+        head.style.cssText = "padding: 4px 12px 0; color: var(--gr-text-3); font-size: 11px;";
+        menu.appendChild(head);
+      }
     }
+    first = false;
 
     const row = document.createElement("div");
+    row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox");
+    if (item.checked !== undefined) row.setAttribute("aria-checked", String(item.checked));
     row.style.cssText = `
       display: flex; justify-content: space-between; align-items: center;
-      padding: 4px 12px; cursor: pointer; color: #0f0;
+      padding: 4px 12px; cursor: pointer; color: var(--gr-text);
     `;
-    row.addEventListener("mouseenter", () => { row.style.background = "#333"; });
+    row.addEventListener("mouseenter", () => { row.style.background = "var(--gr-raised)"; });
     row.addEventListener("mouseleave", () => { row.style.background = "none"; });
     row.addEventListener("click", () => {
       closeGoampMenu();
@@ -294,21 +373,20 @@ function showGoampMenu(x: number, y: number) {
     });
 
     const label = document.createElement("span");
-    // Optional retro glyph before the label; empty markup ⇒ no span, no gap.
-    const iconMarkup = item.icon ? retroIcon(item.icon) : "";
-    if (iconMarkup) {
-      const iconSpan = document.createElement("span");
-      iconSpan.className = "goamp-menu-icon";
-      iconSpan.innerHTML = iconMarkup;
-      iconSpan.style.cssText = "display:inline-flex;align-items:center;margin-right:6px;";
-      label.style.cssText = "display:inline-flex;align-items:center;";
-      label.prepend(iconSpan);
-    }
+    // Every label starts with the same 8px icon column, so the labels line
+    // up. A checked toggle shows a check mark there.
+    const iconName = item.checked ? "check" : item.icon;
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "goamp-menu-icon";
+    iconSpan.innerHTML = iconName ? retroIcon(iconName) : "";
+    iconSpan.style.cssText = `display:inline-flex;align-items:center;width:8px;margin-right:8px;color:${item.checked ? "var(--gr-lcd)" : "var(--gr-text-3)"};`;
+    label.style.cssText = "display:inline-flex;align-items:center;white-space:pre;";
+    label.prepend(iconSpan);
     label.append(item.label);
 
     const shortcut = document.createElement("span");
     shortcut.textContent = item.shortcut || "";
-    shortcut.style.cssText = "color: #666; font-size: 10px; margin-left: 16px;";
+    shortcut.style.cssText = "color: var(--gr-text-3); font-family: var(--gr-mono); font-size: 11px; margin-left: 24px;";
 
     row.appendChild(label);
     row.appendChild(shortcut);
@@ -316,6 +394,11 @@ function showGoampMenu(x: number, y: number) {
   }
 
   document.body.appendChild(menu);
+
+  // Keep the menu inside the window, measured after it is laid out.
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
 }
 
 function closeGoampMenu() {

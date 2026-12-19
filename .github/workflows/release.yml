@@ -85,6 +85,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The app's own Last.fm key, compiled in so users connect with one
+          # button. Empty when the secrets are missing: users then enter a key.
+          GOAMP_LASTFM_API_KEY: ${{ secrets.GOAMP_LASTFM_API_KEY }}
+          GOAMP_LASTFM_SECRET: ${{ secrets.GOAMP_LASTFM_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "GOAMP ${{ github.ref_name }}"
@@ -92,9 +96,13 @@ jobs:
             See the assets below to download GOAMP for your platform.
 
             **Downloads:**
-            - `.msi` / `.nsis` — Windows
-            - `.dmg` — macOS
-            - `.deb` / `.AppImage` — Linux
+            - `-setup.exe` / `.msi` — Windows
+            - `.dmg` — macOS (Apple Silicon)
+            - `.deb` / `.rpm` / `.AppImage` — Linux
+
+            Builds are not code-signed yet: Windows SmartScreen and macOS
+            Gatekeeper will warn on first launch. See the README for how to
+            open the app anyway.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true

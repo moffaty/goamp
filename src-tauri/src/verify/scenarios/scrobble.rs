@@ -54,11 +54,12 @@ fn a_queued_scrobble_flushes_and_clears() {
     );
 }
 
-/// Authenticating with Last.fm stores the session key, and the status read
-/// reflects it. The stand returns a fixed session; the round trip proves the
-/// key is persisted, not just returned.
+/// The one-button Last.fm flow end to end: begin gets a token and the page to
+/// open, finish trades it for a session that is stored, setup and status then
+/// report the user, and logout clears both. The stand returns a fixed token
+/// and session; the round trip proves they are persisted, not just returned.
 #[test]
-fn lastfm_auth_stores_the_session_key() {
+fn lastfm_connects_in_two_steps_then_logs_out() {
     crate::verify::stand::ensure();
     let (app, webview) = mock_app();
 
@@ -68,15 +69,37 @@ fn lastfm_auth_stores_the_session_key() {
         db.set_setting("lastfm_secret", "stand-secret");
     }
 
+    let setup = invoke(&webview, "lastfm_setup", serde_json::json!({}))
+        .expect("reading the setup must succeed");
+    assert_eq!(
+        setup["custom_key"], true,
+        "saved keys must count, got {setup:?}"
+    );
+    assert!(
+        setup["user"].is_null(),
+        "nobody is signed in yet, got {setup:?}"
+    );
+
+    let start = invoke(&webview, "lastfm_begin_auth", serde_json::json!({}))
+        .expect("starting auth must succeed");
+    assert_eq!(
+        start["token"], "stand-token",
+        "begin must return the stand token, got {start:?}"
+    );
+    assert_eq!(
+        start["url"], "https://www.last.fm/api/auth/?api_key=stand-api-key&token=stand-token",
+        "begin must point the user at the allow page for that token, got {start:?}"
+    );
+
     let session = invoke(
         &webview,
-        "lastfm_auth",
+        "lastfm_finish_auth",
         serde_json::json!({ "token": "stand-token" }),
     )
-    .expect("authenticating must succeed");
+    .expect("finishing auth must succeed");
     assert_eq!(
         session["key"], "stand-key",
-        "auth must return the stand session key, got {session:?}"
+        "finish must return the stand session key, got {session:?}"
     );
 
     let status = invoke(&webview, "lastfm_get_status", serde_json::json!({}))
@@ -85,6 +108,49 @@ fn lastfm_auth_stores_the_session_key() {
         status.as_str(),
         Some("stand-key"),
         "the stored session key must come back from status, got {status:?}"
+    );
+    let setup = invoke(&webview, "lastfm_setup", serde_json::json!({}))
+        .expect("reading the setup must succeed");
+    assert_eq!(
+        setup["user"], "stand-user",
+        "setup must name the user, got {setup:?}"
+    );
+
+    invoke(&webview, "lastfm_logout", serde_json::json!({})).expect("logging out must succeed");
+    let after = invoke(&webview, "lastfm_get_status", serde_json::json!({}))
+        .expect("reading status after logout must succeed");
+    assert!(
+        after.is_null(),
+        "logout must clear the session, got {after:?}"
+    );
+    let setup = invoke(&webview, "lastfm_setup", serde_json::json!({}))
+        .expect("reading the setup must succeed");
+    assert!(
+        setup["user"].is_null(),
+        "logout must clear the user, got {setup:?}"
+    );
+}
+
+/// Saving new keys drops the session: it only works with the key that made it.
+#[test]
+fn saving_new_lastfm_keys_drops_the_old_session() {
+    crate::verify::stand::ensure();
+    let (app, webview) = mock_app();
+    app.state::<crate::db::Db>()
+        .set_setting("lastfm_session_key", "old-session");
+
+    invoke(
+        &webview,
+        "lastfm_save_settings",
+        serde_json::json!({ "apiKey": "new-key", "secret": "new-secret" }),
+    )
+    .expect("saving keys must succeed");
+
+    let status = invoke(&webview, "lastfm_get_status", serde_json::json!({}))
+        .expect("reading status must succeed");
+    assert!(
+        status.is_null(),
+        "the old session must be gone, got {status:?}"
     );
 }
 

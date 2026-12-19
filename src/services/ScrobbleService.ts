@@ -1,5 +1,5 @@
 import type { ITransport } from './transport'
-import type { IScrobbleService, ScrobbleStatus } from './interfaces'
+import type { IScrobbleService, ScrobbleStatus, LastfmSetup, LastfmSession } from './interfaces'
 
 export class ScrobbleService implements IScrobbleService {
   constructor(private t: ITransport) {}
@@ -7,8 +7,10 @@ export class ScrobbleService implements IScrobbleService {
   lastfmSaveSettings(apiKey: string, secret: string) {
     return this.t.call<void>('lastfm_save_settings', { apiKey, secret })
   }
-  lastfmGetAuthUrl() { return this.t.call<string>('lastfm_get_auth_url') }
-  lastfmAuth(token: string) { return this.t.call<{ name: string; key: string }>('lastfm_auth', { token }) }
+  lastfmSetup() { return this.t.call<LastfmSetup>('lastfm_setup') }
+  lastfmBeginAuth() { return this.t.call<{ token: string; url: string }>('lastfm_begin_auth') }
+  lastfmFinishAuth(token: string) { return this.t.call<LastfmSession | null>('lastfm_finish_auth', { token }) }
+  lastfmLogout() { return this.t.call<void>('lastfm_logout') }
   lastfmGetStatus() { return this.t.call<string | null>('lastfm_get_status') }
   lastfmNowPlaying(artist: string, title: string, duration?: number) {
     return this.t.call<void>('lastfm_now_playing', { artist, title, duration: duration ?? null })

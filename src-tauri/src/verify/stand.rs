@@ -43,11 +43,14 @@ const ROUTES: &[(&str, &str)] = &[
     // Last.fm multiplexes every method through one endpoint; after `ensure()`
     // drops the production base to a bare host, every Last.fm call lands on
     // "/". This entry MUST stay last: "/" is a prefix of every path above, so
-    // ordering it earlier would shadow the ListenBrainz routes. Driven by
-    // `lastfm_auth` (and re-exercised by the queue-flush scenario's lastfm item).
+    // ordering it earlier would shadow the ListenBrainz routes. The stand
+    // routes by path only, so this one body answers every method: auth.getToken
+    // reads `token` (`lastfm_begin_auth`), auth.getSession reads `session`
+    // (`lastfm_finish_auth`), and scrobbles only look at the status (the
+    // queue-flush scenario's lastfm item). Each parser ignores the other field.
     (
         "/",
-        r#"{"session":{"name":"stand-user","key":"stand-key"}}"#,
+        r#"{"token":"stand-token","session":{"name":"stand-user","key":"stand-key"}}"#,
     ),
 ];
 

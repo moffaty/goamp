@@ -201,15 +201,7 @@ pub async fn get_coldstart_recommendations<R: tauri::Runtime>(
     limit: Option<u32>,
 ) -> Result<Vec<(String, String, f64)>, String> {
     let db = app.state::<crate::db::Db>();
-    let api_key = {
-        let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-        conn.query_row(
-            "SELECT value FROM settings WHERE key = 'lastfm_api_key'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .map_err(|_| "Last.fm API key not set".to_string())?
-    };
+    let (api_key, _) = crate::scrobble::lastfm_credentials(&db)?;
     let mut similar = lastfm_get_similar(&crate::http::CLIENT, &api_key, &artist, &title).await;
     similar.truncate(limit.unwrap_or(20) as usize);
     Ok(similar)

@@ -35,11 +35,12 @@
   "get_tracks_by_genre": {
     "genre": "Electronic"
   },
-  "lastfm_auth": {
+  "lastfm_begin_auth": {},
+  "lastfm_finish_auth": {
     "token": "stand-token"
   },
-  "lastfm_get_auth_url": {},
   "lastfm_get_status": {},
+  "lastfm_logout": {},
   "lastfm_now_playing": {
     "artist": "Stand Artist",
     "duration": 200,
@@ -55,6 +56,7 @@
     "timestamp": 1700000000,
     "title": "Stand Title"
   },
+  "lastfm_setup": {},
   "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},
