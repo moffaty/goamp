@@ -27,7 +27,8 @@ vi.mock("./bridge", () => ({
   loadSkin: vi.fn(),
 }));
 
-import { initGoampMenu, buildSignalMenuItems, buildDynamicMenuItems, shortcutCommands } from "./goamp-menu";
+import { initGoampMenu, buildSignalMenuItems, buildDynamicMenuItems, shortcutCommands, forPlatform } from "./goamp-menu";
+import { setMobileForTests } from "../lib/platform";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { UIRegistry } from "../core/UIRegistry";
@@ -318,5 +319,68 @@ describe("buildDynamicMenuItems", () => {
 
     document.getElementById("goamp-context-menu")?.remove();
     webampEl.remove();
+  });
+});
+
+describe("mobile mode (isMobile() === true)", () => {
+  // openspec android-app, "Desktop-only features are hidden".
+  const DESKTOP_ONLY = ["Open Folder", "On-Top", "To-Bottom", "Audio Devices"];
+  let webampEl: HTMLDivElement;
+
+  beforeEach(() => {
+    setMobileForTests(true);
+    webampEl = document.createElement("div");
+    webampEl.id = "webamp";
+    document.body.appendChild(webampEl);
+  });
+
+  afterEach(() => {
+    setMobileForTests(null);
+    webampEl.remove();
+    document.getElementById("goamp-context-menu")?.remove();
+  });
+
+  function menuLabels(): string[] {
+    initGoampMenu({} as any);
+    webampEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
+    const menu = document.getElementById("goamp-context-menu")!;
+    return Array.from(menu.querySelectorAll("[role^=menuitem] > span:first-child")).map(
+      (el) => el.textContent ?? ""
+    );
+  }
+
+  it("leaves desktop-only items out of the menu, not disabled", () => {
+    const labels = menuLabels();
+    for (const label of DESKTOP_ONLY) expect(labels).not.toContain(label);
+    expect(labels).toContain("Open Files");
+    expect(labels).toContain("Search");
+    expect(labels).toContain("Load Skin");
+  });
+
+  it("drops their shortcuts too", () => {
+    const keys = shortcutCommands().map((c) => c.label);
+    expect(keys).not.toContain("Open Folder");
+    expect(keys).not.toContain("Audio Devices");
+    expect(keys).toContain("Open Files");
+  });
+
+  it("starts the Files and Settings groups at the first item that is left", () => {
+    menuLabels();
+    const sections = Array.from(document.querySelectorAll("#goamp-context-menu .goamp-menu-section")).map(
+      (el) => el.textContent
+    );
+    expect(sections).toEqual(expect.arrayContaining(["Listen", "Files", "View", "Settings"]));
+  });
+
+  it("the desktop menu still has every item", () => {
+    setMobileForTests(false);
+    const labels = menuLabels();
+    for (const label of DESKTOP_ONLY) expect(labels).toContain(label);
+  });
+
+  it("forPlatform keeps everything on desktop", () => {
+    const items = [{ label: "a", desktopOnly: true }, { label: "b" }];
+    expect(forPlatform(items, false)).toHaveLength(2);
+    expect(forPlatform(items, true).map((i) => i.label)).toEqual(["b"]);
   });
 });

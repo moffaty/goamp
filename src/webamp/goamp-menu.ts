@@ -20,6 +20,7 @@ import type { UIRegistry } from "../core/UIRegistry";
 import { retroIcon } from "./retro";
 import { ensureRetroStyles } from "./retro-ui";
 import { bindShortcuts } from "./shortcuts";
+import { isMobile } from "../lib/platform";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
@@ -44,6 +45,19 @@ export interface MenuItem {
   section?: string;
   /** A toggle: true shows a check mark in the icon column. */
   checked?: boolean;
+  /**
+   * Works only on desktop (window layering, folder scan, output device):
+   * left out of the menu and the shortcuts in mobile mode, not disabled.
+   */
+  desktopOnly?: boolean;
+}
+
+/** The items that exist on this platform: desktop-only ones go on mobile. */
+export function forPlatform<T extends { desktopOnly?: boolean }>(
+  items: T[],
+  mobile: boolean = isMobile()
+): T[] {
+  return mobile ? items.filter((i) => !i.desktopOnly) : items;
 }
 
 /**
@@ -222,6 +236,10 @@ function isDevMode(): boolean {
  * bindShortcuts() listens for the same list, so the two cannot drift apart.
  */
 export function shortcutCommands(): MenuItem[] {
+  return forPlatform(allShortcutCommands());
+}
+
+function allShortcutCommands(): MenuItem[] {
   return [
     { label: "Search", shortcut: "Ctrl+Y", action: () => toggleSearchOverlay(), section: "Listen" },
     { label: "Internet Radio", shortcut: "Ctrl+I", action: () => toggleRadioPanel() },
@@ -234,12 +252,16 @@ export function shortcutCommands(): MenuItem[] {
       action: () => { if (webampRef) openFolder(webampRef); },
       icon: "folder",
       section: "Files",
+      // Android's picker gives no folder path to scan (stage 1: files only).
+      desktopOnly: true,
     },
     {
       label: "Open Files",
       shortcut: "Ctrl+Shift+O",
       action: () => { if (webampRef) openFiles(webampRef); },
       icon: "folder",
+      // The first Files item on a phone, where Open Folder is hidden.
+      section: isMobile() ? "Files" : undefined,
     },
     { label: "Visualizer", shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: "View" },
     { label: "Visualizer Presets", shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
@@ -249,8 +271,20 @@ export function shortcutCommands(): MenuItem[] {
       shortcut: "Ctrl+S",
       action: () => { if (webampRef) loadSkin(webampRef); },
     },
-    { label: "Audio Devices", shortcut: "Ctrl+D", action: () => toggleSettings("audio"), section: "Settings" },
-    { label: "Scrobbling", shortcut: "Ctrl+Shift+L", action: () => toggleSettings("scrobbling") },
+    {
+      label: "Audio Devices",
+      shortcut: "Ctrl+D",
+      action: () => toggleSettings("audio"),
+      section: "Settings",
+      // Android routes audio itself; the WebView cannot pick an output.
+      desktopOnly: true,
+    },
+    {
+      label: "Scrobbling",
+      shortcut: "Ctrl+Shift+L",
+      action: () => toggleSettings("scrobbling"),
+      section: isMobile() ? "Settings" : undefined,
+    },
     { label: "YouTube Settings", shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
     { label: "Feature Flags", shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
   ];
@@ -261,7 +295,7 @@ function showGoampMenu(x: number, y: number) {
 
   const onTop = isOnTop();
   const autoplayEnabled = isAutoplayEnabled();
-  const commands = shortcutCommands();
+  const commands = allShortcutCommands();
   const pick = (label: string) => commands.find((c) => c.label === label)!;
 
   const items: MenuItem[] = [];
@@ -304,11 +338,13 @@ function showGoampMenu(x: number, y: number) {
       label: "On-Top",
       checked: onTop,
       action: () => setOnTop(!onTop),
+      desktopOnly: true,
     },
     {
       // One-shot action (no checkmark) — drops the window to the back once.
       label: "To-Bottom",
       action: () => { void sendToBack(); },
+      desktopOnly: true,
     },
     pick("Audio Devices"),
     pick("Scrobbling"),
@@ -336,6 +372,9 @@ function showGoampMenu(x: number, y: number) {
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
   items.push(...buildDynamicMenuItems(registryRef));
 
+  const mobile = isMobile();
+  const shown = forPlatform(items, mobile);
+
   menu = document.createElement("div");
   menu.id = "goamp-context-menu";
   menu.setAttribute("role", "menu");
@@ -351,7 +390,7 @@ function showGoampMenu(x: number, y: number) {
   `;
 
   let first = true;
-  for (const item of items) {
+  for (const item of shown) {
     if (item.section || item.separator) {
       if (!first) {
         const sep = document.createElement("div");
@@ -375,6 +414,8 @@ function showGoampMenu(x: number, y: number) {
       display: flex; justify-content: space-between; align-items: center;
       padding: 4px 12px; cursor: pointer; color: var(--gr-text);
     `;
+    // Finger-sized rows on a phone.
+    if (mobile) row.style.padding = "10px 16px";
     row.addEventListener("mouseenter", () => { row.style.background = "var(--gr-raised)"; });
     row.addEventListener("mouseleave", () => { row.style.background = "none"; });
     row.addEventListener("click", () => {
@@ -403,6 +444,9 @@ function showGoampMenu(x: number, y: number) {
     menu.appendChild(row);
   }
 
+  // A long menu scrolls instead of running off a short screen.
+  menu.style.maxHeight = `${window.innerHeight - 8}px`;
+  menu.style.overflowY = "auto";
   document.body.appendChild(menu);
 
   // Keep the menu inside the window, measured after it is laid out.

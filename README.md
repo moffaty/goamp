@@ -108,6 +108,51 @@ make build-win    # cross-compile for Windows via cargo-xwin (Linux/WSL host)
 `make build-win` copies all three binaries (`goamp.exe`, `goamp-node.exe`,
 `yt-dlp.exe`) into `$(WIN_OUT)` and kills any running instances first.
 
+### Android (work in progress)
+
+The Android build is a prototype: local files and radio play, YouTube and
+the P2P node are not there yet (openspec change `android-build`). The
+toolchain, in WSL or Linux, without Android Studio:
+
+```bash
+sudo apt install openjdk-17-jdk-headless
+export ANDROID_HOME=$HOME/Android/Sdk
+mkdir -p $ANDROID_HOME/cmdline-tools && cd $ANDROID_HOME/cmdline-tools
+curl -LO https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+python3 -c "import zipfile; zipfile.ZipFile('commandlinetools-linux-11076708_latest.zip').extractall('.')"
+mv cmdline-tools latest && chmod +x latest/bin/*
+export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+yes | sdkmanager --licenses
+sdkmanager "platform-tools" "platforms;android-34" "platforms;android-36" \
+  "build-tools;34.0.0" "build-tools;35.0.0" "ndk;28.2.13676358" \
+  "emulator" "system-images;android-34;google_apis;x86_64"
+export NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+rustup target add aarch64-linux-android x86_64-linux-android
+```
+
+Then, from the repo root:
+
+```bash
+pnpm tauri android build --debug --apk --target x86_64   # emulator APK
+pnpm tauri android build --debug --apk --target aarch64  # phone APK
+```
+
+The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`. Run it
+through `pnpm tauri android build` (or `pnpm tauri android dev`), not
+`node_modules/.bin/tauri`: the Gradle project calls back into the CLI the
+way it was first started. A debug build needs about 5 GB of memory; limit
+cargo with `CARGO_BUILD_JOBS=8` on a small WSL machine.
+
+The emulator needs KVM. In WSL, give your user access to `/dev/kvm`
+(`sudo usermod -aG kvm $USER`, then `wsl --shutdown`), create a device with
+`avdmanager create avd -n goamp -k "system-images;android-34;google_apis;x86_64"`
+and start it with `emulator -avd goamp`. Without KVM, run the emulator from
+Android Studio on Windows and connect to it from WSL with
+`adb connect <windows-host-ip>:5555`.
+
+In a desktop browser, `localStorage.goamp_mobile = "1"` turns on the phone
+layout for a quick look; `"0"` turns it off.
+
 ### Quality
 
 ```bash

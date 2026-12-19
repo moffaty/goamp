@@ -178,10 +178,34 @@ export const listen = async () => () => {}
 
 // Dialog: the folder picker returns the fixture directory, which is what makes
 // the local-playback scenario runnable without an OS dialog.
-export const open = async () => '/fixtures'
+// A spec may set window.__E2E_OPEN_RESULT__ to answer with something else,
+// such as many files for the phone's "Open Files".
+export const open = async () =>
+  (globalThis as unknown as { __E2E_OPEN_RESULT__?: unknown }).__E2E_OPEN_RESULT__ ?? '/fixtures'
+
+// plugin-fs readFile, which the phone's "Open Files" uses for the content
+// URIs Android's picker returns: every path reads the fixture track.
+export async function readFile(_path: string): Promise<Uint8Array> {
+  const res = await fetch('/fixtures/sample.wav')
+  return new Uint8Array(await res.arrayBuffer())
+}
 export const openUrl = async () => {}
 export const check = async () => null
 export const relaunch = async () => {}
+
+// Android back button (@tauri-apps/api/app). The app listens only while a
+// GOAMP window is open in mobile mode; specs press back with
+// window.__E2E_BACK__(), which returns false when nothing was listening.
+const backHandlers = new Set<(payload: { canGoBack: boolean }) => void>()
+export async function onBackButtonPress(handler: (payload: { canGoBack: boolean }) => void) {
+  backHandlers.add(handler)
+  return { unregister: async () => void backHandlers.delete(handler) }
+}
+function pressBack(): boolean {
+  if (backHandlers.size === 0) return false
+  for (const h of [...backHandlers]) h({ canGoBack: false })
+  return true
+}
 
 // Lets specs assert which commands the UI actually issued, and which of
 // those the shim rejected — and lets a spec call `invoke()` directly to
@@ -195,4 +219,5 @@ if (typeof window !== 'undefined') {
   ;(window as unknown as Record<string, unknown>).__E2E_CALLS__ = calls
   ;(window as unknown as Record<string, unknown>).__E2E_REJECTIONS__ = rejections
   ;(window as unknown as Record<string, unknown>).__E2E_INVOKE__ = invoke
+  ;(window as unknown as Record<string, unknown>).__E2E_BACK__ = pressBack
 }

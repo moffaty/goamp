@@ -9,10 +9,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@tauri-apps/api/core': shim,
+      '@tauri-apps/api/app': shim,
       '@tauri-apps/api/window': shim,
       '@tauri-apps/api/webviewWindow': shim,
       '@tauri-apps/api/event': shim,
       '@tauri-apps/plugin-dialog': shim,
+      '@tauri-apps/plugin-fs': shim,
       '@tauri-apps/plugin-opener': shim,
       '@tauri-apps/plugin-updater': shim,
       '@tauri-apps/plugin-process': shim,
