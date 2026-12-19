@@ -17,6 +17,7 @@ import { ChartsFeature } from './features/charts/ChartsFeature'
 import { AutoplayFeature } from './features/autoplay/AutoplayFeature'
 import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
 import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
+import { applyPixelSnap } from './webamp/pixel-snap'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -59,6 +60,10 @@ try {
     .feature(new ChartsFeature(transport))
     .feature(new AutoplayFeature(webamp, transport))
     .start(document.getElementById('app')!)
+
+  // Webamp creates #webamp while rendering, so the zoom goes on after start.
+  const webampEl = document.getElementById('webamp')
+  if (webampEl) applyPixelSnap(webampEl)
 
   track('app_launched')
 } catch (e) {

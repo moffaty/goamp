@@ -22,9 +22,10 @@ html, body {
   background: transparent;
 }
 
-/* The skin is pixel art. At a fractional display scale (125%, 150%) or on a
-   Retina screen the browser would smooth it into a blur, so pixels stay hard.
-   The Milkdrop visualizer draws a real image and keeps smooth scaling. */
+/* The skin is pixel art. src/webamp/pixel-snap.ts zooms it so one skin
+   pixel covers whole screen pixels; at 2x and above the browser would still
+   smooth those copies into a blur, so pixels stay hard. The Milkdrop
+   visualizer draws a real image and keeps smooth scaling. */
 #webamp,
 #webamp * {
   image-rendering: pixelated;
