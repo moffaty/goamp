@@ -38,6 +38,19 @@ export function toggleSearchOverlay() {
   }
 }
 
+/**
+ * Opens the search window (if it is not open) and, given a query, runs it at
+ * once. Used by the welcome card so a query typed there lands in real search.
+ */
+export function openSearch(query?: string) {
+  openOverlay();
+  const q = query?.trim();
+  if (!q) return;
+  const input = document.getElementById("yt-search-input") as HTMLInputElement | null;
+  if (input) input.value = q;
+  void doSearch(q);
+}
+
 function openOverlay() {
   if (overlay) return;
 

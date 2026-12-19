@@ -174,6 +174,19 @@ const CSS = `
 .gr-btn--sm { height: 20px; padding: 0 8px; font-size: 11px; }
 .gr-btn--icon { width: 20px; height: 20px; padding: 0; }
 .gr-btn--block { width: 100%; }
+.gr-link {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--gr-text-2);
+  font-family: var(--gr-font);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.gr-link:hover { color: var(--gr-text); }
+.gr-link:focus-visible { outline: 1px solid var(--gr-text-2); outline-offset: 1px; }
 .gr-btn.is-on { color: var(--gr-lcd); border-color: var(--gr-lo) var(--gr-hi) var(--gr-hi) var(--gr-lo); background: var(--gr-deep); }
 
 .gr-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; padding: 4px 0; }
