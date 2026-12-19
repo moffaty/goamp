@@ -135,12 +135,12 @@ describe("Scrobbling settings tab", () => {
     expect(mockScrobble.lastfmFinishAuth).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the key fields when this build has no Last.fm key", async () => {
+  it("points to ListenBrainz when this build has no Last.fm key", async () => {
     setup({ builtin_key: false });
     await mount();
     expect($<HTMLButtonElement>("lastfm-connect").disabled).toBe(true);
-    expect($<HTMLDetailsElement>("lastfm-own-key").open).toBe(true);
-    expect($("lastfm-msg").textContent).toContain("no Last.fm key");
+    expect($<HTMLDetailsElement>("lastfm-own-key").open).toBe(false);
+    expect($("lastfm-msg").textContent).toContain("ListenBrainz above works for free");
   });
 
   it("saves the user's own keys", async () => {

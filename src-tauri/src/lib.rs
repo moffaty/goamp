@@ -32,6 +32,7 @@ mod track_id;
 mod tray;
 #[cfg(test)]
 mod verify;
+mod ytdlp_update;
 
 /// Every state the production builder manages, minus `Db`.
 ///
@@ -222,6 +223,9 @@ pub fn run() {
 
                 #[cfg(not(target_os = "android"))]
                 media_keys::setup(handle);
+
+                // Keep yt-dlp current: YouTube breaks old versions within weeks.
+                ytdlp_update::spawn_background(handle.clone());
 
                 let window = app.get_webview_window("main").unwrap();
 

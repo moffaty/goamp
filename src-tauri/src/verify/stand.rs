@@ -179,7 +179,8 @@ pub fn ensure() {
             "GOAMP_LISTENBRAINZ_API_URL",
             "GOAMP_RADIO_BROWSER_URL",
             "GOAMP_NODE_BASE",
-            "GOAMP_YTDLP_URL",
+            "GOAMP_YTDLP_RELEASE_URL",
+            "GOAMP_YTDLP_API_URL",
             "GOAMP_LRCLIB_URL",
         ] {
             std::env::set_var(var, &addr);
