@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { localAudioSrc } from "../lib/audio-src";
 import type { TrackMeta } from "../lib/tauri-ipc";
 
 export interface WebampTrack {
@@ -11,7 +11,7 @@ export interface WebampTrack {
 }
 
 export function toWebampTrack(meta: TrackMeta): WebampTrack {
-  const url = convertFileSrc(meta.path);
+  const url = localAudioSrc(meta.path);
   console.log(`[GOAMP] Track: ${meta.path} -> ${url}`);
   return {
     metaData: {

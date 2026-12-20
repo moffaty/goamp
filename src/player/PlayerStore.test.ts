@@ -10,6 +10,8 @@ function makeWebamp(storeState: object) {
   return {
     store,
     onTrackDidChange: vi.fn(() => vi.fn()),
+    nextTrack: vi.fn(),
+    previousTrack: vi.fn(),
   } as any
 }
 
@@ -123,5 +125,36 @@ describe('PlayerStore', () => {
     const unsub = s.onMilkdropChange(() => {})
     unsub()
     expect(unsubscribe).toHaveBeenCalled()
+  })
+
+  it('getCurrentDuration reads the current track, 0 while unknown', () => {
+    expect(new PlayerStore(makeWebamp({})).getCurrentDuration()).toBe(0)
+    const w = makeWebamp({ playlist: { currentTrack: 3 }, tracks: { 3: { duration: 201.5 } } })
+    expect(new PlayerStore(w).getCurrentDuration()).toBe(201.5)
+  })
+
+  it('onDurationChange fires once the length is known', () => {
+    const state: any = { playlist: { currentTrack: 1 }, tracks: { 1: {} } }
+    const w = makeWebamp(state)
+    const cb = vi.fn()
+    new PlayerStore(w).onDurationChange(cb)
+    const listener = (w.store.subscribe as any).mock.calls[0][0]
+    listener()
+    expect(cb).not.toHaveBeenCalled()
+    state.tracks[1].duration = 180
+    listener()
+    listener()
+    expect(cb).toHaveBeenCalledTimes(1)
+    expect(cb).toHaveBeenCalledWith(180)
+  })
+
+  it('next and previous go through the Webamp API', () => {
+    const w = makeWebamp({})
+    const s = new PlayerStore(w)
+    s.next()
+    s.previous()
+    expect(w.nextTrack).toHaveBeenCalledTimes(1)
+    expect(w.previousTrack).toHaveBeenCalledTimes(1)
+    expect(w.store.dispatch).not.toHaveBeenCalled()
   })
 })

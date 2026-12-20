@@ -3,6 +3,8 @@ use tauri::{Listener, Manager};
 
 pub mod account;
 mod aggregator;
+#[cfg(target_os = "android")]
+mod android;
 mod audio_protocol;
 mod charts;
 mod commands;
@@ -33,7 +35,6 @@ mod track_id;
 mod tray;
 #[cfg(test)]
 mod verify;
-#[cfg(desktop)]
 mod ytdlp_update;
 
 /// Every state the production builder manages, minus `Db`.
@@ -93,6 +94,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
+    // yt-dlp in embedded Python, the media session, Export to Music.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+
     let builder = builder
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
         .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
@@ -134,6 +139,12 @@ pub fn run() {
             media_keys::update_media_metadata,
             #[cfg(not(target_os = "android"))]
             media_keys::update_media_playback,
+            #[cfg(target_os = "android")]
+            android::update_media_metadata,
+            #[cfg(target_os = "android")]
+            android::update_media_playback,
+            #[cfg(target_os = "android")]
+            android::export_to_music,
             scrobble::lastfm_setup,
             scrobble::lastfm_begin_auth,
             scrobble::lastfm_finish_auth,
@@ -219,6 +230,10 @@ pub fn run() {
         .setup(|app| {
             db::init(app).expect("failed to initialize database");
 
+            // Keep yt-dlp current: YouTube breaks old versions within weeks.
+            // On Android this updates the zipapp the embedded Python imports.
+            ytdlp_update::spawn_background(app.handle().clone());
+
             // Spawn the GOAMP P2P node sidecar (desktop only)
             #[cfg(desktop)]
             if let Err(e) = node::start_node(app.handle()) {
@@ -237,9 +252,6 @@ pub fn run() {
 
                 #[cfg(not(target_os = "android"))]
                 media_keys::setup(handle);
-
-                // Keep yt-dlp current: YouTube breaks old versions within weeks.
-                ytdlp_update::spawn_background(handle.clone());
 
                 let window = app.get_webview_window("main").unwrap();
 

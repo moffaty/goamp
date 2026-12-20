@@ -12,6 +12,17 @@
 //!      starts in ~1-2s, no full download needed.
 //!   3. In parallel, kicks off a one-off background download so the next play
 //!      (or a replay) hits the instant disk cache.
+//!
+//! On Android the scheme also serves app-private files by absolute path
+//! (`convertFileSrc(path, 'goampaudio')`), because Tauri's own asset protocol
+//! breaks there for Range requests that do not start at byte 0.
+//!
+//! Android WebView quirk: for an intercepted request the WebView itself skips
+//! `start` bytes of the body we return (Chromium's stream reader seeks to the
+//! requested range). A body that already starts at `start` is too short, the
+//! skip fails and the media element reports MEDIA_ERR_NETWORK mid-track. So
+//! on Android every 206 body begins at byte 0 of the resource; see
+//! [`webview_body`].
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -53,11 +64,39 @@ pub fn handle(
         .and_then(|v| v.to_str().ok())
         .map(String::from);
     tauri::async_runtime::spawn(async move {
-        responder.respond(serve(&app, &uri, range.as_deref()).await);
+        // Its own task, so on a timeout the work (resolving the CDN URL,
+        // starting the background download) still finishes for the next try.
+        let work =
+            tauri::async_runtime::spawn(async move { serve(&app, &uri, range.as_deref()).await });
+        responder.respond(within_deadline(work).await);
     });
 }
 
+/// How long the Android WebView waits for this scheme. wry aborts the whole
+/// process when a custom-protocol answer takes longer than 10 s, so a slow
+/// yt-dlp resolve (several runs share one Python interpreter there) must give
+/// up first: the media element gets an error and the player moves on.
+#[cfg(target_os = "android")]
+const RESPONSE_DEADLINE: Duration = Duration::from_secs(8);
+
+async fn within_deadline(
+    work: tauri::async_runtime::JoinHandle<Response<Cow<'static, [u8]>>>,
+) -> Response<Cow<'static, [u8]>> {
+    #[cfg(target_os = "android")]
+    let result = match tokio::time::timeout(RESPONSE_DEADLINE, work).await {
+        Ok(r) => r,
+        Err(_) => return err(504, "audio not ready in time"),
+    };
+    #[cfg(not(target_os = "android"))]
+    let result = work.await;
+    result.unwrap_or_else(|e| err(500, &format!("audio handler failed: {e}")))
+}
+
 async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
+    if let Some(path) = local_file_from_uri(app, uri) {
+        return serve_file(&path, range);
+    }
+
     let video_id = video_id_from_uri(uri);
     if video_id.is_empty() {
         return err(400, "missing video id");
@@ -175,7 +214,7 @@ async fn proxy_range(cdn_url: &str, range: Option<&str>) -> Response<Cow<'static
         builder = builder.header("Content-Range", cr);
     }
     builder
-        .body(Cow::Owned(bytes))
+        .body(Cow::Owned(webview_body(start, bytes)))
         .unwrap_or_else(|_| err(500, "failed to build response"))
 }
 
@@ -206,7 +245,15 @@ fn serve_file(path: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
         .unwrap_or(u64::MAX)
         .min(start.saturating_add(CHUNK - 1))
         .min(total - 1);
-    let slice = data[start as usize..=end as usize].to_vec();
+    // The WebView skips `start` bytes itself on Android (see module doc).
+    let body_start = if cfg!(target_os = "android") {
+        0
+    } else {
+        start
+    };
+    let mut slice = data;
+    slice.truncate(end as usize + 1);
+    slice.drain(..body_start as usize);
 
     Response::builder()
         .status(206)
@@ -216,6 +263,40 @@ fn serve_file(path: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
         .header("Content-Range", format!("bytes {start}-{end}/{total}"))
         .body(Cow::Owned(slice))
         .unwrap_or_else(|_| err(500, "build"))
+}
+
+/// The body of a 206 response for the range starting at `start`.
+///
+/// Android's WebView skips `start` bytes of an intercepted response itself,
+/// so there the body is padded to begin at byte 0 (the padding is never
+/// played). Elsewhere it is the range as is.
+fn webview_body(start: u64, bytes: Vec<u8>) -> Vec<u8> {
+    if !cfg!(target_os = "android") || start == 0 {
+        return bytes;
+    }
+    let mut body = vec![0u8; start as usize];
+    body.extend_from_slice(&bytes);
+    body
+}
+
+/// An app-private file named by the request (`goampaudio://localhost/<path>`
+/// with the absolute path percent-encoded), or None for a video id. Only
+/// files under the app's data or cache folders are served.
+fn local_file_from_uri(app: &AppHandle, uri: &str) -> Option<String> {
+    use tauri::Manager;
+    let raw = video_id_from_uri(uri);
+    let decoded = urlencoding::decode(&raw).ok()?;
+    if !decoded.starts_with('/') {
+        return None;
+    }
+    let path = std::fs::canonicalize(decoded.as_ref()).ok()?;
+    let roots = [app.path().app_data_dir(), app.path().app_cache_dir()];
+    let allowed = roots
+        .into_iter()
+        .flatten()
+        .filter_map(|r| std::fs::canonicalize(r).ok())
+        .any(|r| path.starts_with(r));
+    allowed.then(|| path.to_string_lossy().into_owned())
 }
 
 /// Parse `Range: bytes=START-END` → (start, optional end).

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { searchYoutube, extractAudio, extractAudioUrl, importPlaylist, isPlaylistUrl, downloadTrack, contentId } from "./youtube-service";
+import { searchYoutube, extractAudio, extractAudioUrl, importPlaylist, isPlaylistUrl, downloadTrack, contentId, exportToMusic } from "./youtube-service";
 import type { YoutubeResult } from "./youtube-service";
 
 const mockInvoke = vi.mocked(invoke);
@@ -113,5 +113,16 @@ describe("extractAudioUrl", () => {
     const result = await extractAudioUrl("https://soundcloud.com/track");
     expect(mockInvoke).toHaveBeenCalledWith("extract_audio_url", { url: "https://soundcloud.com/track" });
     expect(result).toBe("/cache/sc.opus");
+  });
+});
+
+describe("exportToMusic", () => {
+  it("asks the Android plugin to copy the downloaded file", async () => {
+    mockInvoke.mockResolvedValue("Music/GOAMP/Artist - Title.webm");
+    const where = await exportToMusic("/data/goamp/Music/Artist - Title.webm");
+    expect(mockInvoke).toHaveBeenCalledWith("export_to_music", {
+      path: "/data/goamp/Music/Artist - Title.webm",
+    });
+    expect(where).toBe("Music/GOAMP/Artist - Title.webm");
   });
 });

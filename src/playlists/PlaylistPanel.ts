@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { localAudioSrc } from "../lib/audio-src";
 import {
   listPlaylists,
   createPlaylist,
@@ -15,6 +15,13 @@ import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
+import { isMobile } from "../lib/platform";
+import { exportToMusic } from "../youtube/youtube-service";
+
+/** On the phone, a downloaded file in GOAMP's storage can be copied to Music. */
+function canExport(t: PlaylistTrack): boolean {
+  return isMobile() && t.source === "local" && /^\//.test(t.source_id);
+}
 
 let panel: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
@@ -313,6 +320,7 @@ async function renderTracks(playlistId: string) {
         <span class="gr-row-meta" title="${escapeHtml(t.source)}">${sourceLabel(t.source)}</span>
         <span class="gr-row-meta">${formatDuration(t.duration)}</span>
         <span class="gr-row-actions">
+          ${canExport(t) ? `<button class="gr-btn gr-btn--icon pl-track-export" title="Export to Music" aria-label="Export to Music"><span class="gr-icon">${retroIcon("down")}</span></button>` : ""}
           <button class="gr-btn gr-btn--icon pl-track-rename" title="Rename" aria-label="Rename"><span class="gr-icon">${retroIcon("edit")}</span></button>
           <button class="gr-btn gr-btn--icon pl-track-del" title="Remove from playlist" aria-label="Remove from playlist"><span class="gr-icon">${retroIcon("close")}</span></button>
         </span>
@@ -320,8 +328,24 @@ async function renderTracks(playlistId: string) {
 
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
-        if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
+        if (
+          target.closest(".pl-track-del") ||
+          target.closest(".pl-track-rename") ||
+          target.closest(".pl-track-export")
+        ) return;
         playSingleTrack(t);
+      });
+
+      row.querySelector(".pl-track-export")?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          const where = await exportToMusic(t.source_id);
+          setStatus(`Exported: ${where}`, "ok");
+          track("track_export_music", {});
+        } catch (err) {
+          trackError(err, { action: "export_to_music" });
+          setStatus(`Export failed: ${errorText(err)}`, "error");
+        }
       });
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {
@@ -360,7 +384,7 @@ async function renderTracks(playlistId: string) {
 
 async function trackToWebamp(t: PlaylistTrack) {
   // source_id is saved as Tauri asset URL — use directly, don't double-wrap
-  const url = t.source_id.startsWith("http") ? t.source_id : convertFileSrc(t.source_id);
+  const url = t.source_id.startsWith("http") ? t.source_id : localAudioSrc(t.source_id);
   return {
     metaData: { artist: t.artist, title: t.title },
     url,

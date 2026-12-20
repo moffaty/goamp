@@ -1,4 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { localAudioSrc } from "../lib/audio-src";
 import {
   searchYoutube,
   extractAudio,
@@ -6,9 +7,13 @@ import {
   importPlaylist,
   isPlaylistUrl,
   downloadTrack,
+  exportToMusic,
+  DOWNLOADS_PLAYLIST,
   type YoutubeResult,
   type SearchSource,
 } from "./youtube-service";
+import { isMobile } from "../lib/platform";
+import { addTrackToPlaylistByName } from "../playlists/PlaylistPanel";
 import {
   listPlaylists,
   createPlaylist,
@@ -285,7 +290,7 @@ async function queueAll(items: YoutubeResult[], status: HTMLElement) {
       if (item.source === "youtube") {
         url = convertFileSrc(item.id, "goampaudio"); // lazy — no download now
       } else {
-        url = convertFileSrc(await extractForItem(item)); // eager cache file
+        url = localAudioSrc(await extractForItem(item)); // eager cache file
       }
       webampRef?.appendTracks([
         { metaData: { artist: item.channel, title: item.title }, url, duration: item.duration },
@@ -669,12 +674,46 @@ async function saveToDisk(item: YoutubeResult) {
   try {
     const path = await downloadTrack(item);
     const name = path.split(/[\\/]/).pop() ?? path;
-    if (status) status.textContent = `Saved: ${name}`;
+    if (isMobile()) {
+      // On the phone downloads stay in GOAMP's storage: list them in the
+      // Downloads playlist and offer the shared Music folder on request.
+      await addTrackToPlaylistByName(DOWNLOADS_PLAYLIST, {
+        title: item.title,
+        artist: item.channel,
+        duration: item.duration,
+        source: "local",
+        source_id: path,
+        genre: item.genre || "",
+      });
+      if (status) showSavedWithExport(status, name, path);
+    } else if (status) {
+      status.textContent = `Saved: ${name}`;
+    }
     track("track_download", { source: item.source, video_id: item.id });
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "download_track", video_id: item.id });
   }
+}
+
+/** "Saved to Downloads" with an "Export to Music" button (phone only). */
+function showSavedWithExport(status: HTMLElement, name: string, path: string) {
+  status.textContent = `Saved to ${DOWNLOADS_PLAYLIST}: ${name} `;
+  const btn = document.createElement("button");
+  btn.className = "gr-btn yt-export-btn";
+  btn.textContent = "Export to Music";
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const where = await exportToMusic(path);
+      status.textContent = `Exported: ${where}`;
+      track("track_export_music", {});
+    } catch (e) {
+      status.textContent = `Export failed: ${e}`;
+      trackError(e, { action: "export_to_music" });
+    }
+  });
+  status.appendChild(btn);
 }
 
 async function addToWebampQueue(item: YoutubeResult) {
@@ -683,7 +722,7 @@ async function addToWebampQueue(item: YoutubeResult) {
 
   try {
     const filePath = await extractForItem(item);
-    const url = convertFileSrc(filePath);
+    const url = localAudioSrc(filePath);
 
     if (webampRef) {
       webampRef.appendTracks([
@@ -717,7 +756,7 @@ async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
 
   try {
     const filePath = await extractForItem(item);
-    const url = convertFileSrc(filePath);
+    const url = localAudioSrc(filePath);
 
     if (webampRef) {
       webampRef.setTracksToPlay([
