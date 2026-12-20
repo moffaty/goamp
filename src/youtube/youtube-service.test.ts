@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { searchYoutube, extractAudio, extractAudioUrl, importPlaylist, isPlaylistUrl, downloadTrack, contentId } from "./youtube-service";
+import { searchYoutube, extractAudio, extractAudioUrl, importPlaylist, isLinkUrl, downloadTrack, contentId } from "./youtube-service";
 import type { YoutubeResult } from "./youtube-service";
 
 const mockInvoke = vi.mocked(invoke);
@@ -51,16 +51,17 @@ describe("importPlaylist", () => {
   });
 });
 
-describe("isPlaylistUrl", () => {
-  it("detects SoundCloud sets and YouTube playlists", () => {
-    expect(isPlaylistUrl("https://soundcloud.com/sofiya-chernyak-646218391/sets/koroli-abstrakta-vi")).toBe(true);
-    expect(isPlaylistUrl("https://www.youtube.com/playlist?list=PLabc")).toBe(true);
-    expect(isPlaylistUrl("https://youtube.com/watch?v=x&list=PLabc")).toBe(true);
+describe("isLinkUrl", () => {
+  it("accepts track, album and playlist links from any site", () => {
+    expect(isLinkUrl("https://soundcloud.com/sofiya-chernyak-646218391/sets/koroli-abstrakta-vi")).toBe(true);
+    expect(isLinkUrl("https://soundcloud.com/artist/single-track")).toBe(true);
+    expect(isLinkUrl("https://artist.bandcamp.com/album/some-album")).toBe(true);
+    expect(isLinkUrl("  https://youtu.be/kJQP7kiw5Fk  ")).toBe(true);
   });
-  it("rejects plain queries and single tracks", () => {
-    expect(isPlaylistUrl("короли абстракта")).toBe(false);
-    expect(isPlaylistUrl("https://soundcloud.com/artist/single-track")).toBe(false);
-    expect(isPlaylistUrl("")).toBe(false);
+  it("rejects search queries", () => {
+    expect(isLinkUrl("короли абстракта")).toBe(false);
+    expect(isLinkUrl("https://example.com and more words")).toBe(false);
+    expect(isLinkUrl("")).toBe(false);
   });
 });
 

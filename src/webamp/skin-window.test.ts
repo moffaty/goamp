@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
-import { freeSpot, overlaps, snapTo, snapToAny, titleLetters, webampLayer, isSkinWindow } from './skin-window'
+import { dockedTo, freeSpot, overlaps, snapTo, snapToAny, titleLetters, touches, webampLayer, isSkinWindow } from './skin-window'
 import { retroPanel, mountPanel, bringToFront } from './retro-ui'
 
 const room = { x: 0, y: 0, width: 1200, height: 900 }
@@ -48,6 +48,31 @@ describe('freeSpot', () => {
 
   it('has nothing to say when nothing is open', () => {
     expect(freeSpot({ width: 100, height: 100 }, [], room)).toBeNull()
+  })
+})
+
+describe('docking', () => {
+  const main = { x: 0, y: 100, width: 275, height: 116 }
+  it('touching means edge to edge with some overlap', () => {
+    expect(touches({ x: 0, y: 0, width: 400, height: 100 }, main)).toBe(true)
+    expect(touches({ x: 275, y: 150, width: 100, height: 50 }, main)).toBe(true)
+    expect(touches({ x: 0, y: 0, width: 400, height: 90 }, main)).toBe(false)
+    expect(touches({ x: 275, y: 0, width: 100, height: 100 }, main)).toBe(false)
+  })
+  it('follows chains of docked windows and leaves loose ones', () => {
+    const above = { x: 0, y: 0, width: 400, height: 100 }
+    const onAbove = { x: 400, y: 0, width: 100, height: 100 }
+    const loose = { x: 600, y: 600, width: 100, height: 100 }
+    expect(dockedTo([main], [loose, onAbove, above])).toEqual([1, 2])
+  })
+})
+
+describe('freeSpot order', () => {
+  it('tries the preferred side first', () => {
+    const main = { x: 100, y: 300, width: 275, height: 116 }
+    const room = { x: 0, y: 0, width: 1000, height: 1000 }
+    expect(freeSpot({ width: 400, height: 200 }, [main], room, ['above', 'right'])).toEqual({ x: 100, y: 100 })
+    expect(freeSpot({ width: 400, height: 200 }, [main], room)).toEqual({ x: 375, y: 300 })
   })
 })
 

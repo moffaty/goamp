@@ -66,15 +66,51 @@ export function overlaps(a: Box, b: Box): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
+/** True if two boxes sit edge to edge, side by side or one above the other. */
+export function touches(a: Box, b: Box): boolean {
+  const e = 1
+  const overX = a.x < b.x + b.width && b.x < a.x + a.width
+  const overY = a.y < b.y + b.height && b.y < a.y + a.height
+  return (
+    (overY && (Math.abs(a.x + a.width - b.x) <= e || Math.abs(b.x + b.width - a.x) <= e)) ||
+    (overX && (Math.abs(a.y + a.height - b.y) <= e || Math.abs(b.y + b.height - a.y) <= e))
+  )
+}
+
+/**
+ * Indexes of `ours` docked to `cluster`: touching one of its windows, or a
+ * window of ours that is docked, the way Webamp chains docked windows.
+ */
+export function dockedTo(cluster: Box[], ours: Box[]): number[] {
+  const anchors = [...cluster]
+  const picked = new Set<number>()
+  let grew = true
+  while (grew) {
+    grew = false
+    ours.forEach((o, i) => {
+      if (!picked.has(i) && anchors.some((a) => touches(o, a))) {
+        picked.add(i)
+        anchors.push(o)
+        grew = true
+      }
+    })
+  }
+  return [...picked].sort((a, b) => a - b)
+}
+
 function overlapArea(a: Box, b: Box): number {
   const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
   const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
   return w > 0 && h > 0 ? w * h : 0
 }
 
+export type Side = 'right' | 'below' | 'left' | 'above'
+const SIDES: Side[] = ['right', 'below', 'left', 'above']
+
 /**
  * A spot for a window of `size` beside one of `taken`, inside `room`. Tries
- * each taken window in order: its right, below it, its left, above it. The
+ * each taken window in order: its right, below it, its left, above it (or
+ * the sides in `order`). The
  * first spot that covers nothing wins; if every spot covers something, the
  * one that covers least, where covering the first taken window (the main
  * window) weighs most. Null when nothing is taken.
@@ -83,6 +119,7 @@ export function freeSpot(
   size: { width: number; height: number },
   taken: Box[],
   room: Box,
+  order: Side[] = SIDES,
 ): { x: number; y: number } | null {
   // A window taller than the room scrolls, so it only needs its visible part.
   const h = Math.min(size.height, room.height)
@@ -90,12 +127,13 @@ export function freeSpot(
   let best: { x: number; y: number } | null = null
   let bestCover = Infinity
   for (const t of taken) {
-    for (const s of [
-      { x: t.x + t.width, y: t.y },
-      { x: t.x, y: t.y + t.height },
-      { x: t.x - size.width, y: t.y },
-      { x: t.x, y: t.y - h },
-    ]) {
+    const at: Record<Side, { x: number; y: number }> = {
+      right: { x: t.x + t.width, y: t.y },
+      below: { x: t.x, y: t.y + t.height },
+      left: { x: t.x - size.width, y: t.y },
+      above: { x: t.x, y: t.y - h },
+    }
+    for (const s of order.map((side) => at[side])) {
       const spot = {
         x: clamp(s.x, room.x, Math.max(0, room.width - size.width)),
         y: clamp(s.y, room.y, Math.max(0, room.height - h)),
@@ -124,31 +162,80 @@ function translateOf(el: HTMLElement): { x: number; y: number } {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : { x: 0, y: 0 }
 }
 
+interface LayerWindow {
+  wrapper: HTMLElement
+  box: Box
+  ours: boolean
+}
+
+/** Every visible window in the layer, Webamp's and GOAMP's, in skin pixels. */
+function layerWindows(): LayerWindow[] {
+  const layer = webampLayer()
+  if (!layer) return []
+  const out: LayerWindow[] = []
+  for (const wrapper of Array.from(layer.children) as HTMLElement[]) {
+    if (wrapper.style.position !== 'absolute') continue
+    // Webamp nests some windows (the playlist) a level deeper.
+    const win = wrapper.querySelector<HTMLElement>('.window, .gr-skin')
+    if (!win || win.offsetWidth === 0 || win.offsetHeight === 0) continue
+    const { x, y } = translateOf(wrapper)
+    out.push({
+      wrapper,
+      box: { x, y, width: win.offsetWidth, height: win.offsetHeight },
+      ours: wrapper.dataset.goampSkin !== undefined,
+    })
+  }
+  return out
+}
+
 /**
  * Boxes of every visible window in the layer, Webamp's and GOAMP's, in skin
  * pixels. `except` (a wrapper) is left out. Webamp windows come first.
  */
 export function windowBoxes(except?: Element): Box[] {
-  const layer = webampLayer()
-  if (!layer) return []
-  const boxes: Array<Box & { ours: boolean }> = []
-  for (const wrapper of Array.from(layer.children) as HTMLElement[]) {
-    if (wrapper === except || wrapper.style.position !== 'absolute') continue
-    // Webamp nests some windows (the playlist) a level deeper.
-    const win = wrapper.querySelector<HTMLElement>('.window, .gr-skin')
-    if (!win || win.offsetWidth === 0 || win.offsetHeight === 0) continue
-    const { x, y } = translateOf(wrapper)
-    boxes.push({
-      x,
-      y,
-      width: win.offsetWidth,
-      height: win.offsetHeight,
-      ours: wrapper.dataset.goampSkin !== undefined,
-    })
-  }
-  return boxes
+  return layerWindows()
+    .filter((w) => w.wrapper !== except)
     .sort((a, b) => Number(a.ours) - Number(b.ours))
-    .map(({ x, y, width, height }) => ({ x, y, width, height }))
+    .map((w) => w.box)
+}
+
+/** Sent to a GOAMP window wrapper to move it by `detail` {dx, dy}. */
+export const FOLLOW_EVENT = 'goamp-follow'
+
+/**
+ * When the main window moves, Webamp moves the windows docked to it; this
+ * moves the GOAMP windows docked to that group by the same amount.
+ */
+function followMainWindow(store: Store): void {
+  let last = new Map<HTMLElement, Box>()
+  let frame = 0
+  const webampBoxes = () =>
+    new Map(layerWindows().filter((w) => !w.ours).map((w) => [w.wrapper, w.box]))
+  const check = () => {
+    frame = 0
+    const now = webampBoxes()
+    const main = [...now.keys()].find((w) => w.querySelector('#main-window'))
+    const was = main ? last.get(main) : undefined
+    if (main && was) {
+      const dx = now.get(main)!.x - was.x
+      const dy = now.get(main)!.y - was.y
+      if (dx || dy) {
+        const cluster = [...last]
+          .filter(([w, b]) => now.get(w)?.x === b.x + dx && now.get(w)?.y === b.y + dy)
+          .map(([, b]) => b)
+        const ours = layerWindows().filter((w) => w.ours)
+        for (const i of dockedTo(cluster, ours.map((o) => o.box))) {
+          ours[i].wrapper.dispatchEvent(new CustomEvent(FOLLOW_EVENT, { detail: { dx, dy } }))
+        }
+      }
+    }
+    last = now
+  }
+  // Webamp renders the new positions after the store changes: read them on
+  // the next frame.
+  store.subscribe(() => {
+    if (!frame) frame = requestAnimationFrame(check)
+  })
 }
 
 /** The zoom pixel snapping puts on #webamp (1 when there is none). */
@@ -220,6 +307,7 @@ export function registerSkinSource(webamp: Webamp): void {
   skinSource = webamp
   const store = storeOf(webamp)
   if (!store) return
+  followMainWindow(store)
   let last = store.getState()?.display?.skinPlaylistStyle
   store.subscribe(() => {
     const now = store.getState()?.display?.skinPlaylistStyle
@@ -290,6 +378,9 @@ export function ensureSkinStyles(): void {
   height: auto;
   min-width: 150px;
   image-rendering: pixelated;
+}
+/* The skin's palette for GOAMP windows and menus, from applySkinColors. */
+#webamp .goamp-skin-window, .goamp-skin-colors {
   --gr-face: var(--skin-bg);
   --gr-deep: color-mix(in srgb, var(--skin-bg) 70%, black);
   --gr-raised: color-mix(in srgb, var(--skin-bg) 86%, var(--skin-text));
@@ -297,13 +388,19 @@ export function ensureSkinStyles(): void {
   --gr-hi: color-mix(in srgb, var(--skin-bg) 55%, var(--skin-text));
   --gr-lo: color-mix(in srgb, var(--skin-bg) 50%, black);
   --gr-text: var(--skin-text);
-  --gr-text-2: color-mix(in srgb, var(--skin-text) 78%, var(--skin-bg));
-  --gr-text-3: color-mix(in srgb, var(--skin-text) 58%, var(--skin-bg));
+  /* Text in the skin's two playlist colors only, as Webamp draws it:
+     normal for all text, current only for what is current or chosen. */
+  --gr-text-2: var(--skin-text);
+  --gr-text-3: var(--skin-text);
   --gr-lcd-bg: color-mix(in srgb, var(--skin-bg) 80%, black);
   --gr-lcd: var(--skin-current);
   --gr-lcd-dim: color-mix(in srgb, var(--skin-current) 45%, var(--skin-bg));
   --gr-error: var(--skin-current);
 }
+#webamp .goamp-skin-window .gr-tab.is-active { color: var(--skin-current); }
+/* Only what is not text yet, or cannot be used, is dimmed. */
+#webamp .goamp-skin-window .gr-input::placeholder,
+#webamp .goamp-skin-window .gr-btn:disabled { color: color-mix(in srgb, var(--skin-text) 55%, var(--skin-bg)); }
 #webamp .goamp-skin-window .gen-middle { min-height: 0; }
 #webamp .goamp-skin-window .gen-middle-left, #webamp .goamp-skin-window .gen-middle-right { flex: none; }
 #webamp .goamp-skin-window .gen-middle-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

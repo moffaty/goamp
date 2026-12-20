@@ -1,10 +1,11 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { playNext } from "../player/play-next";
 import {
   searchYoutube,
   extractAudio,
   extractAudioUrl,
   importPlaylist,
-  isPlaylistUrl,
+  isLinkUrl,
   downloadTrack,
   type YoutubeResult,
   type SearchSource,
@@ -101,7 +102,7 @@ function openOverlay() {
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
           </svg>
         </div>
-        <input type="text" id="yt-search-input" placeholder="Search ${currentSource === "soundcloud" ? "SoundCloud" : "YouTube"} or paste an album URL..." autocomplete="off"
+        <input type="text" id="yt-search-input" placeholder="Search ${currentSource === "soundcloud" ? "SoundCloud" : "YouTube"} or paste a link" autocomplete="off"
                style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
       </div>
       <div id="yt-search-results" class="yt-search-results"></div>
@@ -131,7 +132,7 @@ function openOverlay() {
       });
       // Update placeholder
       const inp = document.getElementById("yt-search-input") as HTMLInputElement;
-      if (inp) inp.placeholder = `Search ${src === "soundcloud" ? "SoundCloud" : "YouTube"} or paste an album URL...`;
+      if (inp) inp.placeholder = `Search ${src === "soundcloud" ? "SoundCloud" : "YouTube"} or paste a link`;
       // Clear results on source switch
       allResults = [];
       const results = document.getElementById("yt-search-results");
@@ -214,8 +215,8 @@ async function doSearch(query: string) {
   const results = document.getElementById("yt-search-results");
   if (!status || !results) return;
 
-  // Pasting an album/set/playlist URL imports the whole tracklist.
-  if (isPlaylistUrl(currentQuery)) {
+  // A pasted link loads that track, album or playlist from whatever site it is on.
+  if (isLinkUrl(currentQuery)) {
     return doImport(currentQuery, status, results);
   }
 
@@ -240,7 +241,7 @@ async function doSearch(query: string) {
 }
 
 async function doImport(url: string, status: HTMLElement, results: HTMLElement) {
-  status.innerHTML = `<span class="yt-loading">Importing album</span>`;
+  status.innerHTML = `<span class="yt-loading">Loading link</span>`;
   results.innerHTML = "";
   allResults = [];
 
@@ -260,7 +261,7 @@ async function doImport(url: string, status: HTMLElement, results: HTMLElement) 
 /** Status line with track count + total duration, plus a "Queue all" action. */
 function renderImportSummary(items: YoutubeResult[], status: HTMLElement) {
   const total = items.reduce((s, i) => s + (i.duration || 0), 0);
-  status.textContent = `${items.length} tracks • ${formatTotal(total)} • `;
+  status.textContent = `${items.length} ${items.length === 1 ? "track" : "tracks"} • ${formatTotal(total)} • `;
 
   const queueAllBtn = document.createElement("span");
   queueAllBtn.textContent = "➕ Queue all";
@@ -472,6 +473,13 @@ function showContextMenu(
   });
   menu.appendChild(playRow);
 
+  // Right after the track that is playing
+  const playNextRow = createMenuItem("\u23ed Play next", c, () => {
+    closeCtxMenu();
+    void playNextItem(item);
+  });
+  menu.appendChild(playNextRow);
+
   // Add to current (Webamp) playlist
   const addCurrentRow = createMenuItem("\u2795 Add to queue", c, () => {
     closeCtxMenu();
@@ -674,6 +682,25 @@ async function saveToDisk(item: YoutubeResult) {
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "download_track", video_id: item.id });
+  }
+}
+
+async function playNextItem(item: YoutubeResult) {
+  const status = document.getElementById("yt-search-status");
+  try {
+    let url: string;
+    if (item.source === "youtube") {
+      url = convertFileSrc(item.id, "goampaudio"); // lazy — downloads when it starts
+    } else {
+      if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+      url = convertFileSrc(await extractForItem(item));
+    }
+    playNext(webampRef, { url, duration: item.duration, metaData: { artist: item.channel, title: item.title } });
+    if (status) status.textContent = `Plays next: ${item.title}`;
+    track("youtube_play_next", { source: item.source, video_id: item.id });
+  } catch (e) {
+    if (status) status.textContent = `Error: ${e}`;
+    trackError(e, { action: "play_next", video_id: item.id });
   }
 }
 

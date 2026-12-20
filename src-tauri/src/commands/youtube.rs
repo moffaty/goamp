@@ -277,12 +277,26 @@ pub async fn search_youtube<R: tauri::Runtime>(
     Ok(parse_entries(&stdout, src))
 }
 
-/// Infer the logical source from a page/playlist URL host.
+/// Infer the logical source from a page/playlist URL host. Only YouTube
+/// results carry a bare video id; every other source is played by its page URL.
 fn infer_source(url: &str) -> &'static str {
-    if url.contains("soundcloud.com") {
-        "soundcloud"
-    } else {
+    let host = url
+        .split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
+    if is("youtube.com") || is("youtu.be") {
         "youtube"
+    } else if is("soundcloud.com") {
+        "soundcloud"
+    } else if is("bandcamp.com") {
+        "bandcamp"
+    } else {
+        "web"
     }
 }
 
@@ -297,6 +311,12 @@ fn parse_entry(line: &str, src: &str) -> Option<YoutubeResult> {
         .or(entry.uploader)
         .unwrap_or_else(|| "Unknown".into());
     let duration = entry.duration.unwrap_or(0.0);
+
+    // Bandcamp titles repeat the artist ("C418 - Key" by C418): keep the song name.
+    let title = match title.strip_prefix(&format!("{channel} - ")) {
+        Some(rest) if src == "bandcamp" && !rest.trim().is_empty() => rest.to_string(),
+        _ => title,
+    };
 
     // Filter out SoundCloud 30-second previews (unauthenticated).
     if src == "soundcloud" && duration <= 31.0 {
@@ -969,6 +989,33 @@ mod tests {
             infer_source("https://www.youtube.com/playlist?list=PLabc"),
             "youtube"
         );
+        assert_eq!(infer_source("https://youtu.be/kJQP7kiw5Fk"), "youtube");
+        assert_eq!(
+            infer_source("https://music.youtube.com/watch?v=x"),
+            "youtube"
+        );
+        assert_eq!(
+            infer_source("https://artist.bandcamp.com/album/some-album"),
+            "bandcamp"
+        );
+        assert_eq!(infer_source("https://vimeo.com/123"), "web");
+        // A YouTube link in a query string does not make the page YouTube.
+        assert_eq!(
+            infer_source("https://example.com/?u=youtube.com/watch"),
+            "web"
+        );
+    }
+
+    #[test]
+    fn bandcamp_titles_drop_the_repeated_artist() {
+        let line = r#"{"id":"1660675500","title":"C418 - Key","uploader":"C418","duration":65.0,"webpage_url":"https://c418.bandcamp.com/track/key"}"#;
+        let r = parse_entry(line, "bandcamp").unwrap();
+        assert_eq!(r.title, "Key");
+        assert_eq!(r.channel, "C418");
+        assert_eq!(r.source, "bandcamp");
+        assert_eq!(r.webpage_url, "https://c418.bandcamp.com/track/key");
+        // Other sources keep the title as uploaded.
+        assert_eq!(parse_entry(line, "web").unwrap().title, "C418 - Key");
     }
 
     #[test]

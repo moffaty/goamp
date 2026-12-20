@@ -54,6 +54,16 @@ export class PlayerStore {
     return this.state?.playlist?.currentTrack ?? null
   }
 
+  /** Next track in the playlist, through Webamp's own API. */
+  next(): void {
+    this.webamp.nextTrack()
+  }
+
+  /** Previous track in the playlist, through Webamp's own API. */
+  previous(): void {
+    this.webamp.previousTrack()
+  }
+
   dispatch(action: PlayerAction): void {
     this.store?.dispatch(action)
   }

@@ -2,6 +2,7 @@ import type Webamp from "webamp";
 import { escapeHtml } from "../lib/ui-utils";
 import { setTone, errorText } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
+import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
 
 let webampRef: Webamp | null = null;
 
@@ -12,9 +13,21 @@ export function initAudioDevicePanel(webamp: Webamp) {
 /** Builds the Audio output tab of Settings into `root`; returns its on-show refresh. */
 export function mountAudioDevices(root: HTMLElement): () => void {
   root.innerHTML = `
+    <section class="gr-section">
+      <label class="gr-row gr-check">
+        <input id="ad-leveler" type="checkbox" />
+        <span class="gr-check-text">
+          <span>Even out loudness</span>
+          <span class="gr-hint">Brings quiet and loud tracks closer in volume, so you do not reach for the knob between songs</span>
+        </span>
+      </label>
+    </section>
     <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
     <div id="ad-status" class="gr-msg">Pick an output device</div>
   `;
+  const leveler = root.querySelector<HTMLInputElement>("#ad-leveler")!;
+  leveler.checked = isLevelerEnabled();
+  leveler.addEventListener("change", () => setLevelerEnabled(leveler.checked));
   return () => void renderDevices();
 }
 

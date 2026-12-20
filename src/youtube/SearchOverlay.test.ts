@@ -13,7 +13,7 @@ vi.mock("./youtube-service", () => ({
   extractAudio: vi.fn(),
   extractAudioUrl: vi.fn(),
   importPlaylist: vi.fn().mockResolvedValue([]),
-  isPlaylistUrl: vi.fn((s: string) => /\/sets\//.test(s) || /[?&]list=/.test(s)),
+  isLinkUrl: vi.fn((s: string) => /^https?:\/\/\S+$/.test(s.trim())),
   downloadTrack: vi.fn().mockResolvedValue("/dl/track.mp3"),
 }));
 vi.mock("../lib/tauri-ipc", () => ({

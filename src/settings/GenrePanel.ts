@@ -131,6 +131,7 @@ function sourceLabel(source: string): string {
   switch (source) {
     case "youtube": return "YT";
     case "soundcloud": return "SC";
+    case "bandcamp": return "BC";
     default: return "File";
   }
 }
