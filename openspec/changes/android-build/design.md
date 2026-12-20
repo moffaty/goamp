@@ -62,6 +62,9 @@ Alternative: native playback with ExoPlayer, the WebView only as UI. More robust
 - GOAMP skin windows (`retroPanel`) open full width over the player, one at a time, and the back gesture closes the top one (the plugin forwards back presses; the app consumes them only while a window is open);
 - a touch shim translates `touchstart` / `touchmove` / `touchend` on `#webamp` into the matching mouse events, so sliders, EQ bands and list scrolling work without Webamp changes; a 500 ms long press sends `contextmenu`.
 
+  Found in stage 1: Webamp 1.5 already handles touches on its sliders (the position, volume and balance `<input type="range">`s, the EQ bands' vertical slider) and on window frames, and Chrome turns a tap into a click. So the shim (`src/webamp/touch-shim.ts`) does not translate every touch into mouse events. It adds only what is missing: the 500 ms long press that sends `contextmenu`, stopping the touch on a window's `draggable` frame so the stacked layout cannot be dragged, and turning a vertical drag on the playlist's track list into wheel events (instead of moving the touched track).
+- Stage 1 file opening: Android's picker returns `content://` URIs that neither `scan_directory` nor the asset protocol can open. "Open Files" reads the chosen files through the fs plugin and plays them from blob URLs, and "Open Folder" is hidden on the phone. Blob URLs do not survive a restart, so a restored session loses local tracks on Android until a later change copies them into app storage or keeps URI permissions.
+
 Desktop-only features are already behind `cfg(desktop)` in Rust. The frontend hides their menu items and shortcuts by the same `isMobile()` check, in the menu and shortcut tables, not per feature.
 
 ### 5. Distribution and updates

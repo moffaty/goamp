@@ -9,7 +9,8 @@ import type { ITransport } from '../services/transport'
 import type { Track } from '../core/types'
 import { YouTubeSource } from '../sources/youtube/YouTubeSource'
 import { openSearch } from '../youtube/SearchOverlay'
-import { openFolder } from '../webamp/file-actions'
+import { openFiles, openFolder } from '../webamp/file-actions'
+import { isMobile } from '../lib/platform'
 import { isAutoplayEnabled, toggleAutoplay } from '../features/autoplay/AutoplayFeature'
 import { dismissOnboarding } from '../features/autoplay/autoplay-onboarding'
 import { dismissWelcome, shouldShowWelcome, showWelcomeCard, type WelcomeActions } from './welcome-card'
@@ -70,7 +71,8 @@ export function initWelcome(webamp: Webamp, transport: ITransport): void {
   const actions: WelcomeActions = {
     search: (q) => openSearch(q),
     startRadio: (seeds) => startRadio(w, youtube, seeds),
-    openFolder: () => void openFolder(webamp),
+    // A phone's picker gives files, not a folder to scan.
+    openFolder: () => void (isMobile() ? openFiles(webamp) : openFolder(webamp)),
   }
   const anchors = ['main-window', 'equalizer-window', 'playlist-window']
     .map((id) => document.getElementById(id))

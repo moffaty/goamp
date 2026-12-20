@@ -1,3 +1,4 @@
+#[cfg(desktop)]
 use tauri::{Listener, Manager};
 
 pub mod account;
@@ -32,6 +33,7 @@ mod track_id;
 mod tray;
 #[cfg(test)]
 mod verify;
+#[cfg(desktop)]
 mod ytdlp_update;
 
 /// Every state the production builder manages, minus `Db`.
@@ -52,9 +54,11 @@ mod ytdlp_update;
 /// directory inside `db::init(app)`, the mock opens `db::test_db()` in
 /// memory.
 pub fn manage_shared_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    let builder = builder
-        .manage(radio::RadioStreamState::new())
-        .manage(node::NodeProcess::new());
+    let builder = builder.manage(radio::RadioStreamState::new());
+
+    // The node sidecar runs only on desktop (Android: stage 3 of android-build).
+    #[cfg(desktop)]
+    let builder = builder.manage(node::NodeProcess::new());
 
     // Production registers this only off Android, and the mock must carry the
     // same condition — otherwise `update_media_metadata` panics on the one
@@ -80,9 +84,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_shell::init());
+
+    // The updater and process restart exist only on desktop. Android updates
+    // come as a new APK (android-distribution).
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+
+    let builder = builder
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
         .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
 
@@ -202,6 +213,7 @@ pub fn run() {
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
             lyrics::get_lyrics,
+            #[cfg(desktop)]
             node::node_stop,
         ])
         .setup(|app| {

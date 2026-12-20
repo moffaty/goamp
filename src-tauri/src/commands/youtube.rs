@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(desktop)]
 use std::process::Stdio;
 use tauri::Manager;
 
@@ -47,6 +48,7 @@ fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     dir
 }
 
+#[cfg(desktop)]
 /// Directory for managed binaries (yt-dlp etc)
 pub(crate) fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let dir = app
@@ -58,6 +60,7 @@ pub(crate) fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     dir
 }
 
+#[cfg(desktop)]
 pub(crate) fn ytdlp_filename() -> &'static str {
     if cfg!(target_os = "windows") {
         "yt-dlp.exe"
@@ -68,12 +71,15 @@ pub(crate) fn ytdlp_filename() -> &'static str {
 
 /// The yt-dlp chosen for this run, so the version comparison below runs
 /// once and not before every call. Cleared when an update installs a new one.
+#[cfg(desktop)]
 static RESOLVED_YTDLP: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
+#[cfg(desktop)]
 pub(crate) fn forget_resolved_ytdlp() {
     *RESOLVED_YTDLP.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+#[cfg(desktop)]
 /// The copy bundled next to the executable, if there is one.
 fn bundled_ytdlp() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -81,12 +87,14 @@ fn bundled_ytdlp() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+#[cfg(desktop)]
 /// The copy GOAMP downloads and keeps current in `app_data/bin`.
 fn managed_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
     let p = bin_dir(app).join(ytdlp_filename());
     p.exists().then_some(p)
 }
 
+#[cfg(desktop)]
 /// Every yt-dlp binary GOAMP manages or ships, for version checks.
 pub(crate) fn ytdlp_candidates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
     bundled_ytdlp()
@@ -95,6 +103,7 @@ pub(crate) fn ytdlp_candidates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> 
         .collect()
 }
 
+#[cfg(desktop)]
 /// Find yt-dlp: the newer of the bundled and the auto-updated copy, else
 /// the system PATH.
 async fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
@@ -103,7 +112,7 @@ async fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Path
         .unwrap_or_else(|e| e.into_inner())
         .clone()
     {
-        if p.exists() || p == Path::new("yt-dlp") {
+        if p.exists() || p == std::path::Path::new("yt-dlp") {
             return Some(p);
         }
     }
@@ -128,6 +137,7 @@ async fn find_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Path
     chosen
 }
 
+#[cfg(desktop)]
 fn system_ytdlp() -> Option<PathBuf> {
     let check_cmd = if cfg!(target_os = "windows") {
         "where"
@@ -141,6 +151,7 @@ fn system_ytdlp() -> Option<PathBuf> {
     output.status.success().then(|| PathBuf::from("yt-dlp"))
 }
 
+#[cfg(desktop)]
 /// First run with no yt-dlp anywhere: download the latest one, verified
 /// against the release checksums, into app_data/bin/.
 async fn download_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
@@ -153,6 +164,7 @@ async fn download_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
     Ok(dest)
 }
 
+#[cfg(desktop)]
 /// Get yt-dlp path, downloading if necessary
 async fn ensure_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     if let Some(path) = find_ytdlp(app).await {
@@ -161,6 +173,7 @@ async fn ensure_ytdlp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Pa
     download_ytdlp(app).await
 }
 
+#[cfg(desktop)]
 fn new_command(program: &PathBuf) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(program);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -175,6 +188,7 @@ fn new_command(program: &PathBuf) -> tokio::process::Command {
     cmd
 }
 
+#[cfg(desktop)]
 async fn exec_ytdlp<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     args: &[&str],
@@ -195,6 +209,7 @@ async fn exec_ytdlp<R: tauri::Runtime>(
     Ok(output)
 }
 
+#[cfg(desktop)]
 async fn run_ytdlp<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     args: &[&str],
@@ -211,6 +226,21 @@ async fn run_ytdlp<R: tauri::Runtime>(
     }
 
     Ok(output)
+}
+
+/// What YouTube commands answer on a platform that cannot run yt-dlp yet.
+#[cfg(not(desktop))]
+pub(crate) const YTDLP_UNAVAILABLE: &str =
+    "YouTube and SoundCloud are not available on Android yet";
+
+/// Android cannot run the yt-dlp binary; stage 2 of android-build runs it
+/// in-process instead. Until then every command that needs it fails clearly.
+#[cfg(not(desktop))]
+async fn run_ytdlp<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _args: &[&str],
+) -> Result<std::process::Output, String> {
+    Err(YTDLP_UNAVAILABLE.to_string())
 }
 
 #[tauri::command]

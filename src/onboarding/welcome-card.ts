@@ -10,6 +10,7 @@
  * The card is UI only: what each action does is passed in, which keeps it
  * testable without Webamp or the backend.
  */
+import { isMobile } from '../lib/platform'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
 import { escapeHtml } from '../lib/ui-utils'
 
@@ -34,7 +35,7 @@ export interface WelcomeActions {
   /** Queue seed tracks for these terms and turn autoplay on. Rejects with a
    *  message the card shows when nothing could be found. */
   startRadio(seeds: string[]): Promise<void>
-  /** Open a folder of local music. */
+  /** Open local music: a folder on desktop, files on a phone. */
   openFolder(): void
 }
 
@@ -96,7 +97,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     </section>
     <div class="gr-row-inline">
       <span class="gr-meta">Have your own files?</span>
-      <button id="${WELCOME_ID}-folder" type="button" class="gr-link">Open a folder (Ctrl+O)</button>
+      <button id="${WELCOME_ID}-folder" type="button" class="gr-link">${isMobile() ? 'Open files' : 'Open a folder (Ctrl+O)'}</button>
     </div>
   `
 

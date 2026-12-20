@@ -21,6 +21,7 @@ import { initRadioPanel } from '../../radio/RadioPanel'
 import { initRecommendationPanel } from '../../recommendations/RecommendationPanel'
 import { checkForUpdates } from '../../updater/UpdateNotification'
 import { renderMoodTabs } from '../../webamp/bridge'
+import { isMobile } from '../../lib/platform'
 import type { WebampRenderer } from './WebampRenderer'
 import type Webamp from 'webamp'
 
@@ -47,8 +48,11 @@ export class WebampUIFeature implements IFeature {
     // TODO: bind a keydown listener over registry.shortcuts when a module first
     // registers one (deferred — no module registers shortcuts yet, YAGNI).
 
+    // Desktop window behaviour: none of it exists on a phone.
+    const mobile = isMobile()
+
     // Restore the persistent On-Top toggle.
-    applyOnTop()
+    if (!mobile) applyOnTop()
 
     // UI panels — all need the Webamp instance
     initSearchOverlay(this.webamp)
@@ -64,8 +68,10 @@ export class WebampUIFeature implements IFeature {
     renderMoodTabs().catch(() => {})
     restoreAudioDevice()
 
-    setupWindowDrag()
-    this.cleanups.push(setupClickThrough())
+    if (!mobile) {
+      setupWindowDrag()
+      this.cleanups.push(setupClickThrough())
+    }
 
     // Track analytics on track start
     this.cleanups.push(
@@ -119,7 +125,8 @@ export class WebampUIFeature implements IFeature {
       ctx.events.emit(EVENTS.PEERS_UPDATED, peerCount)
     })
 
-    setTimeout(() => checkForUpdates(), 5_000)
+    // The desktop updater; Android gets its own update notice (stage 3).
+    if (!mobile) setTimeout(() => checkForUpdates(), 5_000)
   }
 
   destroy(): void {

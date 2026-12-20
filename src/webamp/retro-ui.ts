@@ -9,7 +9,10 @@
  * - Pixel icons from retro.ts replace emoji and text glyphs.
  * - Square corners, a 4px grid, one interface face and one mono face.
  */
+import { onBackButtonPress } from '@tauri-apps/api/app'
 import { retroWindow } from './retro'
+import { isMobile } from '../lib/platform'
+import { WindowStack, bindBackGesture } from './window-stack'
 import {
   applySkinColors,
   ensureSkinStyles,
@@ -249,6 +252,11 @@ const CSS = `
   transition: background-color 120ms var(--gr-ease);
 }
 .gr-row:hover { background: var(--gr-raised); }
+/* A list is a flex column: without flex: none a long list squeezes its rows
+   to min-height and their lines overlap. */
+.gr-list > .gr-row { flex: none; }
+/* The second line of a row (tags, details) stays one line. */
+.gr-grow > .gr-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gr-row.is-active { color: var(--gr-lcd); background: var(--gr-lcd-bg); }
 .gr-row-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gr-row-meta { color: var(--gr-text-3); font-family: var(--gr-mono); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
@@ -305,6 +313,8 @@ const CSS = `
 
 .gr-icon { display: inline-flex; align-items: center; justify-content: center; width: 8px; height: 8px; line-height: 0; flex: none; }
 .gr-icon svg { fill: currentColor; }
+
+.gr-covered { visibility: hidden; }
 
 .gr-panel ::-webkit-scrollbar { width: 12px; height: 12px; }
 .gr-panel ::-webkit-scrollbar-track { background: var(--gr-deep); }
@@ -427,6 +437,21 @@ export function retroPanel(opts: {
 
 type SkinPos = { x: number; y: number }
 
+// Mobile mode: skin windows open full screen, one at a time (window-stack.ts).
+const coverable = new Map<string, HTMLElement>()
+const onStackChange = bindBackGesture(
+  { get size() { return mobileStack.size }, back: () => mobileStack.back() },
+  (handler) =>
+    onBackButtonPress(() => handler()).then((l) => () => {
+      void l.unregister()
+    }),
+)
+export const mobileStack = new WindowStack((entries) => {
+  const top = entries[entries.length - 1]?.id
+  for (const [id, el] of coverable) el.classList.toggle('gr-covered', id !== top && entries.some((e) => e.id === id))
+  onStackChange(entries.length)
+})
+
 function loadSkinPos(id: string): SkinPos | null {
   try {
     const raw = localStorage.getItem(`goamp-skin-pos:${id}`)
@@ -494,8 +519,26 @@ function skinPanel(
     opts.onClose()
   })
 
+  // Mobile mode: the whole visible page, under nothing and over everything.
+  const placeFullScreen = () => {
+    const room = layerRoom(layer)
+    panel.style.width = `${Math.floor(room.width)}px`
+    panel.style.height = `${Math.floor(room.height)}px`
+    panel.style.maxWidth = ''
+    panel.style.maxHeight = ''
+    moveTo({ x: Math.ceil(room.x), y: Math.ceil(room.y) })
+  }
+  const mobile = isMobile()
+  if (mobile) {
+    coverable.set(opts.id, root)
+    window.addEventListener('resize', () => {
+      if (panel.style.display !== 'none') placeFullScreen()
+    })
+  }
+
   // Where to stand when shown: here if free and on screen, else free space.
   const place = () => {
+    if (mobile) return placeFullScreen()
     const room = layerRoom(layer)
     panel.style.maxHeight = `${Math.floor(room.height)}px`
     panel.style.maxWidth = `${Math.floor(room.width)}px`
@@ -519,6 +562,9 @@ function skinPanel(
     if (visible && !shown) {
       place()
       bringToFront(panel)
+      if (mobile) mobileStack.push({ id: opts.id, close: opts.onClose })
+    } else if (!visible && shown && mobile) {
+      mobileStack.remove(opts.id)
     }
     shown = visible
   }).observe(panel, { attributes: true, attributeFilter: ['style'] })
@@ -526,7 +572,7 @@ function skinPanel(
   // Drag by the frame, snapping to the other windows like Webamp does.
   panel.addEventListener('mousedown', (e) => {
     bringToFront(panel)
-    if (e.button !== 0) return
+    if (mobile || e.button !== 0) return
     const t = e.target as HTMLElement
     if (t.closest('.goamp-skin-body, .gen-close')) return
     e.preventDefault()

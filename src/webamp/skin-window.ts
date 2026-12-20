@@ -158,15 +158,20 @@ export function layerZoom(): number {
   return Number.isFinite(z) && z > 0 ? z : 1
 }
 
-/** The visible part of the page, in the layer's skin pixels. */
+/**
+ * The visible part of the page, in the layer's skin pixels. The root
+ * element's client size, not innerWidth: a phone browser widens innerWidth to
+ * fit anything wider than the screen, such as a window before it is placed.
+ */
 export function layerRoom(layer: HTMLElement): Box {
   const zoom = layerZoom()
   const r = layer.getBoundingClientRect()
+  const page = document.documentElement
   return {
     x: -r.left / zoom,
     y: -r.top / zoom,
-    width: window.innerWidth / zoom,
-    height: window.innerHeight / zoom,
+    width: (page.clientWidth || window.innerWidth) / zoom,
+    height: (page.clientHeight || window.innerHeight) / zoom,
   }
 }
 

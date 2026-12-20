@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Capability for the main window on every platform; desktop-only plugins are in desktop.json",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -24,11 +24,6 @@
     "core:window:allow-maximize",
     "core:window:allow-set-always-on-top",
     "core:window:allow-set-ignore-cursor-events",
-    "core:event:allow-listen",
-    "shell:allow-spawn",
-    "shell:allow-stdin-write",
-    "shell:allow-kill",
-    "shell:allow-open",
-    "updater:default"
+    "core:event:allow-listen"
   ]
 }

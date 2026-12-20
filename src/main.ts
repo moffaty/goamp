@@ -18,6 +18,9 @@ import { AutoplayFeature } from './features/autoplay/AutoplayFeature'
 import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
 import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
 import { applyPixelSnap } from './webamp/pixel-snap'
+import { applyMobileLayout } from './webamp/mobile-layout'
+import { installTouchShim } from './webamp/touch-shim'
+import { isMobile } from './lib/platform'
 import { initWelcome } from './onboarding/welcome'
 import { initLyrics } from './lyrics/LyricsPanel'
 
@@ -65,7 +68,13 @@ try {
 
   // Webamp creates #webamp while rendering, so the zoom goes on after start.
   const webampEl = document.getElementById('webamp')
-  if (webampEl) applyPixelSnap(webampEl)
+  if (webampEl && isMobile()) {
+    document.documentElement.classList.add('goamp-mobile')
+    applyMobileLayout(webampEl, webamp)
+    installTouchShim()
+  } else if (webampEl) {
+    applyPixelSnap(webampEl)
+  }
 
   // First run: after the session restore, so a restored playlist skips it.
   initWelcome(webamp, transport)

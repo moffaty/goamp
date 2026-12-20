@@ -71,17 +71,23 @@ pub async fn sync_to_node(profile: &TasteProfile) -> Result<(), String> {
     Ok(())
 }
 
+// Used by node_client, which runs only where the node does (desktop for now).
+#[cfg_attr(not(desktop), allow(dead_code))]
 #[derive(Deserialize)]
 struct PeerProfileEntry {
     hash: String,
     data: serde_json::Value,
 }
 
+// Used by node_client, which runs only where the node does (desktop for now).
+#[cfg_attr(not(desktop), allow(dead_code))]
 #[derive(Deserialize)]
 struct PeersResponse {
     profiles: Vec<PeerProfileEntry>,
 }
 
+// Used by node_client, which runs only where the node does (desktop for now).
+#[cfg_attr(not(desktop), allow(dead_code))]
 /// Fetch peer taste profiles from the goamp-node sidecar.
 /// Returns (profile_hash, profile_data_json) ready to insert into Tauri SQLite.
 pub async fn fetch_peer_profiles() -> Result<Vec<(String, String)>, String> {

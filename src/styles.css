@@ -34,3 +34,18 @@ html, body {
 #webamp .gen-middle-center canvas {
   image-rendering: auto;
 }
+
+/* Mobile mode (src/lib/platform.ts): a phone has no desktop behind the
+   window, so the page is black, and a long press opens the GOAMP menu
+   (src/webamp/touch-shim.ts) instead of selecting text or showing the
+   system callout. */
+html.goamp-mobile,
+html.goamp-mobile body {
+  background: #000;
+}
+
+html.goamp-mobile #webamp {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
