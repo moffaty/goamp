@@ -177,6 +177,20 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
     // Show on any Webamp element — intercept all to prevent native Webamp menus
     const webampEl = document.getElementById("webamp");
     if (!webampEl || !webampEl.contains(target)) return;
+    // GOAMP's own windows sit inside #webamp too, and some have their own
+    // menus (search results). Let the event reach them, stop it at the
+    // window body so Webamp's menu stays out, and fall back to the GOAMP
+    // menu when nothing in the window took it.
+    const body = target.closest(".goamp-skin-body");
+    if (body) {
+      body.addEventListener("contextmenu", (ev) => {
+        ev.stopPropagation();
+        if (ev.defaultPrevented) return;
+        ev.preventDefault();
+        showGoampMenu((ev as MouseEvent).clientX, (ev as MouseEvent).clientY);
+      }, { once: true });
+      return;
+    }
 
     // Stop Webamp from handling this event
     e.preventDefault();

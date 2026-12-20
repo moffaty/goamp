@@ -202,6 +202,29 @@ describe("initGoampMenu", () => {
     expect(document.getElementById("goamp-context-menu")).toBeNull();
   });
 
+  it("leaves a GOAMP window's own menu alone, and falls back to the GOAMP menu", () => {
+    initGoampMenu({} as any);
+    const body = document.createElement("div");
+    body.className = "goamp-skin-body";
+    const row = document.createElement("div");
+    const plain = document.createElement("div");
+    body.append(row, plain);
+    webampEl.appendChild(body);
+    const own = vi.fn((e: Event) => e.preventDefault());
+    row.addEventListener("contextmenu", own);
+    // Webamp's own menu listens higher up and must not open over ours.
+    const webampMenu = vi.fn();
+    webampEl.addEventListener("contextmenu", webampMenu);
+
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(document.getElementById("goamp-context-menu")).toBeNull();
+
+    plain.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(document.getElementById("goamp-context-menu")).not.toBeNull();
+    expect(webampMenu).not.toHaveBeenCalled();
+  });
+
   it("does not show menu on right-click outside webamp", () => {
     initGoampMenu({} as any);
 
