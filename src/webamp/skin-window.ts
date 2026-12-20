@@ -407,7 +407,8 @@ export function ensureSkinStyles(): void {
 #webamp .goamp-skin-window .gr-input::placeholder,
 #webamp .goamp-skin-window .gr-btn:disabled { color: color-mix(in srgb, var(--skin-text) 55%, var(--skin-bg)); }
 #webamp .goamp-skin-window .goamp-title-text {
-  font: bold 8px/9px Tahoma, Verdana, "Segoe UI", sans-serif;
+  font: 8px/9px Tiny5, Tahoma, sans-serif;
+  -webkit-font-smoothing: none;
   letter-spacing: 1px;
   color: var(--skin-text);
   white-space: nowrap;

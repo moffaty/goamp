@@ -84,7 +84,7 @@ async function renderDevices() {
       container.appendChild(row);
     }
 
-    setTone(status, `${outputs.length} ${outputs.length === 1 ? "device" : "devices"}`, "muted");
+    setTone(status, t("Output devices: {n}", { n: outputs.length }), "muted");
   } catch (e) {
     container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
   }

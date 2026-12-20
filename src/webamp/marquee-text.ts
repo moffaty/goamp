@@ -2,6 +2,9 @@
 // Cyrillic and other scripts as blanks in the song title and the time
 // display. Such characters are shown as small text in the font's own color.
 
+import '@fontsource/tiny5/latin.css'
+import '@fontsource/tiny5/cyrillic.css'
+
 const STYLE_ID = 'goamp-marquee-text'
 const MARK = 'goamp-char'
 
@@ -17,7 +20,9 @@ function ensureStyle(): void {
   height: 6px;
   overflow: visible;
   vertical-align: top;
-  font: bold 7px/6px Tahoma, Verdana, "Segoe UI", sans-serif;
+  /* Tiny5: a 5px pixel font, the same size as the skin glyphs (OFL-1.1). */
+  font: 8px/6px Tiny5, Tahoma, sans-serif;
+  -webkit-font-smoothing: none;
   text-transform: uppercase;
   color: var(--goamp-char-color, #00e000);
 }`
