@@ -48,11 +48,13 @@ export async function downloadTrack(item: YoutubeResult): Promise<string> {
   });
 }
 
-/** True if the string looks like a playlist/album/set URL we can import. */
-export function isPlaylistUrl(s: string): boolean {
-  const t = s.trim();
-  if (!/^https?:\/\//i.test(t)) return false;
-  return /\/sets\//i.test(t) || /[?&]list=/i.test(t) || /\/playlist/i.test(t);
+/**
+ * True if the string is a web link rather than a search query. A link is
+ * loaded through yt-dlp as is: one track, an album, a set or a playlist from
+ * YouTube, SoundCloud, Bandcamp or any other site yt-dlp knows.
+ */
+export function isLinkUrl(s: string): boolean {
+  return /^https?:\/\/\S+$/i.test(s.trim());
 }
 
 export async function extractAudio(videoId: string): Promise<string> {

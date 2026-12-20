@@ -13,6 +13,7 @@ import { applyOnTop, isOnTop, setOnTop, sendToBack } from '../../webamp/window-l
 import { initSearchOverlay } from '../../youtube/SearchOverlay'
 import { initPlaylistPanel } from '../../playlists/PlaylistPanel'
 import { initAudioDevicePanel, restoreAudioDevice } from '../../settings/AudioDevicePanel'
+import { initLeveler } from '../../audio/leveler'
 import { initGoampMenu } from '../../webamp/goamp-menu'
 import { initVisualizerPanel } from '../../webamp/VisualizerPanel'
 import { initMilkdropController } from '../../webamp/milkdrop-controller'
@@ -58,6 +59,7 @@ export class WebampUIFeature implements IFeature {
     initSearchOverlay(this.webamp)
     initPlaylistPanel(this.webamp)
     initAudioDevicePanel(this.webamp)
+    initLeveler(this.webamp)
     initVisualizerPanel(this.webamp, store)
     initGenrePanel(this.webamp)
     initRadioPanel(this.webamp)
@@ -103,8 +105,10 @@ export class WebampUIFeature implements IFeature {
           store.dispatch({ type: 'PAUSE' })
           invoke('update_media_playback', { playing: false }).catch(() => {})
           break
-        case 'next': store.dispatch({ type: 'PLAY_TRACK', id: 'NEXT' }); break
-        case 'prev': store.dispatch({ type: 'PLAY_TRACK', id: 'PREV' }); break
+        // Webamp has no PLAY_TRACK "NEXT": that set the current track to the
+        // string "NEXT". Its own API moves through the playlist.
+        case 'next': store.next(); break
+        case 'prev': store.previous(); break
         case 'stop':
           store.dispatch({ type: 'STOP' })
           invoke('update_media_playback', { playing: false }).catch(() => {})

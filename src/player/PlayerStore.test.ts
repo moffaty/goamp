@@ -10,6 +10,8 @@ function makeWebamp(storeState: object) {
   return {
     store,
     onTrackDidChange: vi.fn(() => vi.fn()),
+    nextTrack: vi.fn(),
+    previousTrack: vi.fn(),
   } as any
 }
 
@@ -123,5 +125,15 @@ describe('PlayerStore', () => {
     const unsub = s.onMilkdropChange(() => {})
     unsub()
     expect(unsubscribe).toHaveBeenCalled()
+  })
+
+  it('next and previous go through the Webamp API', () => {
+    const w = makeWebamp({})
+    const s = new PlayerStore(w)
+    s.next()
+    s.previous()
+    expect(w.nextTrack).toHaveBeenCalledTimes(1)
+    expect(w.previousTrack).toHaveBeenCalledTimes(1)
+    expect(w.store.dispatch).not.toHaveBeenCalled()
   })
 })

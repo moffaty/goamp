@@ -38,6 +38,8 @@ function sourceLabel(source: string): string {
       return "YT";
     case "soundcloud":
       return "SC";
+    case "bandcamp":
+      return "BC";
     default:
       return "File";
   }
