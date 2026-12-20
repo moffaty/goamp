@@ -3,6 +3,7 @@ import { wireDismiss } from "../lib/ui-utils";
 import { mountScrobbleSettings } from "../scrobble/ScrobbleSettings";
 import { mountYouTubeSettings } from "./GenrePanel";
 import { mountAudioDevices } from "./AudioDevicePanel";
+import { t, getLang, setLang, LANGS, type Lang } from "../i18n";
 
 export type SettingsTab = "scrobbling" | "youtube" | "audio";
 
@@ -14,9 +15,9 @@ interface TabDef {
 }
 
 const TABS: TabDef[] = [
-  { id: "scrobbling", label: "Scrobbling", mount: mountScrobbleSettings },
-  { id: "youtube", label: "YouTube", mount: mountYouTubeSettings },
-  { id: "audio", label: "Audio output", mount: mountAudioDevices },
+  { id: "scrobbling", label: t("Scrobbling"), mount: mountScrobbleSettings },
+  { id: "youtube", label: t("YouTube"), mount: mountYouTubeSettings },
+  { id: "audio", label: t("Audio output"), mount: mountAudioDevices },
 ];
 
 let panel: HTMLDivElement | null = null;
@@ -50,11 +51,11 @@ export function closeSettings() {
 function createWindow() {
   const win = retroPanel({
     id: "settings-window",
-    title: "Settings",
+    title: t("Settings"),
     width: 400,
     onClose: closeSettings,
     closeId: "settings-close",
-    closeLabel: "Close Settings",
+    closeLabel: t("Close Settings"),
     // Always over the player, where it is easy to find.
     prefer: ["above", "right", "below", "left"],
   });
@@ -63,7 +64,7 @@ function createWindow() {
   const tabs = document.createElement("div");
   tabs.className = "gr-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Settings");
+  tabs.setAttribute("aria-label", t("Settings"));
   win.body.appendChild(tabs);
 
   for (const tab of TABS) {
@@ -85,6 +86,23 @@ function createWindow() {
     pane.hidden = true;
     win.body.appendChild(pane);
   }
+
+  // Language for the whole interface; the window reloads to rebuild every panel.
+  const langRow = document.createElement("label");
+  langRow.className = "gr-row-inline settings-lang";
+  langRow.style.cssText = "margin-top:12px;gap:8px";
+  langRow.innerHTML = `<span class="gr-label" style="white-space:nowrap">${t("Interface language")}</span>`;
+  const select = document.createElement("select");
+  select.id = "settings-lang";
+  select.className = "gr-select";
+  select.style.cssText = "width:auto;flex:none";
+  for (const l of LANGS) select.add(new Option(l.name, l.id, false, l.id === getLang()));
+  select.addEventListener("change", () => {
+    setLang(select.value as Lang);
+    location.reload();
+  });
+  langRow.appendChild(select);
+  win.body.appendChild(langRow);
 
   mountPanel(panel);
   wireDismiss(panel, () => {

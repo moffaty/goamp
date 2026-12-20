@@ -24,6 +24,7 @@ import { isMobile } from './lib/platform'
 import { initWelcome } from './onboarding/welcome'
 import { initLyrics } from './lyrics/LyricsPanel'
 import { initSponsorBlock } from './sponsorblock/skip'
+import { t } from './i18n'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -36,7 +37,7 @@ try {
     __initialWindowLayout: initialWindowLayout(eqOpen),
     initialTracks: [
       {
-        metaData: { artist: 'GOAMP', title: 'Ctrl+Y to search, Ctrl+O to open a folder' },
+        metaData: { artist: 'GOAMP', title: t('Ctrl+Y to search, Ctrl+O to open a folder') },
         // ponytail: 44-byte silent WAV. An empty url makes webamp's <audio>
         // raise MEDIA_ERR_SRC_NOT_SUPPORTED on every cold start; a valid
         // zero-sample source keeps the placeholder row without the error.

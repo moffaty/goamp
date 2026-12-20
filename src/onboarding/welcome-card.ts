@@ -13,6 +13,7 @@
 import { isMobile } from '../lib/platform'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
 import { escapeHtml } from '../lib/ui-utils'
+import { t } from '../i18n'
 
 export const WELCOME_KEY = 'goamp:welcomed'
 export const WELCOME_ID = 'goamp-welcome'
@@ -68,35 +69,35 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
 
   const { panel, body } = retroPanel({
     id: WELCOME_ID,
-    title: 'Welcome to GOAMP',
+    title: t('Welcome to GOAMP'),
     width: WIDTH,
     onClose: () => dismissWelcome(),
     closeId: `${WELCOME_ID}-close`,
-    closeLabel: 'Close welcome',
+    closeLabel: t("Close welcome"),
   })
   panel.setAttribute('role', 'dialog')
-  panel.setAttribute('aria-label', 'Welcome to GOAMP')
+  panel.setAttribute('aria-label', t("Welcome to GOAMP"))
 
   body.innerHTML = `
     <section class="gr-section">
-      <label class="gr-section-title" for="${WELCOME_ID}-query">Find something to play</label>
+      <label class="gr-section-title" for="${WELCOME_ID}-query">${t("Find something to play")}</label>
       <form id="${WELCOME_ID}-search" class="gr-row-inline">
         <input id="${WELCOME_ID}-query" class="gr-input" type="text" autocomplete="off"
-               placeholder="Artist, song or album URL" />
-        <button type="submit" class="gr-btn">Search</button>
+               placeholder="${t("Artist, song or album URL")}" />
+        <button type="submit" class="gr-btn">${t("Search")}</button>
       </form>
     </section>
     <section class="gr-section">
-      <span class="gr-section-title">Or start a radio from styles you like</span>
-      <div class="gr-chips" role="group" aria-label="Styles">
+      <span class="gr-section-title">${t("Or start a radio from styles you like")}</span>
+      <div class="gr-chips" role="group" aria-label="${t("Styles")}">
         ${STARTER_GENRES.map((g) => `<button type="button" class="gr-btn gr-btn--sm" data-genre="${escapeHtml(g)}" aria-pressed="false">${escapeHtml(g)}</button>`).join('')}
       </div>
-      <button id="${WELCOME_ID}-radio" type="button" class="gr-btn gr-btn--primary gr-btn--block">Start radio for my taste</button>
-      <span class="gr-hint">While it plays, rate tracks with L (like), D (dislike) or N (no opinion) and the radio learns.</span>
+      <button id="${WELCOME_ID}-radio" type="button" class="gr-btn gr-btn--primary gr-btn--block">${t("Start radio for my taste")}</button>
+      <span class="gr-hint">${t("While it plays, rate tracks with L (like), D (dislike) or N (no opinion) and the radio learns.")}</span>
       <div id="${WELCOME_ID}-msg" class="gr-msg" role="status"></div>
     </section>
     <div class="gr-row-inline">
-      <span class="gr-meta">Have your own files?</span>
+      <span class="gr-meta">${t("Have your own files?")}</span>
       <button id="${WELCOME_ID}-folder" type="button" class="gr-link">${isMobile() ? 'Open files' : 'Open a folder (Ctrl+O)'}</button>
     </div>
   `
@@ -122,7 +123,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     btn.addEventListener('click', () => {
       const on = btn.getAttribute('aria-pressed') !== 'true'
       if (on && picked().length >= MAX_PICKS) {
-        setTone(msg, `Up to ${MAX_PICKS} styles`, 'muted')
+        setTone(msg, t("Up to {MAX_PICKS} styles", { MAX_PICKS }), 'muted')
         return
       }
       btn.setAttribute('aria-pressed', String(on))
@@ -137,11 +138,11 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     const typed = input.value.trim()
     if (seeds.length === 0 && typed) seeds.push(typed)
     if (seeds.length === 0) {
-      setTone(msg, 'Pick at least one style, or type an artist above', 'muted')
+      setTone(msg, t("Pick at least one style, or type an artist above"), 'muted')
       return
     }
     radioBtn.disabled = true
-    setTone(msg, 'Finding tracks', 'info')
+    setTone(msg, t("Finding tracks"), 'info')
     try {
       await actions.startRadio(seeds)
       dismissWelcome()
