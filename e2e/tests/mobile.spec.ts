@@ -186,9 +186,18 @@ test('GOAMP windows open full width one at a time and back closes the top one', 
   await openPlayer(page)
   const finger = await Finger.on(page)
 
-  await (await openMenu(page, finger)).getByText('Internet Radio', { exact: true }).click()
+  // Tapped with a finger, as on a phone: the tap right after the long press
+  // must reach the menu.
+  const radioItem = (await openMenu(page, finger)).getByText('Internet Radio', { exact: true })
+  await finger.tap(...(await center(page, '#goamp-context-menu [role^=menuitem]:has-text("Internet Radio")')))
+  await expect(radioItem).toBeHidden()
   const radio = page.locator('#radio-panel-overlay')
   await expect(radio).toBeVisible()
+  // Full width although it is 480 skin px wide on desktop (wider than the
+  // screen): the close button stays on screen.
+  const radioBox = (await radio.boundingBox())!
+  expect(radioBox.x + radioBox.width).toBeLessThanOrEqual(412 + 1)
+  await expect(radio.locator('.gen-close')).toBeInViewport()
   // The radio window now covers the player; open search over it from the
   // keyboard, as a window's own link to another window would.
   await page.keyboard.press('Control+y')

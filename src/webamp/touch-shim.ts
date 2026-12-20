@@ -56,13 +56,15 @@ export function installTouchShim(opts: TouchShimOptions = {}): () => void {
     clearTimer()
     start = null
     scrolling = null
+    // Reset first: a tap outside Webamp (on the menu a long press just
+    // opened) must not inherit the last long press and lose its click.
+    longPressed = false
     if (e.touches.length !== 1 || !inWebamp(e.target)) return
     const t = e.touches[0]
     const target = e.target
     start = { x: t.clientX, y: t.clientY, target }
     last = { x: t.clientX, y: t.clientY }
     moved = false
-    longPressed = false
     // Webamp starts a window drag on a touch on a "draggable" frame part.
     if (target.classList.contains('draggable')) e.stopPropagation()
     timer = setTimeout(() => {

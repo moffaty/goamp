@@ -252,6 +252,11 @@ const CSS = `
   transition: background-color 120ms var(--gr-ease);
 }
 .gr-row:hover { background: var(--gr-raised); }
+/* A list is a flex column: without flex: none a long list squeezes its rows
+   to min-height and their lines overlap. */
+.gr-list > .gr-row { flex: none; }
+/* The second line of a row (tags, details) stays one line. */
+.gr-grow > .gr-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gr-row.is-active { color: var(--gr-lcd); background: var(--gr-lcd-bg); }
 .gr-row-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gr-row-meta { color: var(--gr-text-3); font-family: var(--gr-mono); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }

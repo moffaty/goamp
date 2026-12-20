@@ -64,15 +64,20 @@ interface WebampStore {
   subscribe(listener: () => void): () => void
 }
 
+/**
+ * The screen size in CSS px. Not innerWidth: a phone browser widens that to
+ * fit anything wider than the screen.
+ */
+function screenSize(win: Window): { width: number; height: number } {
+  const el = win.document.documentElement
+  return { width: el.clientWidth || win.innerWidth, height: el.clientHeight || win.innerHeight }
+}
+
 /** The visible page in the coordinates of Webamp's window layer, skin px. */
 function roomOf(layer: HTMLElement, zoom: number, win: Window): Room {
   const r = layer.getBoundingClientRect()
-  return {
-    x: -r.left / zoom,
-    y: -r.top / zoom,
-    width: win.innerWidth / zoom,
-    height: win.innerHeight / zoom,
-  }
+  const { width, height } = screenSize(win)
+  return { x: -r.left / zoom, y: -r.top / zoom, width: width / zoom, height: height / zoom }
 }
 
 /**
@@ -90,7 +95,7 @@ export function applyMobileLayout(
   const eqShaded = () => Boolean(store?.getState()?.windows?.genWindows?.equalizer?.shade)
 
   const layout = () => {
-    const zoom = mobileZoom(win.innerWidth, win.devicePixelRatio)
+    const zoom = mobileZoom(screenSize(win).width, win.devicePixelRatio)
     el.style.zoom = String(zoom)
     const layer = el.querySelector<HTMLElement>('.window')?.parentElement?.parentElement
     if (!store || !layer) return
