@@ -8,7 +8,7 @@ import {
   type PlaylistTrack,
 } from "../lib/tauri-ipc";
 import { extractAudio, extractAudioUrl } from "../youtube/youtube-service";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { localAudioSrc } from "../lib/audio-src";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
@@ -145,19 +145,19 @@ async function playTracks(tracks: PlaylistTrack[]) {
           const filePath = t.source_id.startsWith("/") || t.source_id.includes(":\\")
             ? t.source_id
             : await extractAudio(t.source_id);
-          url = convertFileSrc(filePath);
+          url = localAudioSrc(filePath);
         } catch {
           url = "";
         }
       } else if (t.source === "soundcloud") {
         try {
           const filePath = await extractAudioUrl(t.source_id);
-          url = convertFileSrc(filePath);
+          url = localAudioSrc(filePath);
         } catch {
           url = "";
         }
       } else {
-        url = convertFileSrc(t.source_id);
+        url = localAudioSrc(t.source_id);
       }
       return {
         metaData: { artist: t.artist || "Unknown", title: t.title },

@@ -22,6 +22,7 @@ import { initRecommendationPanel } from '../../recommendations/RecommendationPan
 import { checkForUpdates } from '../../updater/UpdateNotification'
 import { renderMoodTabs } from '../../webamp/bridge'
 import { isMobile } from '../../lib/platform'
+import { syncExternalPauses } from '../../webamp/media-element-sync'
 import type { WebampRenderer } from './WebampRenderer'
 import type Webamp from 'webamp'
 
@@ -71,6 +72,15 @@ export class WebampUIFeature implements IFeature {
     if (!mobile) {
       setupWindowDrag()
       this.cleanups.push(setupClickThrough())
+    } else {
+      // The WebView pauses and resumes the audio itself on audio-focus
+      // changes (calls, other players); keep Webamp's state in step.
+      this.cleanups.push(
+        syncExternalPauses({
+          getStatus: () => store.getStatus(),
+          dispatch: (a) => store.dispatch(a),
+        }),
+      )
     }
 
     // Track analytics on track start
@@ -83,8 +93,36 @@ export class WebampUIFeature implements IFeature {
         const title = t.title.slice(0, 100)
         analyticsTrack('track_info', { artist, title, source: t.source })
         invoke('update_tray_tooltip', { text: `${artist} — ${title}` }).catch(() => {})
-        invoke('update_media_metadata', { title, artist }).catch(() => {})
+        // artwork and durationMs feed the Android notification; desktop ignores them.
+        invoke('update_media_metadata', {
+          title,
+          artist,
+          artwork: t.cover?.startsWith('http') ? t.cover : null,
+          durationMs: (t.duration || store.getCurrentDuration()) * 1000 || null,
+        }).catch(() => {})
         invoke('update_media_playback', { playing: true }).catch(() => {})
+      }),
+    )
+
+    // Pause and play from the player itself: the Android notification follows
+    // them (and its service stops being foreground while paused).
+    this.cleanups.push(
+      store.onStatusChange((status) => {
+        invoke('update_media_playback', {
+          playing: status === 'PLAYING',
+          positionMs: Math.round(store.getTimeElapsed() * 1000),
+        }).catch(() => {})
+      }),
+    )
+    // The notification's progress bar needs the length, which Webamp learns
+    // only once the audio has loaded.
+    this.cleanups.push(
+      store.onDurationChange((seconds) => {
+        invoke('update_media_playback', {
+          playing: store.getStatus() === 'PLAYING',
+          positionMs: Math.round(store.getTimeElapsed() * 1000),
+          durationMs: Math.round(seconds * 1000),
+        }).catch(() => {})
       }),
     )
 
@@ -93,6 +131,10 @@ export class WebampUIFeature implements IFeature {
     webview.listen<string>('media-action', ({ payload }) => {
       switch (payload) {
         case 'play':
+          // An explicit play (notification, headset, end of a call) never pauses.
+          store.dispatch({ type: 'PLAY' })
+          invoke('update_media_playback', { playing: true }).catch(() => {})
+          break
         case 'play_pause': {
           const st = store.getStatus()
           store.dispatch({ type: st === 'PLAYING' ? 'PAUSE' : 'PLAY' })
@@ -103,8 +145,10 @@ export class WebampUIFeature implements IFeature {
           store.dispatch({ type: 'PAUSE' })
           invoke('update_media_playback', { playing: false }).catch(() => {})
           break
-        case 'next': store.dispatch({ type: 'PLAY_TRACK', id: 'NEXT' }); break
-        case 'prev': store.dispatch({ type: 'PLAY_TRACK', id: 'PREV' }); break
+        // Webamp has no PLAY_TRACK "NEXT": that set the current track to the
+        // string "NEXT". Its own API moves through the playlist.
+        case 'next': store.next(); break
+        case 'prev': store.previous(); break
         case 'stop':
           store.dispatch({ type: 'STOP' })
           invoke('update_media_playback', { playing: false }).catch(() => {})

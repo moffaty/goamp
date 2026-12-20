@@ -41,6 +41,14 @@ export class PlayerStore {
     return this.state?.media?.timeElapsed ?? 0
   }
 
+  /** Length of the current track in seconds, or 0 while it is unknown. */
+  getCurrentDuration(): number {
+    const id = this.getCurrentTrackId()
+    if (id == null) return 0
+    // Webamp keeps track details in state.tracks, keyed by the playlist id.
+    return this.state?.tracks?.[id]?.duration ?? 0
+  }
+
   getTracks(): RawTrack[] {
     const tracks = this.state?.playlist?.tracks ?? {}
     const order: string[] = this.state?.playlist?.trackOrder ?? []
@@ -52,6 +60,16 @@ export class PlayerStore {
   /** Id of the currently selected/playing track, or null. */
   getCurrentTrackId(): string | null {
     return this.state?.playlist?.currentTrack ?? null
+  }
+
+  /** Skip to the next track (media keys, the Android notification). */
+  next(): void {
+    this.webamp.nextTrack()
+  }
+
+  /** Go back to the previous track. */
+  previous(): void {
+    this.webamp.previousTrack()
   }
 
   dispatch(action: PlayerAction): void {
@@ -98,6 +116,15 @@ export class PlayerStore {
     return this.store?.subscribe(() => {
       const current = this.getStatus()
       if (current !== last) { last = current; cb(current) }
+    }) ?? (() => {})
+  }
+
+  /** Calls back when the current track's length becomes known or changes. */
+  onDurationChange(cb: (seconds: number) => void): () => void {
+    let last = this.getCurrentDuration()
+    return this.store?.subscribe(() => {
+      const current = this.getCurrentDuration()
+      if (current !== last) { last = current; if (current > 0) cb(current) }
     }) ?? (() => {})
   }
 

@@ -48,8 +48,8 @@ fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     dir
 }
 
-#[cfg(desktop)]
-/// Directory for managed binaries (yt-dlp etc)
+/// Directory for managed binaries (yt-dlp etc); on Android, the updated
+/// yt-dlp zipapp.
 pub(crate) fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let dir = app
         .path()
@@ -60,9 +60,10 @@ pub(crate) fn bin_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     dir
 }
 
-#[cfg(desktop)]
 pub(crate) fn ytdlp_filename() -> &'static str {
-    if cfg!(target_os = "windows") {
+    if cfg!(target_os = "android") {
+        "yt-dlp.pyz"
+    } else if cfg!(target_os = "windows") {
         "yt-dlp.exe"
     } else {
         "yt-dlp"
@@ -77,6 +78,61 @@ static RESOLVED_YTDLP: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new
 #[cfg(desktop)]
 pub(crate) fn forget_resolved_ytdlp() {
     *RESOLVED_YTDLP.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Android: the zipapp chosen for this run ( = the bundled copy).
+#[cfg(not(desktop))]
+static RESOLVED_ZIPAPP: std::sync::Mutex<Option<Option<PathBuf>>> = std::sync::Mutex::new(None);
+
+#[cfg(not(desktop))]
+pub(crate) fn forget_resolved_ytdlp() {
+    *RESOLVED_ZIPAPP.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Android: the zipapp an update installed in , with its version.
+#[cfg(not(desktop))]
+pub(crate) fn managed_zipapp<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<(PathBuf, String)> {
+    let p = bin_dir(app).join(ytdlp_filename());
+    let v = crate::ytdlp_update::zipapp_version(&p)?;
+    Some((p, v))
+}
+
+/// Android: which yt-dlp the embedded Python imports, the updated zipapp or
+/// the bundled package (), whichever is newer.
+#[cfg(not(desktop))]
+async fn resolve_zipapp<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
+    if let Some(chosen) = RESOLVED_ZIPAPP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return chosen;
+    }
+    let bundled = crate::android::ytdlp_bundled_version(app).await.ok();
+    let chosen = crate::ytdlp_update::choose_zipapp(bundled.as_deref(), managed_zipapp(app));
+    *RESOLVED_ZIPAPP.lock().unwrap_or_else(|e| e.into_inner()) = Some(chosen.clone());
+    chosen
+}
+
+/// Android: run yt-dlp in the embedded Python through the GOAMP plugin.
+#[cfg(not(desktop))]
+async fn exec_ytdlp<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    args: &[&str],
+) -> Result<std::process::Output, String> {
+    let zipapp = resolve_zipapp(app).await;
+    eprintln!("[GOAMP] yt-dlp (embedded, {:?}): {:?}", zipapp, args);
+    let output =
+        crate::android::ytdlp(app, args, zipapp.map(|p| p.to_string_lossy().to_string())).await?;
+    if !output.status.success() {
+        eprintln!(
+            "[GOAMP] yt-dlp stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(output)
 }
 
 #[cfg(desktop)]
@@ -209,7 +265,6 @@ async fn exec_ytdlp<R: tauri::Runtime>(
     Ok(output)
 }
 
-#[cfg(desktop)]
 async fn run_ytdlp<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     args: &[&str],
@@ -226,21 +281,6 @@ async fn run_ytdlp<R: tauri::Runtime>(
     }
 
     Ok(output)
-}
-
-/// What YouTube commands answer on a platform that cannot run yt-dlp yet.
-#[cfg(not(desktop))]
-pub(crate) const YTDLP_UNAVAILABLE: &str =
-    "YouTube and SoundCloud are not available on Android yet";
-
-/// Android cannot run the yt-dlp binary; stage 2 of android-build runs it
-/// in-process instead. Until then every command that needs it fails clearly.
-#[cfg(not(desktop))]
-async fn run_ytdlp<R: tauri::Runtime>(
-    _app: &tauri::AppHandle<R>,
-    _args: &[&str],
-) -> Result<std::process::Output, String> {
-    Err(YTDLP_UNAVAILABLE.to_string())
 }
 
 #[tauri::command]
@@ -503,6 +543,17 @@ async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
     Some(dest.to_string_lossy().to_string())
 }
 
+/// Where `download_track` saves files: the OS Downloads folder on desktop;
+/// on Android GOAMP's own storage (`files/Music`), which needs no storage
+/// permission and plays offline. "Export to Music" copies a file out of it.
+pub(crate) fn downloads_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
+    #[cfg(not(desktop))]
+    let dir = app.path().app_data_dir().map(|d| d.join("Music"));
+    #[cfg(desktop)]
+    let dir = app.path().download_dir();
+    dir.unwrap_or_else(|_| std::env::temp_dir().join("goamp"))
+}
+
 /// Download a track's audio to the OS Downloads folder as `Artist - Title.ext`.
 /// `url` is any yt-dlp page URL, or a bare YouTube video id. `track_id` is the
 /// P2P content id to seed under (empty = don't seed). Returns the saved path.
@@ -520,10 +571,7 @@ pub async fn download_track<R: tauri::Runtime>(
         format!("https://www.youtube.com/watch?v={}", url)
     };
 
-    let dir = app
-        .path()
-        .download_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("goamp"));
+    let dir = downloads_dir(&app);
     let _ = fs::create_dir_all(&dir);
 
     let stem = sanitize_filename(&artist, &title);
