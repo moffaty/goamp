@@ -55,6 +55,8 @@ function createWindow() {
     onClose: closeSettings,
     closeId: "settings-close",
     closeLabel: "Close Settings",
+    // Always over the player, where it is easy to find.
+    prefer: ["above", "right", "below", "left"],
   });
   panel = win.panel;
 

@@ -19,6 +19,7 @@ import type Webamp from "webamp";
 import type { UIRegistry } from "../core/UIRegistry";
 import { retroIcon } from "./retro";
 import { ensureRetroStyles } from "./retro-ui";
+import { applySkinColors, ensureSkinStyles } from "./skin-window";
 import { bindShortcuts } from "./shortcuts";
 import { isMobile } from "../lib/platform";
 let menu: HTMLDivElement | null = null;
@@ -122,6 +123,8 @@ let scopeSubmenu: HTMLDivElement | null = null;
 function showScopeSubmenu(items: SubMenuItem[]): void {
   if (scopeSubmenu) scopeSubmenu.remove();
   scopeSubmenu = document.createElement("div");
+  scopeSubmenu.classList.add("goamp-skin-colors");
+  applySkinColors(scopeSubmenu);
   scopeSubmenu.style.cssText = `
     position: fixed; z-index: 20001; padding: 4px 0;
     background: var(--gr-face); border: 2px solid;
@@ -392,8 +395,9 @@ function showGoampMenu(x: number, y: number) {
   menu = document.createElement("div");
   menu.id = "goamp-context-menu";
   menu.setAttribute("role", "menu");
-  // Same face, bevel and type as the panel windows (retro-ui.ts).
+  // Same face, bevel and type as the panel windows, in the skin's colors.
   ensureRetroStyles();
+  ensureSkinStyles();
   menu.style.cssText = `
     position: fixed; z-index: 20000;
     background: var(--gr-face); border: 2px solid;
@@ -402,6 +406,8 @@ function showGoampMenu(x: number, y: number) {
     font-family: var(--gr-font); font-size: 12px; line-height: 16px;
     box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
   `;
+  menu.classList.add("goamp-skin-colors");
+  applySkinColors(menu);
 
   let first = true;
   for (const item of shown) {

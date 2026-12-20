@@ -23,6 +23,8 @@ import {
   overlaps,
   skinFrameHtml,
   snapToAny,
+  FOLLOW_EVENT,
+  type Side,
   webampLayer,
   windowBoxes,
 } from './skin-window'
@@ -391,6 +393,8 @@ export function retroPanel(opts: {
   closeLabel?: string
   /** Extra classes for the body, like `gr-body--flush`. */
   bodyClass?: string
+  /** Open beside the main window on these sides, in order, every time. */
+  prefer?: Side[]
 }): RetroPanel {
   ensureRetroStyles()
   // Once Webamp has rendered, panels are drawn by the skin and live beside
@@ -485,6 +489,8 @@ function skinPanel(
     closeId?: string
     closeLabel?: string
     bodyClass?: string
+    /** Open beside the main window on these sides, in order, every time. */
+    prefer?: Side[]
   },
   layer: HTMLElement,
 ): RetroPanel {
@@ -511,6 +517,12 @@ function skinPanel(
     root.style.transform = `translate(${pos.x}px, ${pos.y}px)`
   }
   moveTo(pos)
+  // Docked to the main window: go where it goes.
+  root.addEventListener(FOLLOW_EVENT, (e) => {
+    const { dx, dy } = (e as CustomEvent<{ dx: number; dy: number }>).detail
+    moveTo({ x: pos.x + dx, y: pos.y + dy })
+    saveSkinPos(opts.id, pos)
+  })
 
   const close = panel.querySelector<HTMLButtonElement>('.gen-close')!
   close.addEventListener('mousedown', (e) => e.stopPropagation())
@@ -551,16 +563,25 @@ function skinPanel(
       here.x + size.width <= room.x + room.width &&
       here.y + Math.min(size.height, room.height) <= room.y + room.height
     const seen = loadSkinPos(opts.id) !== null
-    if (seen && onScreen && !taken.some((t) => overlaps(here, t))) return
-    const spot = freeSpot(size, taken, room)
+    if (!opts.prefer && seen && onScreen && !taken.some((t) => overlaps(here, t))) return
+    const spot = freeSpot(size, taken, room, opts.prefer)
     if (spot) moveTo(spot)
     else if (!onScreen) moveTo({ x: Math.max(room.x, 0), y: Math.max(room.y, 0) })
   }
   let shown = false
+  // Placed by us, not moved by hand since: content that loads later and makes
+  // the window taller gets it placed again, so it does not grow over others.
+  let autoPlaced = false
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      if (autoPlaced && panel.style.display !== 'none') place()
+    }).observe(panel)
+  }
   new MutationObserver(() => {
     const visible = panel.style.display !== 'none'
     if (visible && !shown) {
       place()
+      autoPlaced = true
       bringToFront(panel)
       if (mobile) mobileStack.push({ id: opts.id, close: opts.onClose })
     } else if (!visible && shown && mobile) {
@@ -595,6 +616,7 @@ function skinPanel(
     const up = () => {
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
+      autoPlaced = false
       saveSkinPos(opts.id, pos)
     }
     window.addEventListener('mousemove', move)

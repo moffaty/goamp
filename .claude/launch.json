@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "goamp-preview",
+      "runtimeExecutable": "wsl",
+      "runtimeArgs": [
+        "--cd", "/home/moffaty/projects/goamp",
+        "-e", "bash", "-c",
+        "export PATH=/home/moffaty/.nvm/versions/node/v24.19.0/bin:$PATH && exec node_modules/.bin/vite --config vite.e2e.config.ts --port 5200"
+      ],
+      "port": 5200
+    }
+  ]
+}
