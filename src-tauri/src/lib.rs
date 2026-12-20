@@ -24,6 +24,7 @@ mod node_client;
 mod radio;
 mod recommend;
 mod scrobble;
+mod sponsorblock;
 mod survey;
 mod sybil;
 mod taste_profile;
@@ -213,6 +214,7 @@ pub fn run() {
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
             lyrics::get_lyrics,
+            sponsorblock::get_skip_segments,
             #[cfg(desktop)]
             node::node_stop,
         ])

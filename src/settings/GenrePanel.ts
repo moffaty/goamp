@@ -1,3 +1,4 @@
+import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
 import {
   listGenres,
   getTracksByGenre,
@@ -192,6 +193,16 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     </section>
 
     <section class="gr-section">
+      <label class="gr-row gr-check">
+        <input id="yt-sponsorblock" type="checkbox" />
+        <span class="gr-check-text">
+          <span>Skip non-music parts</span>
+          <span class="gr-hint">Jumps over talking, sponsor reads and subscribe reminders that SponsorBlock users marked in the video</span>
+        </span>
+      </label>
+    </section>
+
+    <section class="gr-section">
       <span class="gr-section-title">Import a playlist</span>
       <div class="gr-row-inline">
         <input id="yt-playlist-url" class="gr-input" type="text" placeholder="Playlist URL" />
@@ -200,6 +211,10 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
       <div id="yt-import-msg" class="gr-msg"></div>
     </section>
   `;
+
+  const skip = ytSettingsPanel.querySelector<HTMLInputElement>("#yt-sponsorblock")!;
+  skip.checked = isSkipEnabled();
+  skip.addEventListener("change", () => setSkipEnabled(skip.checked));
 
   // Cookies browse
   ytSettingsPanel.querySelector("#yt-cookies-browse")!.addEventListener("click", async () => {

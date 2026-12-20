@@ -40,6 +40,12 @@ const ROUTES: &[(&str, &str)] = &[
     ),
     // ListenBrainz listen submission — driven by the queue-flush scenario.
     ("/submit-listens", r#"{"status":"ok"}"#),
+    // SponsorBlock hash-prefix lookup — driven by `get_skip_segments`. The
+    // answer holds another video sharing the prefix, which must be dropped.
+    (
+        "/skipSegments",
+        r#"[{"videoID":"other123456","segments":[{"segment":[1.0,2.0],"category":"sponsor","actionType":"skip"}]},{"videoID":"kJQP7kiw5Fk","segments":[{"segment":[0.0,21.8],"category":"music_offtopic","actionType":"skip","UUID":"a"},{"segment":[249.4,281.5],"category":"music_offtopic","actionType":"skip","UUID":"b"}]}]"#,
+    ),
     (
         "/get",
         r#"{"id":1,"trackName":"Teardrop","artistName":"Massive Attack","albumName":"Mezzanine","duration":330.0,"instrumental":false,"plainLyrics":"Stand line one\nStand line two","syncedLyrics":"[00:12.00]Stand line one\n[00:16.50]Stand line two"}"#,
@@ -182,6 +188,7 @@ pub fn ensure() {
             "GOAMP_YTDLP_RELEASE_URL",
             "GOAMP_YTDLP_API_URL",
             "GOAMP_LRCLIB_URL",
+            "GOAMP_SPONSORBLOCK_URL",
         ] {
             std::env::set_var(var, &addr);
         }

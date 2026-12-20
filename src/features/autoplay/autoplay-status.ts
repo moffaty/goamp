@@ -37,8 +37,13 @@ function ensureEl(): HTMLElement {
  * refill is in progress); otherwise it auto-hides after a few seconds.
  */
 export function showAutoplayStatus(text: string, sticky = false): void {
+  showStatus(`Autoplay: ${text}`, sticky)
+}
+
+/** Show a message in the status line, without the autoplay prefix. */
+export function showStatus(text: string, sticky = false): void {
   const e = ensureEl()
-  e.textContent = `Autoplay: ${text}`
+  e.textContent = text
   e.style.display = 'block'
   if (hideTimer) {
     clearTimeout(hideTimer)
