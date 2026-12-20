@@ -389,7 +389,7 @@ export function ensureSkinStyles(): void {
   --gr-lo: color-mix(in srgb, var(--skin-bg) 50%, black);
   --gr-text: var(--skin-text);
   /* Text in the skin's two playlist colors only, as Webamp draws it:
-     normal for everything, current for what stands out. */
+     normal for all text, current only for what is current or chosen. */
   --gr-text-2: var(--skin-text);
   --gr-text-3: var(--skin-text);
   --gr-lcd-bg: color-mix(in srgb, var(--skin-bg) 80%, black);
@@ -397,7 +397,7 @@ export function ensureSkinStyles(): void {
   --gr-lcd-dim: color-mix(in srgb, var(--skin-current) 45%, var(--skin-bg));
   --gr-error: var(--skin-current);
 }
-#webamp .goamp-skin-window .gr-section-title { color: var(--skin-current); }
+#webamp .goamp-skin-window .gr-tab.is-active { color: var(--skin-current); }
 /* Only what is not text yet, or cannot be used, is dimmed. */
 #webamp .goamp-skin-window .gr-input::placeholder,
 #webamp .goamp-skin-window .gr-btn:disabled { color: color-mix(in srgb, var(--skin-text) 55%, var(--skin-bg)); }
