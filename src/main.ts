@@ -23,6 +23,7 @@ import { installTouchShim } from './webamp/touch-shim'
 import { isMobile } from './lib/platform'
 import { initWelcome } from './onboarding/welcome'
 import { initLyrics } from './lyrics/LyricsPanel'
+import { initSponsorBlock } from './sponsorblock/skip'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
 installGlobalErrorHandlers()
@@ -79,6 +80,7 @@ try {
   // First run: after the session restore, so a restored playlist skips it.
   initWelcome(webamp, transport)
   initLyrics(webamp)
+  initSponsorBlock(webamp)
 
   track('app_launched')
 } catch (e) {

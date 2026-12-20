@@ -72,6 +72,8 @@ pub const GATE_COMMANDS: &[&str] = &[
     "scrobble_flush_queue",
     // Lyrics: reads LRCLIB (the stand's `/get` route) and caches in `Db`.
     "get_lyrics",
+    // SponsorBlock: reads the stand's `/skipSegments` route, caches in `Db`.
+    "get_skip_segments",
 ];
 
 /// A mock app carrying the gate's commands and a fresh in-memory database.
@@ -126,6 +128,7 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::scrobble::scrobble_get_status,
         crate::scrobble::scrobble_flush_queue,
         crate::lyrics::get_lyrics,
+        crate::sponsorblock::get_skip_segments,
         // Not a `GATE_COMMANDS` entry — registered so
         // `resolve_track_id_reaches_the_stand_and_records_the_mbid`
         // (`track_id.rs`) can drive it over real IPC to prove the stand

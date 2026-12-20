@@ -77,6 +77,8 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
                 "duration": 330.0,
             }),
         ),
+        // --- SponsorBlock (via the stand; caches its answer in `Db`) ---
+        ("get_skip_segments", json!({ "videoId": "kJQP7kiw5Fk" })),
     ]
 }
 

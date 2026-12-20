@@ -158,6 +158,18 @@
     }
   ],
   "get_seed_enabled": false,
+  "get_skip_segments": [
+    {
+      "category": "music_offtopic",
+      "end": 21.8,
+      "start": 0
+    },
+    {
+      "category": "music_offtopic",
+      "end": 281.5,
+      "start": 249.4
+    }
+  ],
   "get_top_tracks_cmd": [
     {
       "artist": "Portishead",

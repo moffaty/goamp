@@ -33,6 +33,9 @@
     "playlistId": "seed-playlist"
   },
   "get_seed_enabled": {},
+  "get_skip_segments": {
+    "videoId": "kJQP7kiw5Fk"
+  },
   "get_top_tracks_cmd": {
     "limit": 50,
     "period": "all"
