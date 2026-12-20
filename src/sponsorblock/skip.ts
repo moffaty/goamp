@@ -6,6 +6,7 @@
  * a segment once per play, so seeking back into it plays it.
  */
 
+import { t } from '../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import type Webamp from 'webamp'
 import { showStatus } from '../features/autoplay/autoplay-status'
@@ -102,6 +103,6 @@ export function initSponsorBlock(webamp: Webamp): () => void {
     const length = Number(state.media.length ?? track?.duration ?? 0)
     const target = length > 0 ? Math.min(seg.end, length - 0.25) : seg.end
     if (target > pos) webamp.seekForward(target - pos)
-    showStatus(`Skipped: ${LABELS[seg.category] ?? seg.category}`)
+    showStatus(t("Skipped: {v}", { v: LABELS[seg.category] ?? seg.category }))
   })
 }

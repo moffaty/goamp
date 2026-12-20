@@ -36,6 +36,7 @@ function skinVars(): ReturnType<typeof getSkinColors> {
   };
 }
 import type Webamp from "webamp";
+import { t } from "../i18n";
 
 let overlay: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
@@ -76,11 +77,11 @@ function openOverlay() {
 
   const win = retroPanel({
     id: "yt-search-overlay",
-    title: "Search",
+    title: t("Search"),
     width: 460,
     onClose: () => closeOverlay(),
     closeId: "yt-search-close",
-    closeLabel: "Close search",
+    closeLabel: t("Close search"),
     bodyClass: "gr-body--flush",
   });
   overlay = win.panel;
@@ -93,8 +94,8 @@ function openOverlay() {
   win.body.innerHTML = `
     <div class="yt-search-container">
       <div class="yt-source-tabs" style="border-color:${c.fg}">
-        <div class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">YouTube</div>
-        <div class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">SoundCloud</div>
+        <div class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">${t("YouTube")}</div>
+        <div class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">${t("SoundCloud")}</div>
       </div>
       <div class="yt-search-header" style="border-color:${c.fg}">
         <div class="yt-search-icon">
@@ -139,7 +140,7 @@ function openOverlay() {
       if (results) results.innerHTML = "";
       document.getElementById("yt-pagination")?.remove();
       const status = document.getElementById("yt-search-status");
-      if (status) status.textContent = "Press Enter to search";
+      if (status) status.textContent = t("Press Enter to search");
     });
   });
 
@@ -220,7 +221,7 @@ async function doSearch(query: string) {
     return doImport(currentQuery, status, results);
   }
 
-  status.innerHTML = `<span class="yt-loading">Searching</span>`;
+  status.innerHTML = `<span class="yt-loading">${t("Searching")}</span>`;
   results.innerHTML = "";
   allResults = [];
 
@@ -241,7 +242,7 @@ async function doSearch(query: string) {
 }
 
 async function doImport(url: string, status: HTMLElement, results: HTMLElement) {
-  status.innerHTML = `<span class="yt-loading">Loading link</span>`;
+  status.innerHTML = `<span class="yt-loading">${t("Loading link")}</span>`;
   results.innerHTML = "";
   allResults = [];
 
@@ -303,7 +304,7 @@ async function ensureResultsForPage(page: number): Promise<boolean> {
   if (allResults.length >= needed) return true;
 
   const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">Loading</span>`;
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Loading")}</span>`;
 
   try {
     const items = await searchYoutube(currentQuery, needed, currentSource);
@@ -401,7 +402,7 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
         showPage(container, page + 1, "right");
       } else {
         const status = document.getElementById("yt-search-status");
-        if (status) status.textContent = "No more results";
+        if (status) status.textContent = t("No more results");
       }
     });
     nav.appendChild(next);
@@ -607,7 +608,7 @@ async function showPlaylistSubmenu(
     const playlists = await listPlaylists();
     if (playlists.length === 0) {
       const empty = document.createElement("div");
-      empty.textContent = "No playlists";
+      empty.textContent = t("No playlists");
       empty.style.cssText = `padding:4px 10px;color:${c.fg};font-style:italic`;
       sub.appendChild(empty);
     } else {
@@ -622,7 +623,7 @@ async function showPlaylistSubmenu(
     }
   } catch {
     const err = document.createElement("div");
-    err.textContent = "Error loading playlists";
+    err.textContent = t("Error loading playlists");
     err.style.cssText = `padding:4px 10px;color:red`;
     sub.appendChild(err);
   }
@@ -636,7 +637,7 @@ async function showPlaylistSubmenu(
 
 async function downloadAndAddToPlaylist(item: YoutubeResult, playlistId: string) {
   const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 
   try {
     const filePath = await extractForItem(item);
@@ -673,7 +674,7 @@ function playNow(item: YoutubeResult) {
 
 async function saveToDisk(item: YoutubeResult) {
   const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
   try {
     const path = await downloadTrack(item);
     const name = path.split(/[\\/]/).pop() ?? path;
@@ -692,7 +693,7 @@ async function playNextItem(item: YoutubeResult) {
     if (item.source === "youtube") {
       url = convertFileSrc(item.id, "goampaudio"); // lazy — downloads when it starts
     } else {
-      if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+      if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
       url = convertFileSrc(await extractForItem(item));
     }
     playNext(webampRef, { url, duration: item.duration, metaData: { artist: item.channel, title: item.title } });
@@ -706,7 +707,7 @@ async function playNextItem(item: YoutubeResult) {
 
 async function addToWebampQueue(item: YoutubeResult) {
   const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 
   try {
     const filePath = await extractForItem(item);
@@ -740,7 +741,7 @@ async function addToWebampQueue(item: YoutubeResult) {
 async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
   const status = document.getElementById("yt-search-status");
   row.classList.add("yt-downloading");
-  if (status) status.innerHTML = `<span class="yt-loading">Downloading</span> ${escapeHtml(item.title)}`;
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 
   try {
     const filePath = await extractForItem(item);

@@ -22,6 +22,7 @@ import { ensureRetroStyles } from "./retro-ui";
 import { applySkinColors, ensureSkinStyles } from "./skin-window";
 import { bindShortcuts } from "./shortcuts";
 import { isMobile } from "../lib/platform";
+import { t } from "../i18n";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
@@ -92,29 +93,29 @@ export function buildSignalMenuItems(
   if (activeMood) {
     return [
       {
-        label: "More like this",
+        label: t("More like this"),
         icon: "up",
         action: () =>
           showScopeSubmenu([
-            { label: `In ${activeMood} only`, action: () => boost(`mood:${activeMood}`) },
-            { label: "Globally (all moods)", action: () => boost("global") },
+            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeMood}`) },
+            { label: t("Globally (all moods)"), action: () => boost("global") },
           ]),
       },
       {
-        label: "Not for me",
+        label: t("Not for me"),
         icon: "down",
         action: () =>
           showScopeSubmenu([
-            { label: `In ${activeMood} only`, action: () => block(`mood:${activeMood}`) },
-            { label: "Globally (all moods)", action: () => block("global") },
+            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeMood}`) },
+            { label: t("Globally (all moods)"), action: () => block("global") },
           ]),
       },
     ];
   }
 
   return [
-    { label: "More like this", icon: "up", action: () => boost("global") },
-    { label: "Not for me", icon: "down", action: () => block("global") },
+    { label: t("More like this"), icon: "up", action: () => boost("global") },
+    { label: t("Not for me"), icon: "down", action: () => block("global") },
   ];
 }
 
@@ -226,7 +227,7 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
     const r = btn.getBoundingClientRect();
     showGoampMenu(r.left, r.bottom + 2);
   }, true);
-  document.querySelector("#webamp #option")?.setAttribute("title", "GOAMP menu");
+  document.querySelector("#webamp #option")?.setAttribute("title", t("GOAMP menu"));
 
   // Close on click outside
   document.addEventListener("mousedown", (e) => {
@@ -258,52 +259,52 @@ export function shortcutCommands(): MenuItem[] {
 
 function allShortcutCommands(): MenuItem[] {
   return [
-    { label: "Search", shortcut: "Ctrl+Y", action: () => toggleSearchOverlay(), section: "Listen" },
-    { label: "Internet Radio", shortcut: "Ctrl+I", action: () => toggleRadioPanel() },
-    { label: "Genres", shortcut: "Ctrl+G", action: () => toggleGenrePanel() },
-    { label: "Recommendations", shortcut: "Ctrl+E", action: () => toggleRecommendationPanel() },
-    { label: "Playlists", shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
+    { label: t("Search"), shortcut: "Ctrl+Y", action: () => toggleSearchOverlay(), section: t("Listen") },
+    { label: t("Internet Radio"), shortcut: "Ctrl+I", action: () => toggleRadioPanel() },
+    { label: t("Genres"), shortcut: "Ctrl+G", action: () => toggleGenrePanel() },
+    { label: t("Recommendations"), shortcut: "Ctrl+E", action: () => toggleRecommendationPanel() },
+    { label: t("Playlists"), shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
     {
-      label: "Open Folder",
+      label: t("Open Folder"),
       shortcut: "Ctrl+O",
       action: () => { if (webampRef) openFolder(webampRef); },
       icon: "folder",
-      section: "Files",
+      section: t("Files"),
       // Android's picker gives no folder path to scan (stage 1: files only).
       desktopOnly: true,
     },
     {
-      label: "Open Files",
+      label: t("Open Files"),
       shortcut: "Ctrl+Shift+O",
       action: () => { if (webampRef) openFiles(webampRef); },
       icon: "folder",
       // The first Files item on a phone, where Open Folder is hidden.
       section: isMobile() ? "Files" : undefined,
     },
-    { label: "Visualizer", shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: "View" },
-    { label: "Visualizer Presets", shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
-    { label: "Lyrics", shortcut: "Ctrl+L", action: () => toggleLyricsPanel() },
+    { label: t("Visualizer"), shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: t("View") },
+    { label: t("Visualizer Presets"), shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
+    { label: t("Lyrics"), shortcut: "Ctrl+L", action: () => toggleLyricsPanel() },
     {
-      label: "Load Skin",
+      label: t("Load Skin"),
       shortcut: "Ctrl+S",
       action: () => { if (webampRef) loadSkin(webampRef); },
     },
     {
-      label: "Audio Devices",
+      label: t("Audio Devices"),
       shortcut: "Ctrl+D",
       action: () => toggleSettings("audio"),
-      section: "Settings",
+      section: t("Settings"),
       // Android routes audio itself; the WebView cannot pick an output.
       desktopOnly: true,
     },
     {
-      label: "Scrobbling",
+      label: t("Scrobbling"),
       shortcut: "Ctrl+Shift+L",
       action: () => toggleSettings("scrobbling"),
-      section: isMobile() ? "Settings" : undefined,
+      section: isMobile() ? t("Settings") : undefined,
     },
-    { label: "YouTube Settings", shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
-    { label: "Feature Flags", shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
+    { label: t("YouTube Settings"), shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
+    { label: t("Feature Flags"), shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
   ];
 }
 
@@ -313,14 +314,14 @@ function showGoampMenu(x: number, y: number) {
   const onTop = isOnTop();
   const autoplayEnabled = isAutoplayEnabled();
   const commands = allShortcutCommands();
-  const pick = (label: string) => commands.find((c) => c.label === label)!;
+  const pick = (label: string) => commands.find((c) => c.label === t(label))!;
 
   const items: MenuItem[] = [];
 
   // An update the user put off with "Later" stays one click away.
   const updateVersion = pendingUpdateVersion();
   if (updateVersion) {
-    items.push({ label: `Update to ${updateVersion}`, action: () => showUpdateWindow(), section: "Update" });
+    items.push({ label: t("Update to {v}", { v: updateVersion ?? "" }), action: () => showUpdateWindow(), section: t("Update") });
   }
 
   // What is playing comes first: rating it is the most frequent action.
@@ -329,7 +330,7 @@ function showGoampMenu(x: number, y: number) {
   if (currentTrack) {
     const canonicalId = `${currentTrack.artist ?? ""}:${currentTrack.defaultName ?? ""}:${currentTrack.url ?? ""}`;
     const signals = buildSignalMenuItems(canonicalId, currentTrack.artist ?? "", currentTrack.defaultName ?? "");
-    signals[0].section = "Now playing";
+    signals[0].section = t("Now playing");
     items.push(...signals);
   }
 
@@ -340,7 +341,7 @@ function showGoampMenu(x: number, y: number) {
     pick("Recommendations"),
     pick("Playlists"),
     {
-      label: "Autoplay (Infinite Playlist)",
+      label: t("Autoplay (Infinite Playlist)"),
       checked: autoplayEnabled,
       action: () => toggleAutoplay(),
     },
@@ -352,14 +353,14 @@ function showGoampMenu(x: number, y: number) {
     pick("Load Skin"),
     {
       // Persistent toggle — pins the window above all others.
-      label: "On-Top",
+      label: t("On-Top"),
       checked: onTop,
       action: () => setOnTop(!onTop),
       desktopOnly: true,
     },
     {
       // One-shot action (no checkmark) — drops the window to the back once.
-      label: "To-Bottom",
+      label: t("To-Bottom"),
       action: () => { void sendToBack(); },
       desktopOnly: true,
     },
@@ -368,7 +369,7 @@ function showGoampMenu(x: number, y: number) {
     pick("YouTube Settings"),
     {
       // Opt-in P2P seeding of downloaded tracks (default off).
-      label: "Seed downloads (P2P)",
+      label: t("Seed downloads (P2P)"),
       checked: seedEnabled,
       action: () => {
         if (!seedEnabled) {

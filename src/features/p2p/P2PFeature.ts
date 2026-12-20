@@ -4,6 +4,7 @@ import type { ITransport } from '../../services/transport'
 import type { Track } from '../../core/types'
 import { P2PService } from '../../services/P2PService'
 import { EVENTS } from '../../core/events'
+import { t } from '../../i18n'
 
 export class P2PFeature implements IFeature {
   readonly id = 'p2p'
@@ -48,20 +49,20 @@ export class P2PFeature implements IFeature {
 
     const header = document.createElement('div')
     header.className = 'goamp-p2p-header gr-section-title'
-    header.textContent = `Connected peers: ${this.peerCount}`
+    header.textContent = t("Connected peers: {peerCount}", { peerCount: this.peerCount })
     el.appendChild(header)
 
     const list = document.createElement('ul')
     list.className = 'goamp-p2p-list gr-lcd'
     list.style.cssText = 'list-style:none;margin:0;max-height:320px;overflow-y:auto;'
-    list.textContent = 'Loading peers'
+    list.textContent = t("Loading peers")
     el.appendChild(list)
 
     this.svc.peers()
       .then((peers) => {
         list.textContent = ''
         if (peers.length === 0) {
-          list.textContent = 'No peers connected'
+          list.textContent = t("No peers connected")
           return
         }
         for (const p of peers) {
@@ -71,7 +72,7 @@ export class P2PFeature implements IFeature {
           list.appendChild(li)
         }
       })
-      .catch(() => { list.textContent = 'Could not load peer list' })
+      .catch(() => { list.textContent = t("Could not load peer list") })
 
     return el
   }

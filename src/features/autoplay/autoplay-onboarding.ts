@@ -9,6 +9,7 @@ const ONBOARDED_KEY = 'autoplay:onboarded'
 const OVERLAY_ID = 'goamp-autoplay-onboarding'
 
 import { retroWindow } from '../../webamp/retro'
+import { t } from '../../i18n'
 
 /** Show the onboarding once. Subsequent calls are no-ops. */
 export function showOnboardingOnce(): void {
@@ -22,7 +23,7 @@ function render(): void {
   card.id = OVERLAY_ID
   card.className = 'gr-panel'
   card.setAttribute('role', 'dialog')
-  card.setAttribute('aria-label', 'Autoplay is on')
+  card.setAttribute('aria-label', t("Autoplay is on"))
   Object.assign(card.style, {
     position: 'fixed',
     top: '50%',
@@ -35,18 +36,18 @@ function render(): void {
   const body = document.createElement('div')
   body.className = 'gr-body'
   body.innerHTML = `
-    <div>The queue fills itself with similar tracks. Rate what plays and GOAMP learns your taste.</div>
+    <div>${t("The queue fills itself with similar tracks. Rate what plays and GOAMP learns your taste.")}</div>
     <div class="gr-list">
-      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">L</span><span class="gr-row-title">Like: more tracks like this</span></div>
-      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">D</span><span class="gr-row-title">Dislike: this track never comes back</span></div>
-      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">N</span><span class="gr-row-title">Normal: no opinion, stops the prompt</span></div>
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">L</span><span class="gr-row-title">${t("Like: more tracks like this")}</span></div>
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">D</span><span class="gr-row-title">${t("Dislike: this track never comes back")}</span></div>
+      <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">N</span><span class="gr-row-title">${t("Normal: no opinion, stops the prompt")}</span></div>
     </div>
-    <div class="gr-hint">Every few tracks a prompt with these buttons asks about the current one.</div>
+    <div class="gr-hint">${t("Every few tracks a prompt with these buttons asks about the current one.")}</div>
     <div class="gr-row-inline" style="justify-content:flex-end">
-      <button id="${OVERLAY_ID}-ok" class="gr-btn gr-btn--primary">Got it</button>
+      <button id="${OVERLAY_ID}-ok" class="gr-btn gr-btn--primary">${t("Got it")}</button>
     </div>
   `
-  card.appendChild(retroWindow({ title: 'Autoplay is on', onClose: () => dismissOnboarding(), dragTarget: card }, body))
+  card.appendChild(retroWindow({ title: t('Autoplay is on'), onClose: () => dismissOnboarding(), dragTarget: card }, body))
 
   card.querySelector(`#${OVERLAY_ID}-ok`)?.addEventListener('click', () => dismissOnboarding())
   document.body.appendChild(card)

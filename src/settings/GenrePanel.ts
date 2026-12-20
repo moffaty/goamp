@@ -15,6 +15,7 @@ import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type Webamp from "webamp";
+import { t } from "../i18n";
 
 let panel: HTMLDivElement | null = null;
 let visible = false;
@@ -34,11 +35,11 @@ export function toggleGenrePanel() {
 function createPanel() {
   const win = retroPanel({
     id: "genre-panel-overlay",
-    title: "Genres",
+    title: t("Genres"),
     width: 440,
     onClose: () => toggleGenrePanel(),
     closeId: "genre-close",
-    closeLabel: "Close Genres",
+    closeLabel: t("Close Genres"),
   });
   panel = win.panel;
   win.body.innerHTML = `<div id="genre-content" class="gr-section"></div>`;
@@ -56,7 +57,7 @@ async function renderGenreList() {
     if (genres.length === 0) {
       content.innerHTML = `
         <div class="gr-empty">
-          No genres yet. They are collected from your tracks, so import a YouTube or SoundCloud playlist to fill this list
+          ${t("No genres yet. They are collected from your tracks, so import a YouTube or SoundCloud playlist to fill this list")}
         </div>
       `;
       return;
@@ -93,8 +94,8 @@ async function renderGenreTracks(genre: string) {
       <div class="gr-section-head">
         <span class="gr-section-title">${escapeHtml(genre)} <span class="gr-meta gr-mono">${tracks.length}</span></span>
         <div class="gr-row-inline">
-          <button id="genre-back" class="gr-btn gr-btn--sm">Back</button>
-          <button id="genre-play-all" class="gr-btn gr-btn--sm gr-btn--primary"><span class="gr-icon">${retroIcon("play")}</span>Play all</button>
+          <button id="genre-back" class="gr-btn gr-btn--sm">${t("Back")}</button>
+          <button id="genre-play-all" class="gr-btn gr-btn--sm gr-btn--primary"><span class="gr-icon">${retroIcon("play")}</span>${t("Play all")}</button>
         </div>
       </div>
       <div id="genre-track-list" class="gr-list" style="max-height:55vh">
@@ -182,13 +183,13 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
   root.innerHTML = `
     <section class="gr-section">
       <div class="gr-section-head">
-        <span class="gr-section-title">Sign-in cookies</span>
+        <span class="gr-section-title">${t("Sign-in cookies")}</span>
         <span id="yt-cookies-status" class="gr-meta"></span>
       </div>
-      <span class="gr-hint">Export cookies from your browser as cookies.txt (Netscape format) to play private playlists and age-restricted videos</span>
+      <span class="gr-hint">${t("Export cookies from your browser as cookies.txt (Netscape format) to play private playlists and age-restricted videos")}</span>
       <div class="gr-row-inline">
-        <button id="yt-cookies-browse" class="gr-btn gr-btn--primary gr-grow">Choose cookies.txt</button>
-        <button id="yt-cookies-clear" class="gr-btn">Clear</button>
+        <button id="yt-cookies-browse" class="gr-btn gr-btn--primary gr-grow">${t("Choose cookies.txt")}</button>
+        <button id="yt-cookies-clear" class="gr-btn">${t("Clear")}</button>
       </div>
       <div id="yt-cookies-msg" class="gr-msg"></div>
     </section>
@@ -197,17 +198,17 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
       <label class="gr-row gr-check">
         <input id="yt-sponsorblock" type="checkbox" />
         <span class="gr-check-text">
-          <span>Skip non-music parts</span>
-          <span class="gr-hint">Jumps over talking, sponsor reads and subscribe reminders that SponsorBlock users marked in the video</span>
+          <span>${t("Skip non-music parts")}</span>
+          <span class="gr-hint">${t("Jumps over talking, sponsor reads and subscribe reminders that SponsorBlock users marked in the video")}</span>
         </span>
       </label>
     </section>
 
     <section class="gr-section">
-      <span class="gr-section-title">Import a playlist</span>
+      <span class="gr-section-title">${t("Import a playlist")}</span>
       <div class="gr-row-inline">
-        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="Playlist URL" />
-        <button id="yt-playlist-import" class="gr-btn gr-btn--primary">Import</button>
+        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("Playlist URL")}" />
+        <button id="yt-playlist-import" class="gr-btn gr-btn--primary">${t("Import")}</button>
       </div>
       <div id="yt-import-msg" class="gr-msg"></div>
     </section>
@@ -227,10 +228,10 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
       const path = typeof selected === "string" ? selected : selected;
       try {
         await youtubeSetCookies(path as string);
-        setYtMsg("yt-cookies-msg", `Saved ${path}`, "ok");
+        setYtMsg("yt-cookies-msg", t("Saved {path}", { path }), "ok");
         refreshYtStatus();
       } catch (e) {
-        setYtMsg("yt-cookies-msg", `Error: ${errorText(e)}`, "error");
+        setYtMsg("yt-cookies-msg", t("Error: {v}", { v: errorText(e) }), "error");
       }
     }
   });
@@ -238,7 +239,7 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
   // Cookies clear
   ytSettingsPanel.querySelector("#yt-cookies-clear")!.addEventListener("click", async () => {
     await youtubeClearCookies();
-    setYtMsg("yt-cookies-msg", "Cookies cleared", "muted");
+    setYtMsg("yt-cookies-msg", t("Cookies cleared"), "muted");
     refreshYtStatus();
   });
 
@@ -247,12 +248,12 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     const input = ytSettingsPanel?.querySelector("#yt-playlist-url") as HTMLInputElement;
     const url = input?.value.trim();
     if (!url) return;
-    setYtMsg("yt-import-msg", "Fetching the playlist", "info");
+    setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
 
     try {
       const tracks = await youtubeGetPlaylist(url);
       if (tracks.length === 0) {
-        setYtMsg("yt-import-msg", "This playlist has no tracks", "muted");
+        setYtMsg("yt-import-msg", t("This playlist has no tracks"), "muted");
         return;
       }
 
@@ -272,10 +273,10 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
         });
       }
 
-      setYtMsg("yt-import-msg", `Imported ${tracks.length} tracks into ${name}`, "ok");
+      setYtMsg("yt-import-msg", t("Imported {n} tracks into {name}", { n: tracks.length, name }), "ok");
       input.value = "";
     } catch (e) {
-      setYtMsg("yt-import-msg", `Error: ${errorText(e)}`, "error");
+      setYtMsg("yt-import-msg", t("Error: {v}", { v: errorText(e) }), "error");
     }
   });
 
@@ -292,9 +293,9 @@ async function refreshYtStatus() {
     const badge = ytSettingsPanel?.querySelector("#yt-cookies-status") as HTMLSpanElement;
     if (badge) {
       if (path) {
-        setTone(badge, "Active", "ok");
+        setTone(badge, t("Active"), "ok");
       } else {
-        setTone(badge, "Not set", "muted");
+        setTone(badge, t("Not set"), "muted");
       }
     }
   } catch {

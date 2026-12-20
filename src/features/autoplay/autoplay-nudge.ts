@@ -9,6 +9,7 @@
 
 import { ensureRetroStyles } from '../../webamp/retro-ui'
 import { retroIcon } from '../../webamp/retro'
+import { t } from '../../i18n'
 
 export type RateKey = 'l' | 'd' | 'n'
 
@@ -24,7 +25,7 @@ function ensureEl(): HTMLElement {
   el.id = 'goamp-autoplay-nudge'
   el.className = 'gr-panel gr-row-inline'
   el.setAttribute('role', 'group')
-  el.setAttribute('aria-label', 'Rate this track')
+  el.setAttribute('aria-label', t("Rate this track"))
   Object.assign(el.style, {
     position: 'fixed',
     left: '8px',
@@ -34,10 +35,10 @@ function ensureEl(): HTMLElement {
     maxWidth: '360px',
   })
   el.innerHTML = `
-    <span class="gr-label">Rate this track</span>
-    <button class="gr-btn gr-btn--sm" data-rate="l" title="Like (L)"><span class="gr-icon">${retroIcon('up')}</span>Like</button>
-    <button class="gr-btn gr-btn--sm" data-rate="d" title="Never play again (D)"><span class="gr-icon">${retroIcon('down')}</span>Dislike</button>
-    <button class="gr-btn gr-btn--sm" data-rate="n" title="No opinion (N)">Skip</button>
+    <span class="gr-label">${t("Rate this track")}</span>
+    <button class="gr-btn gr-btn--sm" data-rate="l" title="${t("Like (L)")}"><span class="gr-icon">${retroIcon('up')}</span>${t("Like")}</button>
+    <button class="gr-btn gr-btn--sm" data-rate="d" title="${t("Never play again (D)")}"><span class="gr-icon">${retroIcon('down')}</span>${t("Dislike")}</button>
+    <button class="gr-btn gr-btn--sm" data-rate="n" title="${t("No opinion (N)")}">${t("Skip")}</button>
   `
   el.addEventListener('click', (e) => {
     const k = (e.target as HTMLElement).closest<HTMLElement>('[data-rate]')?.dataset.rate as RateKey | undefined

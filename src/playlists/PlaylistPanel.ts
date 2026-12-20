@@ -15,6 +15,8 @@ import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
+import { t } from "../i18n";
+const tr = t;
 
 let panel: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
@@ -54,23 +56,23 @@ async function openPanel() {
 
   const win = retroPanel({
     id: "playlist-panel-overlay",
-    title: "Playlists",
+    title: t("Playlists"),
     width: 520,
     onClose: closePanel,
     closeId: "pl-close-btn",
-    closeLabel: "Close Playlists",
+    closeLabel: t("Close Playlists"),
     bodyClass: "gr-body--flush",
   });
   panel = win.panel;
   win.body.innerHTML = `
     <div class="gr-row-inline" style="padding:8px">
-      <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>New playlist</button>
+      <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
     </div>
     <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
       <div id="pl-tracks" class="gr-list gr-grow"></div>
     </div>
-    <div id="pl-status" class="gr-status">Select a playlist</div>
+    <div id="pl-status" class="gr-status">${t("Select a playlist")}</div>
   `;
 
   mountPanel(panel);
@@ -113,7 +115,7 @@ async function promptNewPlaylist() {
     await renderPlaylists();
   } catch (e) {
     trackError(e, { action: "create_playlist" });
-    setStatus(`Could not create the playlist: ${errorText(e)}`, "error");
+    setStatus(t("Could not create the playlist: {v}", { v: errorText(e) }), "error");
   }
 }
 
@@ -126,7 +128,7 @@ async function renderPlaylists() {
     container.innerHTML = "";
 
     if (playlists.length === 0) {
-      container.innerHTML = `<div class="gr-empty">No playlists yet</div>`;
+      container.innerHTML = `<div class="gr-empty">${t("No playlists yet")}</div>`;
       return;
     }
 
@@ -136,7 +138,7 @@ async function renderPlaylists() {
       row.innerHTML = `
         <span class="gr-row-title">${escapeHtml(pl.name)}</span>
         <span class="gr-row-meta">${pl.track_count}</span>
-        <button class="gr-btn gr-btn--icon pl-row-del" title="Delete playlist" aria-label="Delete playlist"><span class="gr-icon">${retroIcon("close")}</span></button>
+        <button class="gr-btn gr-btn--icon pl-row-del" title="${t("Delete playlist")}" aria-label="${t("Delete playlist")}"><span class="gr-icon">${retroIcon("close")}</span></button>
       `;
 
       row.addEventListener("click", (e) => {
@@ -169,7 +171,7 @@ async function renderPlaylists() {
           await renderPlaylists();
         } catch (err) {
           trackError(err, { action: "delete_playlist" });
-          setStatus(`Could not delete the playlist: ${errorText(err)}`, "error");
+          setStatus(t("Could not delete the playlist: {v}", { v: errorText(err) }), "error");
         }
       });
 
@@ -234,7 +236,7 @@ async function renderTracks(playlistId: string) {
     const addCurrentBtn = document.createElement("button");
     addCurrentBtn.className = "gr-btn gr-btn--sm pl-action-btn";
     addCurrentBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Playing track`;
-    addCurrentBtn.title = "Add the playing track";
+    addCurrentBtn.title = t("Add the playing track");
     addCurrentBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
       const store = (webampRef as any)?.store;
@@ -243,17 +245,17 @@ async function renderTracks(playlistId: string) {
         ? wTracks[currentIndex]
         : wTracks[0];
       if (!currentTrack) {
-        setStatus("Nothing is playing");
+        setStatus(t("Nothing is playing"));
         return;
       }
       try {
         await addTrackToPlaylist(playlistId, webampTrackToInput(currentTrack));
         await renderTracks(playlistId);
         await renderPlaylists();
-        setStatus(`Added ${currentTrack.title}`, "ok");
+        setStatus(t("Added {title}", { title: currentTrack.title }), "ok");
       } catch (e) {
         trackError(e, { action: "add_current_track" });
-        setStatus(`Could not add the track: ${errorText(e)}`, "error");
+        setStatus(t("Could not add the track: {v}", { v: errorText(e) }), "error");
       }
     });
     actionBar.appendChild(addCurrentBtn);
@@ -261,11 +263,11 @@ async function renderTracks(playlistId: string) {
     const addAllBtn = document.createElement("button");
     addAllBtn.className = "gr-btn gr-btn--sm pl-action-btn";
     addAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Whole queue`;
-    addAllBtn.title = "Add every track in the queue";
+    addAllBtn.title = t("Add every track in the queue");
     addAllBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
       if (wTracks.length === 0) {
-        setStatus("The queue is empty");
+        setStatus(t("The queue is empty"));
         return;
       }
       try {
@@ -274,11 +276,11 @@ async function renderTracks(playlistId: string) {
         }
         await renderTracks(playlistId);
         await renderPlaylists();
-        setStatus(`Added ${wTracks.length} tracks`, "ok");
+        setStatus(t("Added {n} tracks", { n: wTracks.length }), "ok");
         track("playlist_add_all", { count: wTracks.length });
       } catch (e) {
         trackError(e, { action: "add_all_tracks" });
-        setStatus(`Could not add the queue: ${errorText(e)}`, "error");
+        setStatus(t("Could not add the queue: {v}", { v: errorText(e) }), "error");
       }
     });
     actionBar.appendChild(addAllBtn);
@@ -287,7 +289,7 @@ async function renderTracks(playlistId: string) {
     if (tracks.length === 0) {
       container.insertAdjacentHTML(
         "beforeend",
-        `<div class="gr-empty">Empty. Add the playing track or the queue, or add results from YouTube search</div>`,
+        `<div class="gr-empty">${t("Empty. Add the playing track or the queue, or add results from YouTube search")}</div>`,
       );
       setStatus("0 tracks");
       return;
@@ -315,8 +317,8 @@ async function renderTracks(playlistId: string) {
         <span class="gr-row-meta" title="${escapeHtml(t.source)}">${sourceLabel(t.source)}</span>
         <span class="gr-row-meta">${formatDuration(t.duration)}</span>
         <span class="gr-row-actions">
-          <button class="gr-btn gr-btn--icon pl-track-rename" title="Rename" aria-label="Rename"><span class="gr-icon">${retroIcon("edit")}</span></button>
-          <button class="gr-btn gr-btn--icon pl-track-del" title="Remove from playlist" aria-label="Remove from playlist"><span class="gr-icon">${retroIcon("close")}</span></button>
+          <button class="gr-btn gr-btn--icon pl-track-rename" title="${tr("Rename")}" aria-label="${tr("Rename")}"><span class="gr-icon">${retroIcon("edit")}</span></button>
+          <button class="gr-btn gr-btn--icon pl-track-del" title="${tr("Remove from playlist")}" aria-label="${tr("Remove from playlist")}"><span class="gr-icon">${retroIcon("close")}</span></button>
         </span>
       `;
 
@@ -337,7 +339,7 @@ async function renderTracks(playlistId: string) {
           await renderTracks(playlistId);
         } catch (err) {
           trackError(err, { action: "rename_track" });
-          setStatus(`Could not rename the track: ${errorText(err)}`, "error");
+          setStatus(tr("Could not rename the track: {v}", { v: errorText(err) }), "error");
         }
       });
 
@@ -349,7 +351,7 @@ async function renderTracks(playlistId: string) {
           await renderPlaylists();
         } catch (err) {
           trackError(err, { action: "remove_track" });
-          setStatus(`Could not remove the track: ${errorText(err)}`, "error");
+          setStatus(tr("Could not remove the track: {v}", { v: errorText(err) }), "error");
         }
       });
 

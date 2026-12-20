@@ -6,6 +6,7 @@
  * cycle reports here.
  */
 
+import { t } from '../../i18n'
 import { ensureRetroStyles } from '../../webamp/retro-ui'
 
 let el: HTMLElement | null = null
@@ -37,7 +38,7 @@ function ensureEl(): HTMLElement {
  * refill is in progress); otherwise it auto-hides after a few seconds.
  */
 export function showAutoplayStatus(text: string, sticky = false): void {
-  showStatus(`Autoplay: ${text}`, sticky)
+  showStatus(t("Autoplay: {text}", { text }), sticky)
 }
 
 /** Show a message in the status line, without the autoplay prefix. */

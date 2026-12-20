@@ -8,6 +8,7 @@ import { retroPanel, setTone, mountPanel } from "./retro-ui";
 import { retroIcon } from "./retro";
 import type Webamp from "webamp";
 import type { PlayerStore } from "../player/PlayerStore";
+import { t } from '../i18n'
 
 let panel: HTMLDivElement | null = null;
 let webampInstance: Webamp | null = null;
@@ -34,22 +35,22 @@ function openPanel() {
 
   const win = retroPanel({
     id: "visualizer-panel",
-    title: "Visualizer presets",
+    title: t("Visualizer presets"),
     width: 440,
     onClose: toggleVisualizerPanel,
     closeId: "viz-close",
-    closeLabel: "Close Visualizer Presets",
+    closeLabel: t("Close Visualizer Presets"),
   });
   panel = win.panel;
   panel.style.display = "flex";
   win.body.innerHTML = `
     <div class="gr-row-inline">
       <input id="viz-search" class="gr-input" type="text" placeholder="Search ${allPresets.length} presets" value="${escapeHtml(currentFilter)}" />
-      <button id="viz-reload-btn" class="gr-btn" title="Reload the visualizer with your presets">Reload</button>
+      <button id="viz-reload-btn" class="gr-btn" title="${t("Reload the visualizer with your presets")}">${t("Reload")}</button>
     </div>
     <div class="gr-row-inline">
       <input type="file" id="viz-file-input" accept=".json" multiple style="display:none;" />
-      <button id="viz-add-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>Add preset file</button>
+      <button id="viz-add-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("Add preset file")}</button>
       <span id="viz-add-status" class="gr-msg"></span>
     </div>
     <div id="viz-preset-list" class="gr-list" style="height:360px;max-height:55vh"></div>
@@ -86,7 +87,7 @@ function openPanel() {
     }
 
     if (status) {
-      setTone(status, `Added ${added}${failed ? `, ${failed} failed` : ""}`, failed ? "error" : "ok");
+      setTone(status, failed ? t("Added: {added}, failed: {failed}", { added, failed }) : t("Added: {added}", { added }), failed ? "error" : "ok");
     }
     fileInput.value = "";
     const updatedCustomNames = new Set(listCustomPresets());
@@ -117,9 +118,9 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
     const idx = inBuiltin >= 0 ? inBuiltin : -1;
     return `
       <div class="gr-row viz-preset-row" data-name="${escapeAttr(name)}" data-index="${idx}" data-custom="1">
-        <span class="gr-icon" title="Your preset" style="color:var(--gr-text-3)">${retroIcon("star")}</span>
+        <span class="gr-icon" title="${t("Your preset")}" style="color:var(--gr-text-3)">${retroIcon("star")}</span>
         <span class="gr-row-title" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
-        <button class="gr-btn gr-btn--icon viz-del-btn" data-name="${escapeAttr(name)}" title="Remove preset" aria-label="Remove preset"><span class="gr-icon">${retroIcon("close")}</span></button>
+        <button class="gr-btn gr-btn--icon viz-del-btn" data-name="${escapeAttr(name)}" title="${t("Remove preset")}" aria-label="${t("Remove preset")}"><span class="gr-icon">${retroIcon("close")}</span></button>
       </div>`;
   });
 
@@ -138,7 +139,7 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
   }
 
   if (allPresets.length === 0) {
-    list.innerHTML = `<div class="gr-empty">Open the visualizer first to load its presets</div>`;
+    list.innerHTML = `<div class="gr-empty">${t("Open the visualizer first to load its presets")}</div>`;
     return;
   }
 
@@ -186,7 +187,7 @@ function reloadVisualizer() {
     if (panel) {
       const status = panel.querySelector("#viz-add-status") as HTMLElement;
       if (status) {
-        setTone(status, "Reloaded. Open the visualizer to see new presets", "ok");
+        setTone(status, t("Reloaded. Open the visualizer to see new presets"), "ok");
       }
     }
   }, 200);

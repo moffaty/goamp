@@ -3,6 +3,7 @@ import { escapeHtml } from "../lib/ui-utils";
 import { setTone, errorText } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
+import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
 
@@ -17,13 +18,13 @@ export function mountAudioDevices(root: HTMLElement): () => void {
       <label class="gr-row gr-check">
         <input id="ad-leveler" type="checkbox" />
         <span class="gr-check-text">
-          <span>Even out loudness</span>
-          <span class="gr-hint">Brings quiet and loud tracks closer in volume, so you do not reach for the knob between songs</span>
+          <span>${t("Even out loudness")}</span>
+          <span class="gr-hint">${t("Brings quiet and loud tracks closer in volume, so you do not reach for the knob between songs")}</span>
         </span>
       </label>
     </section>
     <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
-    <div id="ad-status" class="gr-msg">Pick an output device</div>
+    <div id="ad-status" class="gr-msg">${t("Pick an output device")}</div>
   `;
   const leveler = root.querySelector<HTMLInputElement>("#ad-leveler")!;
   leveler.checked = isLevelerEnabled();
@@ -53,7 +54,7 @@ async function renderDevices() {
     container.innerHTML = "";
 
     if (outputs.length === 0) {
-      container.innerHTML = `<div class="gr-empty">No output devices found</div>`;
+      container.innerHTML = `<div class="gr-empty">${t("No output devices found")}</div>`;
       return;
     }
 
@@ -66,7 +67,7 @@ async function renderDevices() {
       row.setAttribute("aria-selected", String(isActive));
       row.innerHTML = `
         <span class="gr-icon" style="visibility:${isActive ? "visible" : "hidden"}">${retroIcon("play")}</span>
-        <span class="gr-row-title">${escapeHtml(device.label || "Default device")}</span>
+        <span class="gr-row-title">${escapeHtml(device.label || t("Default device"))}</span>
       `;
 
       row.addEventListener("click", async () => {
@@ -74,9 +75,9 @@ async function renderDevices() {
         if (success) {
           localStorage.setItem("goamp_audio_device_id", device.deviceId);
           await renderDevices();
-          setTone(status, `Playing through ${device.label || "the default device"}`, "ok");
+          setTone(status, t("Playing through {v}", { v: device.label || t("the default device") }), "ok");
         } else {
-          setTone(status, "Could not switch the device", "error");
+          setTone(status, t("Could not switch the device"), "error");
         }
       });
 

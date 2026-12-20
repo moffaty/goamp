@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { retroPanel, setTone, errorText, bringToFront, mountPanel } from "../webamp/retro-ui";
 import { placeBeside } from "../onboarding/welcome-card";
+import { t } from '../i18n'
 
 export const UPDATE_ID = "update-banner";
 
@@ -45,23 +46,23 @@ export function showUpdateWindow(): void {
   const update = pending;
   const win = retroPanel({
     id: UPDATE_ID,
-    title: "Update available",
+    title: t("Update available"),
     width: 280,
     onClose: () => hideUpdateWindow(),
     closeId: "update-close",
-    closeLabel: "Close update window",
+    closeLabel: t("Close update window"),
   });
   panel = win.panel;
   panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "Update available");
+  panel.setAttribute("aria-label", t("Update available"));
   const current = (update as { currentVersion?: string }).currentVersion;
   win.body.innerHTML = `
     <div id="update-text" class="gr-lcd gr-lcd-big">GOAMP ${escape(update.version)} is ready</div>
     ${current ? `<span class="gr-meta">You have ${escape(current)}</span>` : ""}
     <div id="update-msg" class="gr-msg" role="status"></div>
     <div class="gr-row-inline">
-      <button id="update-install" type="button" class="gr-btn gr-btn--primary gr-grow">Update and restart</button>
-      <button id="update-dismiss" type="button" class="gr-btn">Later</button>
+      <button id="update-install" type="button" class="gr-btn gr-btn--primary gr-grow">${t("Update and restart")}</button>
+      <button id="update-dismiss" type="button" class="gr-btn">${t("Later")}</button>
     </div>
   `;
   mountPanel(panel);

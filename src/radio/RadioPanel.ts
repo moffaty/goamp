@@ -24,6 +24,7 @@ import { listen } from "@tauri-apps/api/event";
 import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
+import { t } from '../i18n'
 
 let panel: HTMLDivElement | null = null;
 let visible = false;
@@ -59,23 +60,23 @@ export function toggleRadioPanel() {
 function createPanel() {
   const win = retroPanel({
     id: "radio-panel-overlay",
-    title: "Internet radio",
+    title: t("Internet radio"),
     width: 480,
     onClose: () => toggleRadioPanel(),
     closeId: "radio-close",
-    closeLabel: "Close Internet Radio",
+    closeLabel: t("Close Internet Radio"),
   });
   panel = win.panel;
   win.body.innerHTML = `
     <div class="gr-section-head">
       <div id="radio-nav" class="gr-tabs" role="tablist">
-        <button class="gr-tab radio-nav-btn" data-view="browse">Browse</button>
-        <button class="gr-tab radio-nav-btn" data-view="search">Search</button>
-        <button class="gr-tab radio-nav-btn" data-view="favorites">Favorites</button>
-        <button class="gr-tab radio-nav-btn" data-view="custom">Custom</button>
-        <button class="gr-tab radio-nav-btn" data-view="playing">Now playing</button>
+        <button class="gr-tab radio-nav-btn" data-view="browse">${t("Browse")}</button>
+        <button class="gr-tab radio-nav-btn" data-view="search">${t("Search")}</button>
+        <button class="gr-tab radio-nav-btn" data-view="favorites">${t("Favorites")}</button>
+        <button class="gr-tab radio-nav-btn" data-view="custom">${t("Custom")}</button>
+        <button class="gr-tab radio-nav-btn" data-view="playing">${t("Now playing")}</button>
       </div>
-      <span id="radio-live-badge" class="gr-meta gr-tone-ok gr-row-inline" style="display:none"><span class="gr-icon">${retroIcon("dot")}</span>On air</span>
+      <span id="radio-live-badge" class="gr-meta gr-tone-ok gr-row-inline" style="display:none"><span class="gr-icon">${retroIcon("dot")}</span>${t("On air")}</span>
     </div>
     <div id="radio-content" class="gr-section"></div>
   `;
@@ -177,10 +178,10 @@ async function renderSearch() {
 
   el.innerHTML = `
     <div class="gr-row-inline">
-      <input id="radio-search-input" class="gr-input" type="text" placeholder="Station name" value="${escapeHtml(lastQuery)}" />
-      <button id="radio-search-btn" class="gr-btn gr-btn--primary">Search</button>
+      <input id="radio-search-input" class="gr-input" type="text" placeholder="${t("Station name")}" value="${escapeHtml(lastQuery)}" />
+      <button id="radio-search-btn" class="gr-btn gr-btn--primary">${t("Search")}</button>
     </div>
-    <div id="radio-search-results" class="gr-section"><span class="gr-hint">Type a station name and press Enter</span></div>
+    <div id="radio-search-results" class="gr-section"><span class="gr-hint">${t("Type a station name and press Enter")}</span></div>
   `;
 
   const input = el.querySelector("#radio-search-input") as HTMLInputElement;
@@ -240,19 +241,19 @@ async function renderCustom() {
 
     el.innerHTML = `
       <section class="gr-section">
-        <span class="gr-section-title">Add a station</span>
+        <span class="gr-section-title">${t("Add a station")}</span>
         <div class="gr-row-inline">
-          <input id="radio-custom-name" class="gr-input" type="text" placeholder="Name" />
-          <input id="radio-custom-tags" class="gr-input" type="text" placeholder="Genre, optional" style="flex:0 0 136px" />
+          <input id="radio-custom-name" class="gr-input" type="text" placeholder="${t("Name")}" />
+          <input id="radio-custom-tags" class="gr-input" type="text" placeholder="${t("Genre, optional")}" style="flex:0 0 136px" />
         </div>
         <div class="gr-row-inline">
-          <input id="radio-custom-url" class="gr-input" type="text" placeholder="Stream URL" />
-          <button id="radio-custom-add" class="gr-btn gr-btn--primary">Add</button>
+          <input id="radio-custom-url" class="gr-input" type="text" placeholder="${t("Stream URL")}" />
+          <button id="radio-custom-add" class="gr-btn gr-btn--primary">${t("Add")}</button>
         </div>
         <div id="radio-custom-msg" class="gr-msg"></div>
       </section>
       <section id="radio-custom-list" class="gr-section">
-        ${stations.length === 0 ? '<div class="gr-empty">No custom stations yet</div>' : ""}
+        ${stations.length === 0 ? `<div class="gr-empty">${t("No custom stations yet")}</div>` : ""}
       </section>
     `;
 
@@ -296,14 +297,14 @@ async function renderPlaying() {
   // The LCD is the panel's one bright element: what is on air right now.
   el.innerHTML = `
     <div class="gr-lcd">
-      <div class="gr-lcd-dim gr-row-inline"><span class="gr-icon">${retroIcon("dot")}</span>On air</div>
-      <div class="gr-lcd-big" id="radio-np-station">${escapeHtml(np?.station_name || "Unknown station")}</div>
-      <div id="radio-np-title">${escapeHtml(np?.title || "Waiting for the track name")}</div>
+      <div class="gr-lcd-dim gr-row-inline"><span class="gr-icon">${retroIcon("dot")}</span>${t("On air")}</div>
+      <div class="gr-lcd-big" id="radio-np-station">${escapeHtml(np?.station_name || t("Unknown station"))}</div>
+      <div id="radio-np-title">${escapeHtml(np?.title || t("Waiting for the track name"))}</div>
     </div>
     <div class="gr-row-inline">
-      <button id="radio-stop-btn" class="gr-btn">Stop</button>
-      <button id="radio-save-30s" class="gr-btn">Save last 30 s</button>
-      <button id="radio-save-60s" class="gr-btn">Save last 60 s</button>
+      <button id="radio-stop-btn" class="gr-btn">${t("Stop")}</button>
+      <button id="radio-save-30s" class="gr-btn">${t("Save last 30 s")}</button>
+      <button id="radio-save-60s" class="gr-btn">${t("Save last 60 s")}</button>
     </div>
     <div id="radio-save-msg" class="gr-msg"></div>
 
@@ -314,11 +315,11 @@ async function renderPlaying() {
           <div class="gr-row radio-segment-row" data-idx="${i}">
             <span class="gr-row-title">${escapeHtml(s.title)}</span>
             <span class="gr-row-meta">${formatDuration(s.duration_secs)}</span>
-            <button class="gr-btn gr-btn--sm radio-save-seg" data-idx="${i}">Save</button>
+            <button class="gr-btn gr-btn--sm radio-save-seg" data-idx="${i}">${t("Save")}</button>
           </div>
         `).join("")}
       </div>
-    ` : '<span class="gr-hint">Tracks show up here as the station sends their names</span>'}
+    ` : `<span class="gr-hint">${t("Tracks show up here as the station sends their names")}</span>`}
   `;
 
   el.querySelector("#radio-stop-btn")!.addEventListener("click", async () => {
@@ -363,7 +364,7 @@ function showSaveMsg(msg: string, isError = false) {
 function updateNowPlaying() {
   const titleEl = panel?.querySelector("#radio-np-title");
   if (titleEl && nowPlaying) {
-    titleEl.textContent = nowPlaying.title || "Waiting for the track name";
+    titleEl.textContent = nowPlaying.title || t("Waiting for the track name");
   }
   const stationEl = panel?.querySelector("#radio-np-station");
   if (stationEl && nowPlaying) {
@@ -403,8 +404,8 @@ function renderStationList(
           </span>
           <span class="gr-row-actions">
             <button class="gr-btn gr-btn--icon radio-play-btn" data-idx="${i}" aria-label="Play" title="Play"><span class="gr-icon">${retroIcon("play")}</span></button>
-            ${showRemoveFav ? `<button class="gr-btn gr-btn--icon radio-unfav-btn" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="Remove from favorites" title="Remove from favorites"><span class="gr-icon">${retroIcon("star")}</span></button>` : `<button class="gr-btn gr-btn--icon radio-fav-btn" data-idx="${i}" aria-label="Add to favorites" title="Add to favorites"><span class="gr-icon">${retroIcon("star-off")}</span></button>`}
-            ${showRemoveCustom ? `<button class="gr-btn gr-btn--icon radio-del-custom" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="Delete station" title="Delete station"><span class="gr-icon">${retroIcon("close")}</span></button>` : ""}
+            ${showRemoveFav ? `<button class="gr-btn gr-btn--icon radio-unfav-btn" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="${t("Remove from favorites")}" title="${t("Remove from favorites")}"><span class="gr-icon">${retroIcon("star")}</span></button>` : `<button class="gr-btn gr-btn--icon radio-fav-btn" data-idx="${i}" aria-label="${t("Add to favorites")}" title="${t("Add to favorites")}"><span class="gr-icon">${retroIcon("star-off")}</span></button>`}
+            ${showRemoveCustom ? `<button class="gr-btn gr-btn--icon radio-del-custom" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="${t("Delete station")}" title="${t("Delete station")}"><span class="gr-icon">${retroIcon("close")}</span></button>` : ""}
           </span>
         </div>
       `).join("")}
@@ -431,7 +432,7 @@ function renderStationList(
         await radioAddFavorite(stations[idx]);
         (btn as HTMLElement).innerHTML = `<span class="gr-icon">${retroIcon("star")}</span>`;
         btn.classList.add("is-on");
-        btn.setAttribute("aria-label", "In favorites");
+        btn.setAttribute("aria-label", t("In favorites"));
       } catch (err) {
         console.error("Failed to add favorite:", err);
       }

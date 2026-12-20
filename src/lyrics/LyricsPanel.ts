@@ -11,6 +11,7 @@ import type Webamp from 'webamp'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
 import { escapeHtml } from '../lib/ui-utils'
 import { parseLrc, lineAt, type LrcLine } from './lrc'
+import { t } from '../i18n'
 
 export interface Lyrics {
   synced: string | null
@@ -88,11 +89,11 @@ export function closeLyrics(): void {
 function createPanel(): void {
   const win = retroPanel({
     id: LYRICS_ID,
-    title: 'Lyrics',
+    title: t('Lyrics'),
     width: 320,
     onClose: () => closeLyrics(),
     closeId: 'lyrics-close',
-    closeLabel: 'Close Lyrics',
+    closeLabel: t("Close Lyrics"),
   })
   panel = win.panel
   body = win.body
@@ -100,7 +101,7 @@ function createPanel(): void {
     <div id="lyrics-track" class="gr-meta gr-ellipsis"></div>
     <div id="lyrics-box" class="gr-lyrics" tabindex="0" aria-live="off"></div>
     <div id="lyrics-msg" class="gr-msg" role="status"></div>
-    <span class="gr-hint">Lyrics from lrclib.net</span>
+    <span class="gr-hint">${t("Lyrics from lrclib.net")}</span>
   `
   mountPanel(panel)
 }

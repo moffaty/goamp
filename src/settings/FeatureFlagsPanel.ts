@@ -9,6 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TagWeight } from "../recommendations/mood-service";
 import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
+import { t } from '../i18n'
 
 let panel: HTMLDivElement | null = null;
 let visible = false;
@@ -23,11 +24,11 @@ export function toggleFeatureFlagsPanel() {
 function createPanel() {
   const win = retroPanel({
     id: "feature-flags-overlay",
-    title: "Feature flags",
+    title: t("Feature flags"),
     width: 360,
     onClose: () => toggleFeatureFlagsPanel(),
     closeId: "ff-close",
-    closeLabel: "Close Feature Flags",
+    closeLabel: t("Close Feature Flags"),
   });
   panel = win.panel;
   win.body.innerHTML = `<div id="ff-list" class="gr-section"></div>`;
@@ -86,15 +87,15 @@ async function renderRecSettings(container: HTMLDivElement): Promise<void> {
   const section = document.createElement("section");
   section.className = "gr-section";
   section.innerHTML = `
-    <span class="gr-section-title">Recommendations</span>
-    <span class="gr-label">Boosted tags</span>
-    <div id="rec-boosted-tags" class="gr-chips"><span class="gr-meta">None</span></div>
-    <span class="gr-label">Blocked tags</span>
-    <div id="rec-blocked-tags" class="gr-chips"><span class="gr-meta">None</span></div>
-    <label class="gr-label" for="rec-mood-influence">Mood influence</label>
+    <span class="gr-section-title">${t("Recommendations")}</span>
+    <span class="gr-label">${t("Boosted tags")}</span>
+    <div id="rec-boosted-tags" class="gr-chips"><span class="gr-meta">${t("None")}</span></div>
+    <span class="gr-label">${t("Blocked tags")}</span>
+    <div id="rec-blocked-tags" class="gr-chips"><span class="gr-meta">${t("None")}</span></div>
+    <label class="gr-label" for="rec-mood-influence">${t("Mood influence")}</label>
     <input type="range" id="rec-mood-influence" class="gr-range" min="1" max="7" step="1" value="4" />
-    <div class="gr-range-scale gr-meta"><span>Weak</span><span>Strong</span></div>
-    <label class="gr-label" for="rec-discovery">Discovery, new tracks per batch</label>
+    <div class="gr-range-scale gr-meta"><span>${t("Weak")}</span><span>${t("Strong")}</span></div>
+    <label class="gr-label" for="rec-discovery">${t("Discovery, new tracks per batch")}</label>
     <input type="range" id="rec-discovery" class="gr-range" min="0" max="10" step="1" value="5" />
     <div class="gr-range-scale gr-meta gr-mono"><span>0</span><span>10</span></div>
     <div id="rec-msg" class="gr-msg"></div>
@@ -110,7 +111,7 @@ async function renderRecSettings(container: HTMLDivElement): Promise<void> {
       parent.querySelector(".gr-meta")?.remove();
       const chip = document.createElement("button");
       chip.className = "gr-btn gr-btn--sm";
-      chip.title = "Remove";
+      chip.title = t("Remove");
       chip.innerHTML = `${escapeHtml(tw.tag)}<span class="gr-icon">${retroIcon("close")}</span>`;
       chip.addEventListener("click", async () => {
         try {

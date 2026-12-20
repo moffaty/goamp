@@ -4,6 +4,7 @@ import { escapeHtml } from '../lib/ui-utils';
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui';
 import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
+import { t } from '../i18n'
 
 let panelContainer: HTMLElement | null = null;
 let visible = false;
@@ -24,10 +25,10 @@ export function toggleRecommendationPanel() {
 function buildPanel(): HTMLElement {
   const win = retroPanel({
     id: 'recommendation-panel',
-    title: 'Recommendations',
+    title: t('Recommendations'),
     width: 320,
     onClose: () => toggleRecommendationPanel(),
-    closeLabel: 'Close Recommendations',
+    closeLabel: t("Close Recommendations"),
   });
   const panel = win.panel;
   panel.classList.add('recommendation-panel');
@@ -37,7 +38,7 @@ function buildPanel(): HTMLElement {
   win.body.innerHTML = `
     <div class="gr-section-head">
       <div class="rec-channels gr-tabs" role="tablist"></div>
-      <button class="gr-btn gr-btn--icon rec-sync" title="Sync with the network" aria-label="Sync with the network"><span class="gr-icon">${retroIcon('refresh')}</span></button>
+      <button class="gr-btn gr-btn--icon rec-sync" title="${t("Sync with the network")}" aria-label="${t("Sync with the network")}"><span class="gr-icon">${retroIcon('refresh')}</span></button>
     </div>
     <div class="rec-list gr-lcd" style="max-height:320px;overflow-y:auto"></div>
     <div class="rec-sync-msg gr-msg"></div>
@@ -93,13 +94,13 @@ function buildPanel(): HTMLElement {
 
   syncBtn.onclick = async () => {
     syncBtn.disabled = true;
-    setTone(syncMsg, 'Syncing', 'muted');
+    setTone(syncMsg, t("Syncing"), 'muted');
     try {
       const count = await recommendations.syncProfile();
-      setTone(syncMsg, `Shared ${count} liked ${count === 1 ? 'track' : 'tracks'}`, 'ok');
+      setTone(syncMsg, t("Liked tracks shared: {n}", { n: count }), 'ok');
       await loadRecommendations();
     } catch (e) {
-      setTone(syncMsg, `Sync failed: ${errorText(e)}`, 'error');
+      setTone(syncMsg, t("Sync failed: {v}", { v: errorText(e) }), 'error');
     }
     setTimeout(() => { syncBtn.disabled = false; }, 3000);
   };

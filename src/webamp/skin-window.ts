@@ -318,14 +318,19 @@ export function registerSkinSource(webamp: Webamp): void {
 }
 
 /** The skin's title font has letters and a space; anything else is skipped. */
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
 export function titleLetters(title: string): string {
+  // Skin letters are Latin only; other scripts are drawn as text in the skin colors.
+  if (/[^\x00-\x7f]/.test(title)) {
+    return `<span class="goamp-title-text">${attr(title.toUpperCase())}</span>`
+  }
   return [...title.toLowerCase()]
     .filter((c) => /[a-z ]/.test(c))
     .map((c) => `<div class="gen-text-letter gen-text-${c === ' ' ? 'space' : c}"></div>`)
     .join('')
 }
 
-const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
 /** The markup of a gen frame; the content goes into `.goamp-skin-body`. */
 export function skinFrameHtml(opts: {
@@ -401,6 +406,14 @@ export function ensureSkinStyles(): void {
 /* Only what is not text yet, or cannot be used, is dimmed. */
 #webamp .goamp-skin-window .gr-input::placeholder,
 #webamp .goamp-skin-window .gr-btn:disabled { color: color-mix(in srgb, var(--skin-text) 55%, var(--skin-bg)); }
+#webamp .goamp-skin-window .goamp-title-text {
+  font: bold 8px/9px Tahoma, Verdana, "Segoe UI", sans-serif;
+  letter-spacing: 1px;
+  color: var(--skin-text);
+  white-space: nowrap;
+  padding: 0 3px;
+  margin-top: 1px;
+}
 #webamp .goamp-skin-window .gen-middle { min-height: 0; }
 #webamp .goamp-skin-window .gen-middle-left, #webamp .goamp-skin-window .gen-middle-right { flex: none; }
 #webamp .goamp-skin-window .gen-middle-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

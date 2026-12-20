@@ -3,6 +3,7 @@ import type { ModuleContext } from '../../core/ModuleContext'
 import type { ITransport } from '../../services/transport'
 import type { ChartEntry, ChartPeriod } from '../../services/interfaces'
 import { ChartsService } from '../../services/ChartsService'
+import { t } from '../../i18n'
 
 // A tab is just a label + a loader. Personal periods hit get_top_tracks;
 // Community aggregates peer profiles via get_community_charts.
@@ -17,7 +18,7 @@ const TABS: Tab[] = [
   personalTab('week', 'Week'),
   personalTab('month', 'Month'),
   personalTab('all', 'All'),
-  { label: 'Community', load: (svc) => svc.getCommunityCharts() },
+  { label: t("Community"), load: (svc) => svc.getCommunityCharts() },
 ]
 
 export class ChartsFeature implements IFeature {
@@ -43,7 +44,7 @@ export class ChartsFeature implements IFeature {
 
     const header = document.createElement('div')
     header.className = 'gr-section-title'
-    header.textContent = 'Your Top Tracks'
+    header.textContent = t("Your Top Tracks")
     el.appendChild(header)
 
     const list = document.createElement('ol')
@@ -51,12 +52,12 @@ export class ChartsFeature implements IFeature {
     list.style.cssText = 'margin:0;padding:8px 8px 8px 32px;max-height:320px;overflow-y:auto;'
 
     const load = (tab: Tab) => {
-      list.textContent = 'Loading'
+      list.textContent = t("Loading")
       tab.load(this.svc)
         .then((tracks) => {
           list.textContent = ''
           if (tracks.length === 0) {
-            list.textContent = 'No plays yet. Listen to something first'
+            list.textContent = t("No plays yet. Listen to something first")
             return
           }
           for (const t of tracks) {
@@ -69,7 +70,7 @@ export class ChartsFeature implements IFeature {
             list.appendChild(li)
           }
         })
-        .catch(() => { list.textContent = 'Could not load charts' })
+        .catch(() => { list.textContent = t("Could not load charts") })
     }
 
     const toggle = document.createElement('div')
