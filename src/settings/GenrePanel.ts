@@ -1,3 +1,4 @@
+import { genreName } from "../i18n/genres";
 import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
 import {
   listGenres,
@@ -50,7 +51,7 @@ async function renderGenreList() {
   const content = panel?.querySelector("#genre-content") as HTMLDivElement;
   if (!content) return;
 
-  content.innerHTML = '<div class="gr-empty">Loading genres</div>';
+  content.innerHTML = `<div class="gr-empty">${t("Loading genres")}</div>`;
 
   try {
     const genres = await listGenres();
@@ -64,9 +65,9 @@ async function renderGenreList() {
     }
 
     content.innerHTML = `
-      <span class="gr-meta">${genres.length} ${genres.length === 1 ? "genre" : "genres"} in your library</span>
+      <span class="gr-meta">${t("Genres in your library: {n}", { n: genres.length })}</span>
       <div id="genre-grid" class="gr-chips">
-        ${genres.map((g) => `<button class="gr-btn gr-btn--sm genre-btn" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}
+        ${genres.map((g) => `<button class="gr-btn gr-btn--sm genre-btn" data-genre="${escapeHtml(g)}">${escapeHtml(genreName(g))}</button>`).join("")}
       </div>
     `;
 
@@ -77,7 +78,7 @@ async function renderGenreList() {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(t("Error: {e}", { e: errorText(e) }))}</div>`;
   }
 }
 
@@ -85,14 +86,14 @@ async function renderGenreTracks(genre: string) {
   const content = panel?.querySelector("#genre-content") as HTMLDivElement;
   if (!content) return;
 
-  content.innerHTML = '<div class="gr-empty">Loading tracks</div>';
+  content.innerHTML = `<div class="gr-empty">${t("Loading tracks")}</div>`;
 
   try {
     const tracks = await getTracksByGenre(genre);
 
     content.innerHTML = `
       <div class="gr-section-head">
-        <span class="gr-section-title">${escapeHtml(genre)} <span class="gr-meta gr-mono">${tracks.length}</span></span>
+        <span class="gr-section-title">${escapeHtml(genreName(genre))} <span class="gr-meta gr-mono">${tracks.length}</span></span>
         <div class="gr-row-inline">
           <button id="genre-back" class="gr-btn gr-btn--sm">${t("Back")}</button>
           <button id="genre-play-all" class="gr-btn gr-btn--sm gr-btn--primary"><span class="gr-icon">${retroIcon("play")}</span>${t("Play all")}</button>
@@ -124,7 +125,7 @@ async function renderGenreTracks(genre: string) {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(t("Error: {e}", { e: errorText(e) }))}</div>`;
   }
 }
 

@@ -72,7 +72,7 @@ export function mountScrobbleSettings(el: HTMLElement): () => void {
     btn.textContent = t("Sending");
     try {
       const count = await scrobble.flushQueue();
-      btn.textContent = count > 0 ? `Sent ${count}` : "Nothing to send";
+      btn.textContent = count > 0 ? t("Sent: {n}", { n: count }) : t("Nothing to send");
       setTimeout(() => refreshAllStatus(), 1000);
     } catch (e) {
       btn.textContent = t("Error");

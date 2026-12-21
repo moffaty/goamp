@@ -11,7 +11,7 @@ import { toggleRecommendationPanel } from "../recommendations/RecommendationPane
 import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
-import { getSeedEnabled } from "../youtube/seeding-service";
+import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
 import { openFolder, openFiles, loadSkin } from "./file-actions";
 import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
@@ -26,7 +26,6 @@ let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
 // Cached P2P-seeding preference, refreshed on menu init; toggled via the menu item.
-let seedEnabled = false;
 // Shortcuts are bound once, even if the menu is initialised again.
 let shortcutsBound = false;
 
@@ -173,7 +172,8 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
   registryRef = registry ?? null;
 
   // Load the persisted seeding preference so the menu checkbox reflects it.
-  getSeedEnabled().then((v) => { seedEnabled = v; }).catch(() => {});
+  // Loads the seeding state the menu shows Peers by.
+  getSeedEnabled().catch(() => {});
 
   // Use capture phase to intercept before Webamp's own context menu
   document.addEventListener("contextmenu", (e) => {
@@ -307,8 +307,6 @@ function allShortcutCommands(): MenuItem[] {
 function showGoampMenu(x: number, y: number) {
   closeGoampMenu();
 
-  // Read for the next open; the switch itself lives in Settings.
-  getSeedEnabled().then((v) => { seedEnabled = v; }).catch(() => {});
   const autoplayEnabled = isAutoplayEnabled();
   const commands = allShortcutCommands();
   const pick = (label: string) => commands.find((c) => c.label === t(label))!;
@@ -355,7 +353,7 @@ function showGoampMenu(x: number, y: number) {
   );
 
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
-  items.push(...buildDynamicMenuItems(registryRef, { p2p: seedEnabled }));
+  items.push(...buildDynamicMenuItems(registryRef, { p2p: isSeedEnabledCached() }));
 
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);

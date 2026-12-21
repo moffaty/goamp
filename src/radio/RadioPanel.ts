@@ -121,7 +121,7 @@ async function renderBrowse() {
   if (!el) return;
   setActiveTab("browse");
 
-  el.innerHTML = '<div class="gr-empty">Loading genres</div>';
+  el.innerHTML = `<div class="gr-empty">${t("Loading genres")}</div>`;
 
   try {
     if (cachedTags.length === 0) {
@@ -157,7 +157,7 @@ async function renderStationsByTag(tag: string) {
   const el = content();
   if (!el) return;
 
-  el.innerHTML = '<div class="gr-empty">Loading stations</div>';
+  el.innerHTML = `<div class="gr-empty">${t("Loading stations")}</div>`;
 
   try {
     const stations = await radioByTag(tag, 100);
@@ -213,7 +213,7 @@ async function renderFavorites() {
   if (!el) return;
   setActiveTab("favorites");
 
-  el.innerHTML = '<div class="gr-empty">Loading favorites</div>';
+  el.innerHTML = `<div class="gr-empty">${t("Loading favorites")}</div>`;
 
   try {
     const stations = await radioListFavorites();
@@ -472,7 +472,7 @@ async function doPlay(station: RadioStation) {
     if (webampRef) {
       webampRef.setTracksToPlay([
         {
-          metaData: { artist: station.name, title: "Radio Stream" },
+          metaData: { artist: station.name, title: t("Radio Stream") },
           url: proxyUrl,
           duration: 0,
         },
