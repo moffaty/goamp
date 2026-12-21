@@ -1,4 +1,6 @@
 import { genreName } from "../i18n/genres";
+import { isExternalPlaylist, importExternalPlaylist } from "../youtube/external-import";
+import { logError } from "../lib/errors";
 import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
 import { isChaptersEnabled, setChaptersEnabled } from "../youtube/chapters";
 import {
@@ -216,7 +218,7 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     <section class="gr-section">
       <span class="gr-section-title">${t("Import a playlist")}</span>
       <div class="gr-row-inline">
-        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("Playlist URL")}" />
+        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("YouTube, Spotify or Yandex Music playlist link")}" />
         <button id="yt-playlist-import" class="gr-btn gr-btn--primary">${t("Import")}</button>
       </div>
       <div id="yt-import-msg" class="gr-msg"></div>
@@ -260,6 +262,26 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     const input = ytSettingsPanel?.querySelector("#yt-playlist-url") as HTMLInputElement;
     const url = input?.value.trim();
     if (!url) return;
+    if (isExternalPlaylist(url)) {
+      setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
+      try {
+        const r = await importExternalPlaylist(url, ({ done, total }) =>
+          setYtMsg("yt-import-msg", t("Finding tracks on YouTube: {done} of {total}", { done, total }), "info"));
+        if (r.added === 0) {
+          setYtMsg("yt-import-msg", t("No tracks were found on YouTube"), "muted");
+          return;
+        }
+        const missing = r.missing.length
+          ? " " + t("Not found: {list}", { list: r.missing.slice(0, 5).map((m) => `${m.artist} – ${m.title}`).join("; ") + (r.missing.length > 5 ? "…" : "") })
+          : "";
+        setYtMsg("yt-import-msg", t("Imported {n} tracks into {name}", { n: r.added, name: r.name }) + missing, "ok");
+        input.value = "";
+      } catch (e) {
+        logError(e, "import.external");
+        setYtMsg("yt-import-msg", t("Could not import: {v}", { v: errorText(e) }), "error");
+      }
+      return;
+    }
     setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
 
     try {

@@ -325,4 +325,9 @@ export const ru: Record<string, string> = {
   "Could not list the audio devices": "Не удалось получить список устройств вывода",
   "Open the error log": "Открыть журнал ошибок",
   "Errors are written to a file on this computer. Attach it when you report a problem": "Ошибки записываются в файл на этом компьютере. Приложите его, когда сообщаете о проблеме",
+  "Finding tracks on YouTube: {done} of {total}": "Ищу треки на YouTube: {done} из {total}",
+  "No tracks were found on YouTube": "На YouTube не нашлось ни одного трека",
+  "Not found: {list}": "Не найдены: {list}",
+  "Could not import: {v}": "Не удалось импортировать: {v}",
+  "YouTube, Spotify or Yandex Music playlist link": "Ссылка на плейлист YouTube, Spotify или Яндекс Музыки",
 }
