@@ -14,6 +14,7 @@ import { initSearchOverlay } from '../../youtube/SearchOverlay'
 import { initPlaylistPanel } from '../../playlists/PlaylistPanel'
 import { initAudioDevicePanel, restoreAudioDevice } from '../../settings/AudioDevicePanel'
 import { initLeveler } from '../../audio/leveler'
+import { initCrossfade } from '../../audio/crossfade'
 import { initMarqueeText } from '../../webamp/marquee-text'
 import { initGoampMenu } from '../../webamp/goamp-menu'
 import { initVisualizerPanel } from '../../webamp/VisualizerPanel'
@@ -61,6 +62,7 @@ export class WebampUIFeature implements IFeature {
     initPlaylistPanel(this.webamp)
     initAudioDevicePanel(this.webamp)
     initLeveler(this.webamp)
+    initCrossfade(this.webamp)
     const webampRoot = document.getElementById("webamp")
     if (webampRoot) initMarqueeText(webampRoot)
     initVisualizerPanel(this.webamp, store)

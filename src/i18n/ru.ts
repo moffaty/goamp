@@ -259,4 +259,8 @@ export const ru: Record<string, string> = {
   "Sent: {n}": "Отправлено: {n}",
   "Nothing to send": "Нечего отправлять",
   "P2P Peers": "Пиры P2P",
+  "Crossfade between tracks": "Плавный переход между треками",
+  "Off": "Выкл.",
+  "{n} s": "{n} с",
+  "The end of a track fades out while the next one fades in": "Конец трека затихает, а следующий плавно нарастает",
 }
