@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isOnTop, setOnTop, sendToBack } from "./window-layer";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
 import { toggleSettings } from "../settings/SettingsWindow";
@@ -12,7 +11,7 @@ import { toggleRecommendationPanel } from "../recommendations/RecommendationPane
 import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
-import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
+import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
 import { openFolder, openFiles, loadSkin } from "./file-actions";
 import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
@@ -27,7 +26,6 @@ let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
 // Cached P2P-seeding preference, refreshed on menu init; toggled via the menu item.
-let seedEnabled = false;
 // Shortcuts are bound once, even if the menu is initialised again.
 let shortcutsBound = false;
 
@@ -68,11 +66,13 @@ export function forPlatform<T extends { desktopOnly?: boolean }>(
  * items registered after the last render still show on the next right-click.
  * Prefixes a separator so dynamic items are visually grouped below the built-ins.
  */
-export function buildDynamicMenuItems(registry: UIRegistry | null): MenuItem[] {
-  if (!registry || registry.menuItems.length === 0) return [];
+export function buildDynamicMenuItems(registry: UIRegistry | null, opts: { p2p?: boolean } = {}): MenuItem[] {
+  // Peers lists P2P connections, so it shows only while seeding is on.
+  const entries = (registry?.menuItems ?? []).filter((i) => opts.p2p !== false || i.icon !== "peers");
+  if (entries.length === 0) return [];
   return [
     { label: "", action: () => {}, separator: true },
-    ...registry.menuItems.map((i) => ({ label: i.label, action: i.handler, icon: i.icon })),
+    ...entries.map((i) => ({ label: i.label, action: i.handler, icon: i.icon })),
   ];
 }
 
@@ -172,7 +172,8 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
   registryRef = registry ?? null;
 
   // Load the persisted seeding preference so the menu checkbox reflects it.
-  getSeedEnabled().then((v) => { seedEnabled = v; }).catch(() => {});
+  // Loads the seeding state the menu shows Peers by.
+  getSeedEnabled().catch(() => {});
 
   // Use capture phase to intercept before Webamp's own context menu
   document.addEventListener("contextmenu", (e) => {
@@ -243,12 +244,6 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
   });
 }
 
-/** Feature flags are a debugging tool: listed only in dev builds or with goamp_dev=1. */
-function isDevMode(): boolean {
-  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
-  return !!env?.DEV || localStorage.getItem("goamp_dev") === "1";
-}
-
 /**
  * Every GOAMP command with a keyboard shortcut. The menu shows these keys and
  * bindShortcuts() listens for the same list, so the two cannot drift apart.
@@ -305,13 +300,13 @@ function allShortcutCommands(): MenuItem[] {
     },
     { label: t("YouTube Settings"), shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
     { label: t("Feature Flags"), shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
+    { label: t("Settings…"), shortcut: "Ctrl+,", action: () => toggleSettings() },
   ];
 }
 
 function showGoampMenu(x: number, y: number) {
   closeGoampMenu();
 
-  const onTop = isOnTop();
   const autoplayEnabled = isAutoplayEnabled();
   const commands = allShortcutCommands();
   const pick = (label: string) => commands.find((c) => c.label === t(label))!;
@@ -334,12 +329,13 @@ function showGoampMenu(x: number, y: number) {
     items.push(...signals);
   }
 
+  // Actions only; switches and rarely used windows live in Settings.
+  const milkdropOpen = !!state?.windows?.genWindows?.milkdrop?.open;
   items.push(
     pick("Search"),
     pick("Internet Radio"),
-    pick("Genres"),
-    pick("Recommendations"),
     pick("Playlists"),
+    pick("Recommendations"),
     {
       label: t("Autoplay (Infinite Playlist)"),
       checked: autoplayEnabled,
@@ -347,48 +343,17 @@ function showGoampMenu(x: number, y: number) {
     },
     pick("Open Folder"),
     pick("Open Files"),
-    pick("Visualizer"),
-    pick("Visualizer Presets"),
+    { ...pick("Visualizer"), checked: milkdropOpen },
+    // Presets only make sense while the visualizer is on screen.
+    ...(milkdropOpen ? [pick("Visualizer Presets")] : []),
     { ...pick("Lyrics"), checked: isLyricsOpen() },
     pick("Load Skin"),
-    {
-      // Persistent toggle — pins the window above all others.
-      label: t("On-Top"),
-      checked: onTop,
-      action: () => setOnTop(!onTop),
-      desktopOnly: true,
-    },
-    {
-      // One-shot action (no checkmark) — drops the window to the back once.
-      label: t("To-Bottom"),
-      action: () => { void sendToBack(); },
-      desktopOnly: true,
-    },
-    pick("Audio Devices"),
-    pick("Scrobbling"),
-    pick("YouTube Settings"),
-    {
-      // Opt-in P2P seeding of downloaded tracks (default off).
-      label: t("Seed downloads (P2P)"),
-      checked: seedEnabled,
-      action: () => {
-        if (!seedEnabled) {
-          // Informed consent before sharing any downloaded audio with peers.
-          const ok = confirm(
-            "Seeding shares your downloaded tracks with other GOAMP users over P2P. " +
-              "You are responsible for the content you share. Enable seeding?"
-          );
-          if (!ok) return;
-        }
-        seedEnabled = !seedEnabled;
-        setSeedEnabled(seedEnabled).catch(() => {});
-      },
-    },
+    { label: "", action: () => {}, separator: true },
+    pick("Settings…"),
   );
-  if (isDevMode()) items.push(pick("Feature Flags"));
 
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
-  items.push(...buildDynamicMenuItems(registryRef));
+  items.push(...buildDynamicMenuItems(registryRef, { p2p: isSeedEnabledCached() }));
 
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);

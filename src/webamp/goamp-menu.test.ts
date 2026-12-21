@@ -75,8 +75,22 @@ describe("initGoampMenu", () => {
 
     expect(labels).toContain("Search");
     expect(labels).toContain("Playlists");
-    expect(labels).toContain("Audio Devices");
-    expect(labels).toContain("Scrobbling");
+    expect(labels).toContain("Settings…");
+    // Switches and settings tabs moved into the Settings window.
+    for (const gone of ["Audio Devices", "Scrobbling", "YouTube Settings", "On-Top", "To-Bottom", "Seed downloads (P2P)", "Genres"]) {
+      expect(labels).not.toContain(gone);
+    }
+  });
+
+  it("shows visualizer presets only while the visualizer is open", () => {
+    const labelsWith = (open: boolean) => {
+      document.getElementById("goamp-context-menu")?.remove();
+      initGoampMenu({ store: { getState: () => ({ windows: { genWindows: { milkdrop: { open } } } }) } } as any);
+      webampEl.querySelector(".webamp-inner")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 100, clientY: 100 }));
+      return Array.from(document.querySelectorAll("#goamp-context-menu div > span:first-child")).map((el) => el.textContent);
+    };
+    expect(labelsWith(false)).not.toContain("Visualizer Presets");
+    expect(labelsWith(true)).toContain("Visualizer Presets");
   });
 
   it("the shortcut shown in the menu works from the keyboard", () => {
@@ -97,7 +111,8 @@ describe("initGoampMenu", () => {
     run("Scrobbling");
     run("YouTube Settings");
     run("Audio Devices");
-    expect(vi.mocked(toggleSettings).mock.calls).toEqual([["scrobbling"], ["youtube"], ["audio"]]);
+    run("Settings…");
+    expect(vi.mocked(toggleSettings).mock.calls).toEqual([["scrobbling"], ["youtube"], ["audio"], []]);
   });
 
   it("the title-bar menu button opens the GOAMP menu", () => {
@@ -121,7 +136,7 @@ describe("initGoampMenu", () => {
     const sections = Array.from(document.querySelectorAll("#goamp-context-menu .goamp-menu-section")).map(
       (el) => el.textContent
     );
-    expect(sections).toEqual(["Listen", "Files", "View", "Settings"]);
+    expect(sections).toEqual(["Listen", "Files", "View"]);
   });
 
   it("clicking menu item triggers action", () => {
@@ -155,40 +170,6 @@ describe("initGoampMenu", () => {
       (r) => r.querySelector("span")?.textContent === "Open Folder"
     )!;
     expect(row.querySelector("svg")).not.toBeNull();
-  });
-
-  const openSeedRow = () => {
-    initGoampMenu({} as any);
-    webampEl.querySelector(".webamp-inner")!.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, clientX: 100, clientY: 100 })
-    );
-    const menu = document.getElementById("goamp-context-menu")!;
-    return Array.from(menu.querySelectorAll("div[style*='cursor: pointer']")).find(
-      (r) => r.querySelector("span")?.textContent?.includes("Seed downloads (P2P)")
-    );
-  };
-
-  it("enabling seeding persists only after consent is accepted", async () => {
-    const { invoke } = await import("@tauri-apps/api/core");
-    vi.mocked(invoke).mockClear();
-    vi.stubGlobal("confirm", vi.fn(() => true));
-
-    const row = openSeedRow();
-    expect(row).toBeTruthy();
-    row!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(invoke).toHaveBeenCalledWith("set_seed_enabled", { enabled: true });
-    vi.unstubAllGlobals();
-  });
-
-  it("declining consent leaves seeding off (no persist)", async () => {
-    const { invoke } = await import("@tauri-apps/api/core");
-    vi.mocked(invoke).mockClear();
-    vi.stubGlobal("confirm", vi.fn(() => false));
-
-    const row = openSeedRow();
-    row!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(invoke).not.toHaveBeenCalledWith("set_seed_enabled", expect.anything());
-    vi.unstubAllGlobals();
   });
 
   it("closes menu on Escape key", () => {
@@ -320,6 +301,14 @@ describe("buildDynamicMenuItems", () => {
     expect(buildDynamicMenuItems(r).slice(1)).toHaveLength(2);
   });
 
+  it("hides Peers unless P2P seeding is on", () => {
+    const r = new UIRegistry();
+    r.registerMenuItem("Peers", () => {}, "peers");
+    r.registerMenuItem("Charts", () => {}, "charts");
+    expect(buildDynamicMenuItems(r, { p2p: false }).map((i) => i.label)).toEqual(["", "Charts"]);
+    expect(buildDynamicMenuItems(r, { p2p: true }).map((i) => i.label)).toEqual(["", "Peers", "Charts"]);
+  });
+
   it("a registered item shows up in the live context menu", () => {
     const registry = new UIRegistry();
     const handler = vi.fn();
@@ -347,7 +336,7 @@ describe("buildDynamicMenuItems", () => {
 
 describe("mobile mode (isMobile() === true)", () => {
   // openspec android-app, "Desktop-only features are hidden".
-  const DESKTOP_ONLY = ["Open Folder", "On-Top", "To-Bottom", "Audio Devices"];
+  const DESKTOP_ONLY = ["Open Folder"];
   let webampEl: HTMLDivElement;
 
   beforeEach(() => {
@@ -387,12 +376,12 @@ describe("mobile mode (isMobile() === true)", () => {
     expect(keys).toContain("Open Files");
   });
 
-  it("starts the Files and Settings groups at the first item that is left", () => {
+  it("starts the Files group at the first item that is left", () => {
     menuLabels();
     const sections = Array.from(document.querySelectorAll("#goamp-context-menu .goamp-menu-section")).map(
       (el) => el.textContent
     );
-    expect(sections).toEqual(expect.arrayContaining(["Listen", "Files", "View", "Settings"]));
+    expect(sections).toEqual(expect.arrayContaining(["Listen", "Files", "View"]));
   });
 
   it("the desktop menu still has every item", () => {

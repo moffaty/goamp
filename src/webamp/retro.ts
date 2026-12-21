@@ -5,6 +5,7 @@
  * `retroWindow()` so every panel gets an authentic beveled title bar, draggable
  * header and a pixel close button — without each feature reinventing chrome.
  */
+import { t } from '../i18n'
 import { ensureRetroStyles } from './retro-ui'
 
 // ── Pixel icon pack (inline SVG, no assets) ──────────────────────────────────
@@ -103,10 +104,10 @@ export function retroIcon(name: keyof typeof ICONS | string): string {
 /** 'p2p-peers' → 'P2P Peers'. Best-effort prettify for titlebars. */
 export function prettifyPanelId(id: string): string {
   const acronyms = new Set(['p2p', 'ui'])
-  return id
+  return t(id
     .split(/[-_]/)
     .map((w) => (acronyms.has(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
-    .join(' ')
+    .join(' '))
 }
 
 /**
