@@ -7,6 +7,7 @@
  */
 import { isDrawnCyrillic, genClass } from './marquee-text'
 import { skinFontStack, applyPlaylistFont } from './skin-font'
+import { readable } from './contrast'
 import type Webamp from 'webamp'
 
 /** Webamp's own snap distance (snapUtils.ts), in skin pixels. */
@@ -294,8 +295,9 @@ export function skinStyle(): SkinStyle {
 /** Puts the skin's colors on a GOAMP skin window as CSS variables. */
 export function applySkinColors(win: HTMLElement): void {
   const s = skinStyle()
-  win.style.setProperty('--skin-text', s.normal)
-  win.style.setProperty('--skin-current', s.current)
+  // Some skins put text on a background of nearly the same color.
+  win.style.setProperty('--skin-text', readable(s.normal, s.normalbg))
+  win.style.setProperty('--skin-current', readable(s.current, s.normalbg))
   win.style.setProperty('--skin-bg', s.normalbg)
   win.style.setProperty('--skin-selected', s.selectedbg)
   win.style.setProperty('--gr-font', skinFontStack(s.font))

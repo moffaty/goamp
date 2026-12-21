@@ -21,6 +21,7 @@ const PROBES = ['iiiiiiiiii', 'MMMMMMMMMM', 'abcdefghijklmnopqrstuvwxyz', 'ABCDE
 export const CYRILLIC_FONTS = [
   'Arial', 'Tahoma', 'Verdana', 'Trebuchet MS', 'Segoe UI', 'Microsoft Sans Serif', 'Lucida Sans Unicode',
   'Calibri', 'Candara', 'Corbel', 'Franklin Gothic Medium', 'Comic Sans MS', 'Impact',
+  'Segoe Print', 'Segoe Script', 'Ink Free', 'Gabriola', 'Bahnschrift',
   'Courier New', 'Lucida Console', 'Consolas',
   'Times New Roman', 'Georgia', 'Palatino Linotype', 'Cambria', 'Constantia',
   'Helvetica Neue', 'Geneva', 'Menlo', 'Monaco',

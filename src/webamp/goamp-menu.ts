@@ -15,7 +15,8 @@ import { getSleepTimer } from "../audio/sleep-timer";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
-import { openFolder, openFiles, loadSkin } from "./file-actions";
+import { openFolder, openFiles } from "./file-actions";
+import { toggleSkinsPanel } from "../skins/SkinsPanel";
 import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
 import type { UIRegistry } from "../core/UIRegistry";
@@ -284,9 +285,9 @@ function allShortcutCommands(): MenuItem[] {
     { label: t("Visualizer Presets"), shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
     { label: t("Lyrics"), shortcut: "Ctrl+L", action: () => toggleLyricsPanel() },
     {
-      label: t("Load Skin"),
+      label: t("Skins"),
       shortcut: "Ctrl+S",
-      action: () => { if (webampRef) loadSkin(webampRef); },
+      action: () => toggleSkinsPanel(),
     },
     {
       label: t("Audio Devices"),
@@ -356,7 +357,7 @@ function showGoampMenu(x: number, y: number) {
     // Presets only make sense while the visualizer is on screen.
     ...(milkdropOpen ? [pick("Visualizer Presets")] : []),
     { ...pick("Lyrics"), checked: isLyricsOpen() },
-    pick("Load Skin"),
+    pick("Skins"),
     { label: "", action: () => {}, separator: true },
     pick("Settings…"),
   );

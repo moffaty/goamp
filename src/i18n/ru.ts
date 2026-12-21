@@ -286,4 +286,12 @@ export const ru: Record<string, string> = {
   "Energetic": "Энергичное",
   "Focus": "Фокус",
   "Discovery": "Новое",
+  "Skins": "Скины",
+  "Close Skins": "Закрыть «Скины»",
+  "From the Winamp Skin Museum, downloaded when you pick one": "Из музея скинов Winamp, загружаются при выборе",
+  "Random skin": "Случайный скин",
+  "From file…": "Из файла…",
+  "Default skin": "Стандартный скин",
+  "Picking a skin": "Выбираю скин",
+  "Skin: {name}": "Скин: {name}",
 }

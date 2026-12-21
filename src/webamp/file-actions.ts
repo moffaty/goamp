@@ -1,3 +1,4 @@
+import { rememberSkin } from '../skins/skin-museum'
 import { open } from '@tauri-apps/plugin-dialog'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { track, trackError } from '../lib/analytics'
@@ -84,6 +85,8 @@ export async function loadSkin(webamp: Webamp): Promise<void> {
   try {
     const url = isMobile() ? await blobUrl(path, 'application/zip') : convertFileSrc(path)
     webamp.setSkinFromUrl(url)
+    // A file on disk can be loaded again at the next start; a phone's blob URL cannot.
+    if (!isMobile()) rememberSkin({ url, name: path.split(/[\\/]/).pop()?.replace(/\.(wsz|zip)$/i, '') ?? '' })
     track('skin_loaded')
   }
   catch (e) { trackError(e, { action: 'load_skin' }) }
