@@ -40,6 +40,10 @@ describe('Cyrillic glyphs', () => {
     expect(i.slice(-3)).toEqual(['.#...#+', '.#...#+', '.#...#+'])
   })
 
+  it('draws Й as И, the way Ё is drawn as Е', () => {
+    expect(MASKS['Й']).toEqual(MASKS['И'])
+  })
+
   it('keeps the slant of И open so it does not read as Н', () => {
     expect(genMask(['#.##', '##.#'])).toEqual(['.#.##+', '.##.#+', '.##.#+'])
   })
