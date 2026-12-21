@@ -30,11 +30,18 @@ describe('Cyrillic glyphs', () => {
   })
 
   it('makes title letters a row taller with a half-tone after the last stroke', () => {
-    expect(genMask(['#..#'])).toEqual(['......', '.#..#+'])
+    expect(genMask(['#..#'])).toEqual(['.#..#+', '.#..#+'])
+  })
+
+  it('makes every drawn title letter seven rows tall, as the skin letters are', () => {
+    for (const [ch, rows] of Object.entries(MASKS)) expect(genMask(rows), ch).toHaveLength(7)
+    // И grows at its straight stems, not in the slant
+    const i = genMask(MASKS['И'])
+    expect(i.slice(-3)).toEqual(['.#...#+', '.#...#+', '.#...#+'])
   })
 
   it('keeps the slant of И open so it does not read as Н', () => {
-    expect(genMask(['#.##', '##.#'])).toEqual(['......', '.#.##+', '.##.#+'])
+    expect(genMask(['#.##', '##.#'])).toEqual(['.#.##+', '.##.#+', '.##.#+'])
   })
 })
 

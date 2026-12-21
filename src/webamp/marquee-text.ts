@@ -164,17 +164,22 @@ function updateGlyphs(root: HTMLElement): void {
   img.src = src
 }
 
-/** Title letters (GEN.BMP) are a row taller and bold: a half-tone pixel
- *  follows the last stroke of each row, as in the skin's own letters. Gaps
- *  inside a letter stay open, so the slant of И does not fill in into Н.
- *  Like the skin's letters, each starts with an empty column, which keeps
- *  it apart from the letter before. */
+/** Title letters (GEN.BMP) are seven rows tall from the top row, like the
+ *  skin's own. The six-row drawing grows by repeating one straight run of a
+ *  stem (the lowest pair of equal rows), so a slant or a bar keeps its shape.
+ *  They are bold the way the skin's are: a half-tone pixel follows the last
+ *  stroke of each row. Gaps inside a letter stay open, so the slant of И
+ *  does not fill in into Н. Each starts with an empty column, which keeps it
+ *  apart from the letter before. */
 export function genMask(rows: string[]): string[] {
   const wide = rows.map((r) => {
     const last = r.lastIndexOf('#')
     return '.' + [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
   })
-  return ['.'.repeat(wide[0].length), ...wide]
+  let at = -1
+  for (let i = wide.length - 1; i > 0; i--) if (rows[i] === rows[i - 1]) { at = i; break }
+  if (at < 0) at = wide.length - 1
+  return [...wide.slice(0, at), wide[at], ...wide.slice(at)]
 }
 
 /** CSS class for a title letter that GOAMP draws itself. */
