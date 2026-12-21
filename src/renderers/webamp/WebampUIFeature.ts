@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { initDiscordPresence } from '../../media/discord-presence'
 import { initSystemMedia, seekTo } from '../../media/system-media'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { IFeature } from '../../core/IFeature'
@@ -128,6 +129,7 @@ export class WebampUIFeature implements IFeature {
     webview.listen<number>('media-seek', ({ payload }) => seekTo(this.webamp, payload))
     // The system media panel follows the player (title, cover, seek bar)
     this.cleanups.push(initSystemMedia(this.webamp))
+    this.cleanups.push(initDiscordPresence(this.webamp))
 
     webview.listen<number>('goamp-node:profile-synced', ({ payload: peerCount }) => {
       const text = `${peerCount} peer${peerCount !== 1 ? 's' : ''} · synced just now`

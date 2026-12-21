@@ -1,6 +1,7 @@
 // The Interface tab of Settings: what used to fill the GOAMP menu with
 // switches. Language, window layer, P2P seeding, genres and, in dev builds,
 // feature flags.
+import { isDiscordEnabled, setDiscordEnabled, discordAvailable } from "../media/discord-presence";
 import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { flushLog } from "../lib/event-log";
@@ -53,6 +54,13 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
       </div>
     </section>
     <section class="gr-section">
+      <label class="gr-check">
+        <input id="if-discord" type="checkbox" ${isDiscordEnabled() ? "checked" : ""} />
+        <span class="gr-check-text">${t("Show what I listen to in Discord")}</span>
+      </label>
+      <span id="if-discord-hint" class="gr-hint">${t("Discord must be running on this computer")}</span>
+    </section>
+    <section class="gr-section">
       <div class="gr-row-inline">
         <button id="if-log" class="gr-btn">${t("Open the error log")}</button>
         <span id="if-log-msg" class="gr-msg gr-grow"></span>
@@ -88,6 +96,14 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
 
   root.querySelector("#if-genres")?.addEventListener("click", () => toggleGenrePanel());
   root.querySelector("#if-flags")?.addEventListener("click", () => toggleFeatureFlagsPanel());
+  const discord = root.querySelector<HTMLInputElement>("#if-discord")!;
+  discord.addEventListener("change", () => setDiscordEnabled(discord.checked));
+  void discordAvailable().then((ok) => {
+    if (ok) return;
+    discord.disabled = true;
+    discord.checked = false;
+    root.querySelector("#if-discord-hint")!.textContent = t("Not available in this build");
+  });
   root.querySelector("#if-log")?.addEventListener("click", async () => {
     flushLog();
     try {

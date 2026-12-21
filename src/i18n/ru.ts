@@ -325,4 +325,7 @@ export const ru: Record<string, string> = {
   "Could not list the audio devices": "Не удалось получить список устройств вывода",
   "Open the error log": "Открыть журнал ошибок",
   "Errors are written to a file on this computer. Attach it when you report a problem": "Ошибки записываются в файл на этом компьютере. Приложите его, когда сообщаете о проблеме",
+  "Show what I listen to in Discord": "Показывать в Discord, что я слушаю",
+  "Discord must be running on this computer": "Discord должен быть запущен на этом компьютере",
+  "Not available in this build": "Недоступно в этой сборке",
 }

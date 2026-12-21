@@ -7,6 +7,8 @@ mod audio_protocol;
 mod charts;
 mod commands;
 mod db;
+#[cfg(desktop)]
+mod discord;
 mod event_log;
 mod feature_flags;
 mod history;
@@ -67,6 +69,9 @@ pub fn manage_shared_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tau
     // platform where the state is absent.
     #[cfg(not(target_os = "android"))]
     let builder = builder.manage(media_keys::MediaControlsState::new());
+
+    #[cfg(desktop)]
+    let builder = builder.manage(discord::DiscordState::default());
 
     builder
 }
@@ -135,6 +140,12 @@ pub fn run() {
             commands::playlists::rename_track,
             #[cfg(desktop)]
             tray::update_tray_tooltip,
+            #[cfg(desktop)]
+            discord::discord_set_activity,
+            #[cfg(desktop)]
+            discord::discord_clear,
+            #[cfg(desktop)]
+            discord::discord_available,
             #[cfg(not(target_os = "android"))]
             media_keys::update_media_metadata,
             #[cfg(not(target_os = "android"))]
