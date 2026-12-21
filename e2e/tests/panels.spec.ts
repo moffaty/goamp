@@ -53,17 +53,17 @@ test('the Charts panel opens, drags, and survives a reload', async ({ page }) =>
   const before = await panel.boundingBox()
   if (!before) throw new Error('charts panel has no bounding box')
 
-  // Drag it by its titlebar (.goamp-retro-titlebar, see retro.ts —
-  // mousedown/mousemove/mouseup on the bar moves the container via
-  // PanelHost's dragTarget).
-  const titlebar = panel.locator('.goamp-retro-titlebar')
+  // Drag it by its title bar: a skin window like the others (skin-window.ts),
+  // moved by its frame and snapped to the player's windows.
+  const titlebar = panel.locator('.gen-top')
   await expect(titlebar).toBeVisible()
   const barBox = await titlebar.boundingBox()
   if (!barBox) throw new Error('charts panel titlebar has no bounding box')
 
   await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2)
   await page.mouse.down()
-  await page.mouse.move(barBox.x + barBox.width / 2 + 150, barBox.y + barBox.height / 2 + 80, {
+  // Away from the player: a skin window never reopens over it.
+  await page.mouse.move(barBox.x + barBox.width / 2 - 150, barBox.y + barBox.height / 2 + 80, {
     steps: 10,
   })
   await page.mouse.up()
@@ -72,10 +72,10 @@ test('the Charts panel opens, drags, and survives a reload', async ({ page }) =>
   if (!after) throw new Error('charts panel vanished after the drag')
   // Assert the position actually moved by a meaningful amount — a
   // no-op/broken drag would leave x unchanged (or only jitter by a few px).
-  expect(Math.round(after.x - before.x), 'the panel must follow the cursor').toBeGreaterThan(50)
+  expect(Math.round(before.x - after.x), 'the panel must follow the cursor').toBeGreaterThan(50)
 
-  // Position is persisted via onDragEnd -> storage.set(`panel-pos:charts`, ...)
-  // (PanelHost.ts) into localStorage, which survives a same-origin reload.
+  // Position is saved when the drag ends (retro-ui.ts, saveSkinPos) into
+  // localStorage, which survives a same-origin reload.
   // It must come back where it was left.
   await page.reload()
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })

@@ -1,7 +1,8 @@
 import type { UIRegistry } from '../core/UIRegistry'
 import type { IKVStorage } from '../core/KVStorage'
 import { retroWindow, prettifyPanelId } from './retro'
-import { bringToFront } from './retro-ui'
+import { bringToFront, retroPanel, mountPanel } from './retro-ui'
+import { webampLayer } from './skin-window'
 
 /** Keep at least this much of a panel on-screen so its titlebar stays grabbable. */
 const MARGIN = 40
@@ -24,12 +25,35 @@ export class PanelHost {
   toggle(id: string): void {
     const existing = this.mounted.get(id)
     if (existing) {
-      existing.style.display = existing.style.display === 'none' ? '' : 'none'
+      const shown = existing.closest('[data-goamp-skin]') ? 'flex' : ''
+      existing.style.display = existing.style.display === 'none' ? shown : 'none'
       return
     }
 
     const render = this.registry.panels.get(id)
     if (!render) return // unknown id — silently ignore
+
+    // Once Webamp is on screen, the panel is a skin window like the others:
+    // the skin's frame, snapping, and free space beside the player.
+    if (webampLayer()) {
+      const content = render()
+      const width = parseInt(content.style.width, 10) || 320
+      content.style.width = ''
+      const win = retroPanel({
+        id: `panel-${id}`,
+        title: prettifyPanelId(id),
+        width,
+        onClose: () => this.toggle(id),
+        bodyClass: 'gr-body--flush',
+      })
+      win.panel.classList.add('goamp-dynamic-panel')
+      win.panel.dataset.panelId = id
+      win.body.appendChild(content)
+      mountPanel(win.panel)
+      win.panel.style.display = 'flex'
+      this.mounted.set(id, win.panel)
+      return
+    }
 
     const container = document.createElement('div')
     container.className = 'goamp-dynamic-panel'
@@ -77,7 +101,7 @@ export class PanelHost {
   }
 
   destroy(): void {
-    for (const el of this.mounted.values()) el.remove()
+    for (const el of this.mounted.values()) (el.closest('[data-goamp-skin]') ?? el).remove()
     this.mounted.clear()
   }
 }
