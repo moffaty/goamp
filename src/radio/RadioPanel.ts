@@ -395,7 +395,7 @@ function renderStationList(
     ${header ? `
       <div class="gr-section-head">
         <span class="gr-section-title">${header} <span class="gr-meta gr-mono">${stations.length}</span></span>
-        ${onBack ? '<button class="gr-btn gr-btn--sm radio-back-btn">Back</button>' : ""}
+        ${onBack ? `<button class="gr-btn gr-btn--sm radio-back-btn">${t("Back")}</button>` : ""}
       </div>
     ` : ""}
     <div class="gr-list" style="max-height:50vh">

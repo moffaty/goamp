@@ -50,6 +50,25 @@ const ROUTES: &[(&str, &str)] = &[
         "/get",
         r#"{"id":1,"trackName":"Teardrop","artistName":"Massive Attack","albumName":"Mezzanine","duration":330.0,"instrumental":false,"plainLyrics":"Stand line one\nStand line two","syncedLyrics":"[00:12.00]Stand line one\n[00:16.50]Stand line two"}"#,
     ),
+    // Radio Browser — driven by `radio_tags` (the station-count filter must
+    // drop "rare"), `radio_by_tag`, `radio_search` and `radio_top_stations`.
+    // The stations' streams point at a closed local port: nothing plays.
+    (
+        "/tags",
+        r#"[{"name":"pop","stationcount":5200},{"name":"rock","stationcount":4100},{"name":"jazz","stationcount":1800},{"name":"electronic","stationcount":1500},{"name":"rare","stationcount":3}]"#,
+    ),
+    (
+        "/stations/bytag/",
+        r#"[{"stationuuid":"stand-0001","name":"Stand Jazz FM","url":"http://127.0.0.1:9/jazz","url_resolved":"http://127.0.0.1:9/jazz","homepage":"","favicon":"","tags":"jazz,smooth jazz","country":"Germany","countrycode":"DE","language":"","codec":"MP3","bitrate":128,"votes":1200,"clickcount":900},{"stationuuid":"stand-0002","name":"Stand Lounge","url":"http://127.0.0.1:9/lounge","url_resolved":"http://127.0.0.1:9/lounge","homepage":"","favicon":"","tags":"jazz,lounge,chillout","country":"France","countrycode":"FR","language":"","codec":"AAC","bitrate":96,"votes":800,"clickcount":600}]"#,
+    ),
+    (
+        "/stations/search",
+        r#"[{"stationuuid":"stand-0001","name":"Stand Jazz FM","url":"http://127.0.0.1:9/jazz","url_resolved":"http://127.0.0.1:9/jazz","homepage":"","favicon":"","tags":"jazz,smooth jazz","country":"Germany","countrycode":"DE","language":"","codec":"MP3","bitrate":128,"votes":1200,"clickcount":900},{"stationuuid":"stand-0002","name":"Stand Lounge","url":"http://127.0.0.1:9/lounge","url_resolved":"http://127.0.0.1:9/lounge","homepage":"","favicon":"","tags":"jazz,lounge,chillout","country":"France","countrycode":"FR","language":"","codec":"AAC","bitrate":96,"votes":800,"clickcount":600}]"#,
+    ),
+    (
+        "/stations/topvote",
+        r#"[{"stationuuid":"stand-0001","name":"Stand Jazz FM","url":"http://127.0.0.1:9/jazz","url_resolved":"http://127.0.0.1:9/jazz","homepage":"","favicon":"","tags":"jazz,smooth jazz","country":"Germany","countrycode":"DE","language":"","codec":"MP3","bitrate":128,"votes":1200,"clickcount":900},{"stationuuid":"stand-0002","name":"Stand Lounge","url":"http://127.0.0.1:9/lounge","url_resolved":"http://127.0.0.1:9/lounge","homepage":"","favicon":"","tags":"jazz,lounge,chillout","country":"France","countrycode":"FR","language":"","codec":"AAC","bitrate":96,"votes":800,"clickcount":600}]"#,
+    ),
     // Last.fm multiplexes every method through one endpoint; after `ensure()`
     // drops the production base to a bare host, every Last.fm call lands on
     // "/". This entry MUST stay last: "/" is a prefix of every path above, so
