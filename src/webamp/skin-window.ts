@@ -6,6 +6,7 @@
  * Webamp windows snap to each other, and open in free space beside them.
  */
 import { isDrawnCyrillic, genClass } from './marquee-text'
+import { skinFontStack, applyPlaylistFont } from './skin-font'
 import type Webamp from 'webamp'
 
 /** Webamp's own snap distance (snapUtils.ts), in skin pixels. */
@@ -297,7 +298,7 @@ export function applySkinColors(win: HTMLElement): void {
   win.style.setProperty('--skin-current', s.current)
   win.style.setProperty('--skin-bg', s.normalbg)
   win.style.setProperty('--skin-selected', s.selectedbg)
-  win.style.setProperty('--gr-font', `${JSON.stringify(s.font)}, Arial, sans-serif`)
+  win.style.setProperty('--gr-font', skinFontStack(s.font))
 }
 
 /**
@@ -310,10 +311,12 @@ export function registerSkinSource(webamp: Webamp): void {
   if (!store) return
   followMainWindow(store)
   let last = store.getState()?.display?.skinPlaylistStyle
+  applyPlaylistFont(skinStyle().font)
   store.subscribe(() => {
     const now = store.getState()?.display?.skinPlaylistStyle
     if (now === last) return
     last = now
+    applyPlaylistFont(skinStyle().font)
     document.querySelectorAll<HTMLElement>('.gr-skin').forEach(applySkinColors)
   })
 }
