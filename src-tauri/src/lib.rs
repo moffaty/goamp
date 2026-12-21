@@ -120,6 +120,7 @@ pub fn run() {
             commands::youtube::extract_audio,
             commands::youtube::extract_audio_url,
             commands::youtube::extract_audio_stream_url,
+            commands::youtube::get_chapters,
             commands::playlists::create_playlist,
             commands::playlists::list_playlists,
             commands::playlists::get_playlist_tracks,

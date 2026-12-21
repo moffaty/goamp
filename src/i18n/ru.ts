@@ -275,4 +275,10 @@ export const ru: Record<string, string> = {
   "After this track": "После этого трека",
   "Turn off": "Выключить",
   "Search {n} presets": "Поиск среди {n} пресетов",
+  "Split long videos into songs": "Делить длинные видео на песни",
+  "A mix or a concert with chapters becomes one playlist entry per song": "Микс или концерт с главами становится отдельными треками в плейлисте, по одному на песню",
+  "non-music part": "не музыка",
+  "sponsor": "реклама",
+  "self-promotion": "самопиар",
+  "subscribe reminder": "просьба подписаться",
 }

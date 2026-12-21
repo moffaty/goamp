@@ -24,6 +24,7 @@ import { isMobile } from './lib/platform'
 import { initWelcome } from './onboarding/welcome'
 import { initLyrics } from './lyrics/LyricsPanel'
 import { initSponsorBlock } from './sponsorblock/skip'
+import { initChapters } from './youtube/chapters'
 import { t } from './i18n'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
@@ -82,6 +83,7 @@ try {
   initWelcome(webamp, transport)
   initLyrics(webamp)
   initSponsorBlock(webamp)
+  initChapters(webamp)
 
   track('app_launched')
 } catch (e) {

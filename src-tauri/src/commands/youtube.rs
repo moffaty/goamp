@@ -863,6 +863,94 @@ pub async fn extract_audio_stream_url<R: tauri::Runtime>(
         .ok_or_else(|| "no stream URL returned by yt-dlp".to_string())
 }
 
+// --- Chapters ---
+
+/// One chapter of a long video: a song inside a mix, a set or a concert.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Chapter {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
+}
+
+/// Parses yt-dlp's `%(chapters)j` output: a JSON list of
+/// `{start_time, end_time, title}`, or `null`/`NA` when the video has none.
+/// Chapters shorter than a second or out of order are dropped.
+pub fn parse_chapters(stdout: &str) -> Vec<Chapter> {
+    #[derive(Deserialize)]
+    struct Raw {
+        start_time: Option<f64>,
+        end_time: Option<f64>,
+        title: Option<String>,
+    }
+    let line = stdout
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with('['))
+        .unwrap_or("");
+    let raw: Vec<Raw> = serde_json::from_str(line).unwrap_or_default();
+    let mut out: Vec<Chapter> = Vec::new();
+    for r in raw {
+        let (Some(start), Some(end)) = (r.start_time, r.end_time) else {
+            continue;
+        };
+        if end - start < 1.0 || out.last().is_some_and(|c| start < c.start) {
+            continue;
+        }
+        let title = r.title.unwrap_or_default().trim().to_string();
+        out.push(Chapter { start, end, title });
+    }
+    out
+}
+
+fn chapter_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<Chapter>>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<Chapter>>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// The chapters of a YouTube video, from the timestamps in its description.
+/// Empty when it has none. Kept in memory for the session.
+#[tauri::command]
+pub async fn get_chapters<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    video_id: String,
+) -> Result<Vec<Chapter>, String> {
+    if !crate::sponsorblock::is_video_id(&video_id) {
+        return Ok(Vec::new());
+    }
+    if let Some(hit) = chapter_cache()
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&video_id).cloned())
+    {
+        return Ok(hit);
+    }
+    let mut args: Vec<String> = cookies_args(&app);
+    args.extend([
+        format!("https://www.youtube.com/watch?v={video_id}"),
+        "--skip-download".to_string(),
+        "--no-playlist".to_string(),
+        "--no-warnings".to_string(),
+        "--print".to_string(),
+        "%(chapters)j".to_string(),
+    ]);
+    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let output = run_ytdlp(&app, &arg_refs).await?;
+    if !output.status.success() {
+        return Err(format!(
+            "yt-dlp error: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let chapters = parse_chapters(&String::from_utf8_lossy(&output.stdout));
+    if let Ok(mut c) = chapter_cache().lock() {
+        c.insert(video_id, chapters.clone());
+    }
+    Ok(chapters)
+}
+
 // --- YouTube cookies/auth ---
 
 const YT_COOKIES_SETTING: &str = "youtube_cookies_path";
@@ -976,6 +1064,24 @@ pub async fn youtube_get_playlist<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_chapters_and_drops_bad_ones() {
+        let out = r#"[{"start_time": 0.0, "end_time": 210.5, "title": "Intro - Song"}, {"start_time": 210.5, "end_time": 210.9, "title": "blip"}, {"start_time": 210.5, "end_time": 420.0, "title": " Second "}]"#;
+        let ch = parse_chapters(out);
+        assert_eq!(ch.len(), 2);
+        assert_eq!(ch[0].title, "Intro - Song");
+        assert_eq!(
+            ch[1],
+            Chapter {
+                start: 210.5,
+                end: 420.0,
+                title: "Second".into()
+            }
+        );
+        assert!(parse_chapters("NA").is_empty());
+        assert!(parse_chapters("null").is_empty());
+    }
 
     #[test]
     fn infers_source_from_url_host() {

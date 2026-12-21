@@ -1,5 +1,6 @@
 import { genreName } from "../i18n/genres";
 import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
+import { isChaptersEnabled, setChaptersEnabled } from "../youtube/chapters";
 import {
   listGenres,
   getTracksByGenre,
@@ -203,6 +204,13 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
           <span class="gr-hint">${t("Jumps over talking, sponsor reads and subscribe reminders that SponsorBlock users marked in the video")}</span>
         </span>
       </label>
+      <label class="gr-row gr-check">
+        <input id="yt-chapters" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Split long videos into songs")}</span>
+          <span class="gr-hint">${t("A mix or a concert with chapters becomes one playlist entry per song")}</span>
+        </span>
+      </label>
     </section>
 
     <section class="gr-section">
@@ -218,6 +226,9 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
   const skip = ytSettingsPanel.querySelector<HTMLInputElement>("#yt-sponsorblock")!;
   skip.checked = isSkipEnabled();
   skip.addEventListener("change", () => setSkipEnabled(skip.checked));
+  const chapters = ytSettingsPanel.querySelector<HTMLInputElement>("#yt-chapters")!;
+  chapters.checked = isChaptersEnabled();
+  chapters.addEventListener("change", () => setChaptersEnabled(chapters.checked));
 
   // Cookies browse
   ytSettingsPanel.querySelector("#yt-cookies-browse")!.addEventListener("click", async () => {
