@@ -49,9 +49,9 @@ pub fn parse_link(url: &str) -> Option<Link> {
             .into_iter()
             .filter(|p| !p.starts_with("intl-"))
             .collect();
-        let kind = match parts.first()? {
-            &"playlist" => "playlist",
-            &"album" => "album",
+        let kind = match *parts.first()? {
+            "playlist" => "playlist",
+            "album" => "album",
             _ => return None,
         };
         let id = parts.get(1)?;
