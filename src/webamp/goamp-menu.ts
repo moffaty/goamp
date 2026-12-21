@@ -9,6 +9,8 @@ import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
 import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
+import { toggleSleepTimerPanel, sleepTimerLabel } from "../audio/SleepTimerPanel";
+import { getSleepTimer } from "../audio/sleep-timer";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
@@ -340,6 +342,11 @@ function showGoampMenu(x: number, y: number) {
       label: t("Autoplay (Infinite Playlist)"),
       checked: autoplayEnabled,
       action: () => toggleAutoplay(),
+    },
+    {
+      label: sleepTimerLabel(),
+      checked: getSleepTimer().mode !== "off",
+      action: () => toggleSleepTimerPanel(),
     },
     pick("Open Folder"),
     pick("Open Files"),

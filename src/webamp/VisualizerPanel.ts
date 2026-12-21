@@ -45,7 +45,7 @@ function openPanel() {
   panel.style.display = "flex";
   win.body.innerHTML = `
     <div class="gr-row-inline">
-      <input id="viz-search" class="gr-input" type="text" placeholder="Search ${allPresets.length} presets" value="${escapeHtml(currentFilter)}" />
+      <input id="viz-search" class="gr-input" type="text" placeholder="${t("Search {n} presets", { n: allPresets.length })}" value="${escapeHtml(currentFilter)}" />
       <button id="viz-reload-btn" class="gr-btn" title="${t("Reload the visualizer with your presets")}">${t("Reload")}</button>
     </div>
     <div class="gr-row-inline">
