@@ -281,4 +281,9 @@ export const ru: Record<string, string> = {
   "sponsor": "реклама",
   "self-promotion": "самопиар",
   "subscribe reminder": "просьба подписаться",
+  "All": "Все",
+  "Calm": "Спокойное",
+  "Energetic": "Энергичное",
+  "Focus": "Фокус",
+  "Discovery": "Новое",
 }

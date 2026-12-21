@@ -23,8 +23,8 @@ export const MASKS: Record<string, string[]> = {
   Д: ['.###', '.#.#', '.#.#', '.#.#', '####', '#..#'],
   Ж: ['#.#.#', '#.#.#', '.###.', '.###.', '#.#.#', '#.#.#'],
   З: ['###.', '...#', '.##.', '...#', '...#', '###.'],
-  И: ['#..#', '#..#', '#.##', '##.#', '#..#', '#..#'],
-  Й: ['.##.', '#..#', '#.##', '##.#', '#..#', '#..#'],
+  И: ['#...#', '#..##', '#.#.#', '##..#', '#...#', '#...#'],
+  Й: ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#'],
   Л: ['.###', '.#.#', '.#.#', '.#.#', '.#.#', '#..#'],
   П: ['####', '#..#', '#..#', '#..#', '#..#', '#..#'],
   У: ['#..#', '#..#', '#..#', '.###', '...#', '###.'],
@@ -165,9 +165,13 @@ function updateGlyphs(root: HTMLElement): void {
 }
 
 /** Title letters (GEN.BMP) are a row taller and bold: a half-tone pixel
- *  follows every stroke, as in the skin's own letters. */
+ *  follows the last stroke of each row, as in the skin's own letters. Gaps
+ *  inside a letter stay open, so the slant of И does not fill in into Н. */
 export function genMask(rows: string[]): string[] {
-  const wide = rows.map((r) => [...r + '.'].map((c, i, a) => (c === '#' ? '#' : a[i - 1] === '#' ? '+' : '.')).join(''))
+  const wide = rows.map((r) => {
+    const last = r.lastIndexOf('#')
+    return [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
+  })
   return ['.'.repeat(wide[0].length), ...wide]
 }
 

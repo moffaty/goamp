@@ -1,3 +1,4 @@
+import { moodName } from "../i18n/moods";
 import { invoke } from "@tauri-apps/api/core";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
@@ -83,7 +84,8 @@ export function buildSignalMenuItems(
   _artist: string,
   _title: string
 ): MenuItem[] {
-  const activeMood = moodService.activeMood;
+  const activeId = moodService.activeMood;
+  const activeMood = activeId ? moodName(activeId) : null;
 
   const boost = (scope: string) => {
     invoke("record_track_signal", { canonicalId, signal: 1, scope }).catch(console.error);
@@ -99,7 +101,7 @@ export function buildSignalMenuItems(
         icon: "up",
         action: () =>
           showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeMood}`) },
+            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeId}`) },
             { label: t("Globally (all moods)"), action: () => boost("global") },
           ]),
       },
@@ -108,7 +110,7 @@ export function buildSignalMenuItems(
         icon: "down",
         action: () =>
           showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeMood}`) },
+            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeId}`) },
             { label: t("Globally (all moods)"), action: () => block("global") },
           ]),
       },
