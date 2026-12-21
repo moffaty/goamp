@@ -18,10 +18,20 @@ export function isDiscordEnabled(): boolean {
 
 let refresh: (() => void) | null = null
 
+/** Discord calls run one after another: a clear sent right after a set must
+ *  not overtake it on the backend (each runs on its own blocking thread),
+ *  or a paused track would stay in the profile. */
+let queue: Promise<unknown> = Promise.resolve()
+function send(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  const run = queue.then(() => invoke(cmd, args))
+  queue = run.catch(() => {})
+  return run
+}
+
 export function setDiscordEnabled(on: boolean): void {
   localStorage.setItem(SETTING, on ? '1' : '0')
-  if (!on) invoke('discord_clear').catch(() => {})
-  refresh?.()
+  if (refresh) refresh()
+  else if (!on) send('discord_clear').catch(() => {})
 }
 
 export async function discordAvailable(): Promise<boolean> {
@@ -63,11 +73,11 @@ export function initDiscordPresence(webamp: Webamp): () => void {
     if (key === last && !seeked) return
     last = key
     if (!info) {
-      invoke('discord_clear').catch(() => {})
+      send('discord_clear').catch(() => {})
       return
     }
     const { startedMs, endsMs } = times(Date.now(), Number(state.media.timeElapsed ?? 0), info.durationSecs)
-    invoke('discord_set_activity', { title: info.title, artist: info.artist, coverUrl: info.coverUrl, startedMs, endsMs })
+    send('discord_set_activity', { title: info.title, artist: info.artist, coverUrl: info.coverUrl, startedMs, endsMs })
       .then(() => { warned = false })
       .catch((e) => {
         // Discord closed or not installed: say so once, try again with the next change
