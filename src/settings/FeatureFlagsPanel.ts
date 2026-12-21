@@ -7,7 +7,7 @@ import {
 import { escapeHtml, wireDismiss } from "../lib/ui-utils";
 import { invoke } from "@tauri-apps/api/core";
 import type { TagWeight } from "../recommendations/mood-service";
-import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { t } from '../i18n'
 
@@ -44,7 +44,7 @@ async function loadFlags() {
     const flags = await featureFlagsList();
     renderFlags(list, flags);
   } catch (e) {
-    list.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(list, { what: t("Could not load the experiments"), error: e, context: "flags.load", retry: () => loadFlags() });
     return;
   }
   // Rec settings are non-fatal — run separately so errors don't clear the flag list

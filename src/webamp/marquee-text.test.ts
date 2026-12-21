@@ -29,8 +29,23 @@ describe('Cyrillic glyphs', () => {
     expect(glyphColor(data)).toBe('rgb(0,226,0)')
   })
 
-  it('makes title letters a row taller with a half-tone after each stroke', () => {
-    expect(genMask(['#..#'])).toEqual(['.....', '#+.#+'])
+  it('makes title letters a row taller with a half-tone after the last stroke', () => {
+    expect(genMask(['#..#'])).toEqual(['.#..#+', '.#..#+'])
+  })
+
+  it('makes every drawn title letter seven rows tall, as the skin letters are', () => {
+    for (const [ch, rows] of Object.entries(MASKS)) expect(genMask(rows), ch).toHaveLength(7)
+    // И grows at its straight stems, not in the slant
+    const i = genMask(MASKS['И'])
+    expect(i.slice(-3)).toEqual(['.#...#+', '.#...#+', '.#...#+'])
+  })
+
+  it('draws Й as И, the way Ё is drawn as Е', () => {
+    expect(MASKS['Й']).toEqual(MASKS['И'])
+  })
+
+  it('keeps the slant of И open so it does not read as Н', () => {
+    expect(genMask(['#.##', '##.#'])).toEqual(['.#.##+', '.##.#+', '.##.#+'])
   })
 })
 

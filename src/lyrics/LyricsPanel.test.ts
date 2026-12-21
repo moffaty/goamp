@@ -135,7 +135,8 @@ describe('LyricsPanel', () => {
     setLyricsSource(f.src)
     toggleLyricsPanel()
     await flush()
-    expect($('lyrics-msg').textContent).toBe('LRCLIB: HTTP 503')
+    // Shown in plain words; the original text goes to the event log
+    expect($('lyrics-msg').textContent).toBe('The server is not working right now')
   })
 
   it('escapes lyric text', async () => {

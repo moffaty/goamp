@@ -366,7 +366,7 @@ describe("mobile mode (isMobile() === true)", () => {
     for (const label of DESKTOP_ONLY) expect(labels).not.toContain(label);
     expect(labels).toContain("Open Files");
     expect(labels).toContain("Search");
-    expect(labels).toContain("Load Skin");
+    expect(labels).toContain("Skins");
   });
 
   it("drops their shortcuts too", () => {

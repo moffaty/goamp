@@ -1,4 +1,5 @@
 import { history } from '../services/index';
+import { logError } from '../lib/errors';
 import { retroIcon } from '../webamp/retro';
 import { t } from '../i18n'
 
@@ -10,13 +11,21 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
   container.appendChild(widget);
 
   async function check() {
-    const survey = await history.surveyGetPending();
+    // A question is optional: if it cannot be loaded, show none.
+    let survey: Awaited<ReturnType<typeof history.surveyGetPending>> = null;
+    let payload: any;
+    try {
+      survey = await history.surveyGetPending();
+      payload = survey ? JSON.parse(survey.payload) : null;
+    } catch (e) {
+      logError(e, 'survey.load');
+      survey = null;
+    }
     if (!survey) {
       widget.style.display = 'none';
       return;
     }
 
-    const payload = JSON.parse(survey.payload);
     widget.style.display = 'flex';
     widget.innerHTML = '';
 
@@ -26,7 +35,7 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
     dismiss.setAttribute('aria-label', t("Skip this question"));
     dismiss.title = t("Skip");
     dismiss.onclick = () => {
-      history.surveySkip(survey.id);
+      history.surveySkip(survey.id).catch(() => {});
       widget.style.display = 'none';
     };
     widget.appendChild(dismiss);
@@ -40,7 +49,7 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
         const btn = document.createElement('button');
         btn.className = 'survey-choice gr-btn gr-btn--sm';
         btn.textContent = choice;
-        btn.onclick = () => { history.surveyRespond(survey.id, choice); widget.style.display = 'none'; };
+        btn.onclick = () => { history.surveyRespond(survey.id, choice).catch(() => {}); widget.style.display = 'none'; };
         widget.appendChild(btn);
       }
     } else if (survey.survey_type === 'genre') {
@@ -52,7 +61,7 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
         const btn = document.createElement('button');
         btn.className = 'survey-choice gr-btn gr-btn--sm';
         btn.textContent = option;
-        btn.onclick = () => { history.surveyRespond(survey.id, option); widget.style.display = 'none'; };
+        btn.onclick = () => { history.surveyRespond(survey.id, option).catch(() => {}); widget.style.display = 'none'; };
         widget.appendChild(btn);
       }
     } else if (survey.survey_type === 'similarity') {
@@ -66,7 +75,7 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
           btn.className = 'survey-choice gr-btn gr-btn--sm';
           btn.textContent = `${i + 1} & ${j + 1}`;
           btn.onclick = () => {
-            history.surveyRespond(survey.id, `${payload.tracks[i]}|${payload.tracks[j]}`);
+            history.surveyRespond(survey.id, `${payload.tracks[i]}|${payload.tracks[j]}`).catch(() => {});
             widget.style.display = 'none';
           };
           widget.appendChild(btn);

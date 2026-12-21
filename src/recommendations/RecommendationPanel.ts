@@ -5,6 +5,7 @@ import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui';
 import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
 import { t } from '../i18n'
+import { moodName } from '../i18n/moods'
 
 let panelContainer: HTMLElement | null = null;
 let visible = false;
@@ -65,8 +66,8 @@ function buildPanel(): HTMLElement {
       tab.onclick = () => { activeChannel = id; loadRecommendations(); loadChannels(); };
       channelsEl.appendChild(tab);
     };
-    mkTab('All', null);
-    channels.forEach(ch => mkTab(ch.name, ch.id));
+    mkTab(t('All'), null);
+    channels.forEach(ch => mkTab(moodName(ch.id, ch.name), ch.id));
   }
 
   async function loadRecommendations() {

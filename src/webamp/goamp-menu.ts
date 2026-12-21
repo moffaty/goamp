@@ -1,3 +1,4 @@
+import { moodName } from "../i18n/moods";
 import { invoke } from "@tauri-apps/api/core";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
@@ -14,7 +15,8 @@ import { getSleepTimer } from "../audio/sleep-timer";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
-import { openFolder, openFiles, loadSkin } from "./file-actions";
+import { openFolder, openFiles } from "./file-actions";
+import { toggleSkinsPanel } from "../skins/SkinsPanel";
 import { moodService } from "../recommendations/mood-service";
 import type Webamp from "webamp";
 import type { UIRegistry } from "../core/UIRegistry";
@@ -83,7 +85,8 @@ export function buildSignalMenuItems(
   _artist: string,
   _title: string
 ): MenuItem[] {
-  const activeMood = moodService.activeMood;
+  const activeId = moodService.activeMood;
+  const activeMood = activeId ? moodName(activeId) : null;
 
   const boost = (scope: string) => {
     invoke("record_track_signal", { canonicalId, signal: 1, scope }).catch(console.error);
@@ -99,7 +102,7 @@ export function buildSignalMenuItems(
         icon: "up",
         action: () =>
           showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeMood}`) },
+            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeId}`) },
             { label: t("Globally (all moods)"), action: () => boost("global") },
           ]),
       },
@@ -108,7 +111,7 @@ export function buildSignalMenuItems(
         icon: "down",
         action: () =>
           showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeMood}`) },
+            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeId}`) },
             { label: t("Globally (all moods)"), action: () => block("global") },
           ]),
       },
@@ -282,9 +285,9 @@ function allShortcutCommands(): MenuItem[] {
     { label: t("Visualizer Presets"), shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
     { label: t("Lyrics"), shortcut: "Ctrl+L", action: () => toggleLyricsPanel() },
     {
-      label: t("Load Skin"),
+      label: t("Skins"),
       shortcut: "Ctrl+S",
-      action: () => { if (webampRef) loadSkin(webampRef); },
+      action: () => toggleSkinsPanel(),
     },
     {
       label: t("Audio Devices"),
@@ -354,7 +357,7 @@ function showGoampMenu(x: number, y: number) {
     // Presets only make sense while the visualizer is on screen.
     ...(milkdropOpen ? [pick("Visualizer Presets")] : []),
     { ...pick("Lyrics"), checked: isLyricsOpen() },
-    pick("Load Skin"),
+    pick("Skins"),
     { label: "", action: () => {}, separator: true },
     pick("Settings…"),
   );

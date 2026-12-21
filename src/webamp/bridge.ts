@@ -1,3 +1,4 @@
+import { moodName } from "../i18n/moods";
 import { moodService } from "../recommendations/mood-service";
 
 let moodTabsEl: HTMLDivElement | null = null;
@@ -34,7 +35,7 @@ export async function renderMoodTabs(): Promise<void> {
         color: ${isActive ? "#0f0" : "#666"};
         user-select: none;
       `;
-      tab.textContent = (isActive ? "● " : "") + m.name;
+      tab.textContent = (isActive ? "● " : "") + moodName(m.id, m.name);
       tab.addEventListener("click", () => {
         moodService.setMood(moodService.activeMood === m.id ? null : m.id);
       });

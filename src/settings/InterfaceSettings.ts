@@ -1,6 +1,10 @@
 // The Interface tab of Settings: what used to fill the GOAMP menu with
 // switches. Language, window layer, P2P seeding, genres and, in dev builds,
 // feature flags.
+import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { flushLog } from "../lib/event-log";
+import { setTone, errorText } from "../webamp/retro-ui";
 import { t, getLang, setLang, LANGS, type Lang } from "../i18n";
 import { isOnTop, setOnTop, sendToBack } from "../webamp/window-layer";
 import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
@@ -48,6 +52,13 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         ${isDevMode() ? `<button id="if-flags" class="gr-btn">${t("Feature Flags")}</button>` : ""}
       </div>
     </section>
+    <section class="gr-section">
+      <div class="gr-row-inline">
+        <button id="if-log" class="gr-btn">${t("Open the error log")}</button>
+        <span id="if-log-msg" class="gr-msg gr-grow"></span>
+      </div>
+      <span class="gr-hint">${t("Errors are written to a file on this computer. Attach it when you report a problem")}</span>
+    </section>
   `;
 
   const lang = root.querySelector<HTMLSelectElement>("#settings-lang")!;
@@ -77,6 +88,14 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
 
   root.querySelector("#if-genres")?.addEventListener("click", () => toggleGenrePanel());
   root.querySelector("#if-flags")?.addEventListener("click", () => toggleFeatureFlagsPanel());
+  root.querySelector("#if-log")?.addEventListener("click", async () => {
+    flushLog();
+    try {
+      await revealItemInDir(await invoke<string>("log_folder"));
+    } catch (e) {
+      setTone(root.querySelector("#if-log-msg"), errorText(e), "error");
+    }
+  });
 
   return () => {
     if (onTop) onTop.checked = isOnTop();
