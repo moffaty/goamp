@@ -240,4 +240,8 @@ export const ru: Record<string, string> = {
   "Waiting to send: {n}": "Ждут отправки: {n}",
   "Ctrl+Y to search, Ctrl+O to open a folder": "Ctrl+Y — поиск, Ctrl+O — открыть папку",
   "Output devices: {n}": "Устройств вывода: {n}",
+  "Crossfade between tracks": "Плавный переход между треками",
+  "Off": "Выкл.",
+  "{n} s": "{n} с",
+  "The end of a track fades out while the next one fades in": "Конец трека затихает, а следующий плавно нарастает",
 }
