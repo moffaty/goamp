@@ -263,6 +263,10 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     const url = input?.value.trim();
     if (!url) return;
     if (isExternalPlaylist(url)) {
+      // One import at a time: a second click would make a second playlist
+      const btn = ytSettingsPanel?.querySelector<HTMLButtonElement>("#yt-playlist-import");
+      if (btn?.disabled) return;
+      if (btn) btn.disabled = true;
       setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
       try {
         const r = await importExternalPlaylist(url, ({ done, total }) =>
@@ -279,6 +283,8 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
       } catch (e) {
         logError(e, "import.external");
         setYtMsg("yt-import-msg", t("Could not import: {v}", { v: errorText(e) }), "error");
+      } finally {
+        if (btn) btn.disabled = false;
       }
       return;
     }

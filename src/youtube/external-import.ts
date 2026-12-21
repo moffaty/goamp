@@ -6,6 +6,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { searchYoutube, type YoutubeResult } from './youtube-service'
 import { logError } from '../lib/errors'
+import { t } from '../i18n'
 
 export interface ImportedTrack {
   artist: string
@@ -80,7 +81,7 @@ export async function importExternalPlaylist(
   }
   await Promise.all([worker(), worker(), worker()])
   const matched = found.filter((f): f is { track: ImportedTrack; match: YoutubeResult } => f != null)
-  const name = `${list.name} (${list.service === 'spotify' ? 'Spotify' : 'Яндекс Музыка'})`
+  const name = `${list.name} (${list.service === 'spotify' ? 'Spotify' : t('Yandex Music')})`
   if (matched.length) await save(name, matched)
   return { name, added: matched.length, missing: list.tracks.filter((_, i) => !found[i]) }
 }

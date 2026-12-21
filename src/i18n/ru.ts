@@ -330,4 +330,5 @@ export const ru: Record<string, string> = {
   "Not found: {list}": "Не найдены: {list}",
   "Could not import: {v}": "Не удалось импортировать: {v}",
   "YouTube, Spotify or Yandex Music playlist link": "Ссылка на плейлист YouTube, Spotify или Яндекс Музыки",
+  "Yandex Music": "Яндекс Музыка",
 }
