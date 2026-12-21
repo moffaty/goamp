@@ -3,6 +3,7 @@ import { escapeHtml } from "../lib/ui-utils";
 import { setTone, errorText } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
+import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../audio/crossfade";
 import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
@@ -22,6 +23,13 @@ export function mountAudioDevices(root: HTMLElement): () => void {
           <span class="gr-hint">${t("Brings quiet and loud tracks closer in volume, so you do not reach for the knob between songs")}</span>
         </span>
       </label>
+      <label class="gr-row-inline" style="gap:8px">
+        <span class="gr-label" style="white-space:nowrap">${t("Crossfade between tracks")}</span>
+        <select id="ad-crossfade" class="gr-select" style="width:auto;flex:none">
+          ${CROSSFADE_CHOICES.map((s) => `<option value="${s}">${s === 0 ? t("Off") : t("{n} s", { n: s })}</option>`).join("")}
+        </select>
+      </label>
+      <span class="gr-hint">${t("The end of a track fades out while the next one fades in")}</span>
     </section>
     <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
     <div id="ad-status" class="gr-msg">${t("Pick an output device")}</div>
@@ -29,6 +37,9 @@ export function mountAudioDevices(root: HTMLElement): () => void {
   const leveler = root.querySelector<HTMLInputElement>("#ad-leveler")!;
   leveler.checked = isLevelerEnabled();
   leveler.addEventListener("change", () => setLevelerEnabled(leveler.checked));
+  const crossfade = root.querySelector<HTMLSelectElement>("#ad-crossfade")!;
+  crossfade.value = String(getCrossfadeSeconds());
+  crossfade.addEventListener("change", () => setCrossfadeSeconds(Number(crossfade.value)));
   return () => void renderDevices();
 }
 
