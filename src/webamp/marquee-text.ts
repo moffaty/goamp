@@ -1,12 +1,45 @@
 // The skin's bitmap font (TEXT.BMP) has only Latin letters, so Webamp draws
-// Cyrillic and other scripts as blanks in the song title and the time
-// display. Such characters are shown as small text in the font's own color.
-
+// Cyrillic as blanks in the song title and the time display. Cyrillic is
+// drawn here in the same 4x6 grid and the two colors of the skin font:
+// letters that look like Latin ones reuse the skin's own glyph, the rest
+// are drawn from the masks below. Other scripts fall back to a pixel font.
 import '@fontsource/tiny5/latin.css'
 import '@fontsource/tiny5/cyrillic.css'
 
 const STYLE_ID = 'goamp-marquee-text'
+const GLYPHS_ID = 'goamp-marquee-glyphs'
 const MARK = 'goamp-char'
+const GEN_ID = 'goamp-gen-glyphs'
+
+/** Cyrillic capitals that look like a Latin letter of the skin font. */
+export const SAME_AS_LATIN: Record<string, string> = {
+  А: 'a', В: 'b', Е: 'e', Ё: 'e', К: 'k', М: 'm', Н: 'h', О: 'o', Р: 'p', С: 'c', Т: 't', Х: 'x',
+}
+
+/** The other capitals: six rows, '#' is ink. Four columns, five for wide letters. */
+export const MASKS: Record<string, string[]> = {
+  Б: ['####', '#...', '###.', '#..#', '#..#', '###.'],
+  Г: ['####', '#...', '#...', '#...', '#...', '#...'],
+  Д: ['.###', '.#.#', '.#.#', '.#.#', '####', '#..#'],
+  Ж: ['#.#.#', '#.#.#', '.###.', '.###.', '#.#.#', '#.#.#'],
+  З: ['###.', '...#', '.##.', '...#', '...#', '###.'],
+  И: ['#..#', '#..#', '#.##', '##.#', '#..#', '#..#'],
+  Й: ['.##.', '#..#', '#.##', '##.#', '#..#', '#..#'],
+  Л: ['.###', '.#.#', '.#.#', '.#.#', '.#.#', '#..#'],
+  П: ['####', '#..#', '#..#', '#..#', '#..#', '#..#'],
+  У: ['#..#', '#..#', '#..#', '.###', '...#', '###.'],
+  Ф: ['.###.', '#.#.#', '#.#.#', '.###.', '..#..', '..#..'],
+  Ц: ['#.#.', '#.#.', '#.#.', '#.#.', '####', '...#'],
+  Ч: ['#..#', '#..#', '#..#', '.###', '...#', '...#'],
+  Ш: ['#.#.#', '#.#.#', '#.#.#', '#.#.#', '#.#.#', '#####'],
+  Щ: ['#.#.#', '#.#.#', '#.#.#', '#.#.#', '#####', '....#'],
+  Ъ: ['##..', '.#..', '.##.', '.#.#', '.#.#', '.##.'],
+  Ы: ['#...#', '#...#', '###.#', '#.#.#', '#.#.#', '###.#'],
+  Ь: ['#...', '#...', '###.', '#..#', '#..#', '###.'],
+  Э: ['###.', '...#', '.###', '...#', '...#', '###.'],
+  Ю: ['#.##.', '#.#.#', '###.#', '#.#.#', '#.#.#', '#.##.'],
+  Я: ['.###', '#..#', '#..#', '.###', '#..#', '#..#'],
+}
 
 function ensureStyle(): void {
   if (document.getElementById(STYLE_ID)) return
@@ -20,7 +53,7 @@ function ensureStyle(): void {
   height: 6px;
   overflow: visible;
   vertical-align: top;
-  /* Tiny5: a 5px pixel font, the same size as the skin glyphs (OFL-1.1). */
+  /* Tiny5: a 5px pixel font (OFL-1.1), for scripts without glyphs here. */
   font: 8px/6px Tiny5, Tahoma, sans-serif;
   -webkit-font-smoothing: none;
   text-transform: uppercase;
@@ -29,9 +62,15 @@ function ensureStyle(): void {
   document.head.appendChild(style)
 }
 
-/** Whether Webamp has no glyph for this character code. */
+/** Whether a character code is Cyrillic with a glyph drawn here. */
+export function isDrawnCyrillic(code: number): boolean {
+  const up = String.fromCharCode(code).toUpperCase()
+  return up in SAME_AS_LATIN || up in MASKS
+}
+
+/** Whether Webamp has no glyph for this character code and none is drawn here. */
 export function needsText(code: number): boolean {
-  return code > 255
+  return code > 255 && !isDrawnCyrillic(code)
 }
 
 /** The text color of a glyph image: its second most common pixel color. */
@@ -47,16 +86,48 @@ export function glyphColor(pixels: Uint8ClampedArray): string | null {
   return pick ? `rgb(${pick[0]})` : null
 }
 
-let colorFrom = ''
+const PROBE = 'goamp-glyph-probe'
 
-function updateColor(root: HTMLElement): void {
-  const sample = root.querySelector<HTMLElement>('.character-97, .character-65')
-  if (!sample) return
-  const url = getComputedStyle(sample).backgroundImage
-  if (!url || url === colorFrom) return
-  colorFrom = url
-  const src = url.match(/^url\("?(.*?)"?\)$/)?.[1]
-  if (!src) return
+/** The skin's glyph image for a Latin letter, read from Webamp's own CSS. */
+function bgOf(root: HTMLElement, latin: string): string {
+  const probe = document.createElement('span')
+  probe.className = `character character-${latin.charCodeAt(0)} ${PROBE}`
+  probe.style.position = 'absolute'
+  probe.style.visibility = 'hidden'
+  root.appendChild(probe)
+  const bg = getComputedStyle(probe).backgroundImage
+  probe.remove()
+  return bg
+}
+
+function drawMask(rows: string[], ink: string, paper: string): string {
+  const w = rows[0].length + 1
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = rows.length
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  ctx.fillStyle = paper
+  ctx.fillRect(0, 0, w, rows.length)
+  ctx.fillStyle = ink
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') ctx.fillRect(x, y, 1, 1) }))
+  return canvas.toDataURL()
+}
+
+function rule(ch: string, css: string): string {
+  const codes = new Set([ch.charCodeAt(0), ch.toLowerCase().charCodeAt(0)])
+  return [...codes].map((c) => `#webamp .character-${c}`).join(', ') + ` { ${css} }`
+}
+
+let builtFrom = ''
+
+/** Build the Cyrillic glyphs from the current skin font; again when it changes. */
+function updateGlyphs(root: HTMLElement): void {
+  const sample = root.querySelector<HTMLElement>(`.character-97:not(.${PROBE}), .character-65:not(.${PROBE})`)
+  const sampleBg = sample ? getComputedStyle(sample).backgroundImage : bgOf(root, 'a')
+  const src = sampleBg.match(/^url\("?(.*?)"?\)$/)?.[1]
+  if (!src || sampleBg === builtFrom) return
+  builtFrom = sampleBg
   const img = new Image()
   img.onload = () => {
     const canvas = document.createElement('canvas')
@@ -65,8 +136,115 @@ function updateColor(root: HTMLElement): void {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.drawImage(img, 0, 0)
-    const color = glyphColor(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
-    if (color) root.style.setProperty('--goamp-char-color', color)
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const at = (x: number, y: number) => {
+      const p = (y * canvas.width + x) * 4
+      return `rgb(${data[p]},${data[p + 1]},${data[p + 2]})`
+    }
+    // In the skin's "A" the top-left corner is paper and the next pixel is ink.
+    const paper = at(0, 0)
+    const ink = at(1, 0)
+    root.style.setProperty('--goamp-char-color', ink)
+    const rules: string[] = []
+    for (const [cy, latin] of Object.entries(SAME_AS_LATIN)) {
+      rules.push(rule(cy, `background-image: ${bgOf(root, latin)} !important;`))
+    }
+    for (const [cy, rows] of Object.entries(MASKS)) {
+      const url = drawMask(rows, ink, paper)
+      rules.push(rule(cy, `background-image: url(${url}) !important; width: ${rows[0].length + 1}px;`))
+    }
+    let style = document.getElementById(GLYPHS_ID)
+    if (!style) {
+      style = document.createElement('style')
+      style.id = GLYPHS_ID
+      document.head.appendChild(style)
+    }
+    style.textContent = rules.join('\n')
+  }
+  img.src = src
+}
+
+/** Title letters (GEN.BMP) are a row taller and bold: a half-tone pixel
+ *  follows every stroke, as in the skin's own letters. */
+export function genMask(rows: string[]): string[] {
+  const wide = rows.map((r) => [...r + '.'].map((c, i, a) => (c === '#' ? '#' : a[i - 1] === '#' ? '+' : '.')).join(''))
+  return ['.'.repeat(wide[0].length), ...wide]
+}
+
+/** CSS class for a title letter that GOAMP draws itself. */
+export function genClass(code: number): string {
+  return `goamp-gen-${code}`
+}
+
+function genProbeBg(root: HTMLElement, latin: string): { bg: string; width: string } {
+  const host = document.createElement('div')
+  host.className = `gen-window selected ${PROBE}`
+  host.style.cssText = 'position:absolute;visibility:hidden'
+  const letter = document.createElement('div')
+  letter.className = `gen-text-letter gen-text-${latin}`
+  host.appendChild(letter)
+  root.appendChild(host)
+  const cs = getComputedStyle(letter)
+  const out = { bg: cs.backgroundImage, width: cs.width }
+  host.remove()
+  return out
+}
+
+let genFrom = ''
+
+function updateGenGlyphs(root: HTMLElement): void {
+  const sample = genProbeBg(root, 'a')
+  const src = sample.bg.match(/^url\("?(.*?)"?\)$/)?.[1]
+  if (!src || sample.bg === genFrom) return
+  genFrom = sample.bg
+  const img = new Image()
+  img.onload = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = img.width
+    canvas.height = img.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx || !img.width) return
+    ctx.drawImage(img, 0, 0)
+    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const rgb = (p: number) => [d[p], d[p + 1], d[p + 2]]
+    const paper = rgb(0)
+    let ink = paper
+    for (let p = 0; p < d.length; p += 4) {
+      const c = rgb(p)
+      if (c[0] + c[1] + c[2] > ink[0] + ink[1] + ink[2]) ink = c
+    }
+    const half = paper.map((v, i) => Math.round((v + ink[i]) / 2))
+    const css = (c: number[]) => `rgb(${c.join(',')})`
+    const rules: string[] = []
+    const both = (ch: string) => [...new Set([ch.charCodeAt(0), ch.toLowerCase().charCodeAt(0)])]
+    for (const [cy, latin] of Object.entries(SAME_AS_LATIN)) {
+      const { bg, width } = genProbeBg(root, latin)
+      for (const c of both(cy)) rules.push(`#webamp .${genClass(c)} { background-image: ${bg}; width: ${width}; height: 7px; }`)
+    }
+    for (const [cy, rows] of Object.entries(MASKS)) {
+      const mask = genMask(rows)
+      const c2 = document.createElement('canvas')
+      c2.width = mask[0].length
+      c2.height = mask.length
+      const x = c2.getContext('2d')
+      if (!x) continue
+      x.fillStyle = css(paper)
+      x.fillRect(0, 0, c2.width, c2.height)
+      mask.forEach((row, y) => [...row].forEach((ch, i) => {
+        if (ch === '.') return
+        x.fillStyle = css(ch === '#' ? ink : half)
+        x.fillRect(i, y, 1, 1)
+      }))
+      const url = c2.toDataURL()
+      for (const c of both(cy)) rules.push(`#webamp .${genClass(c)} { background-image: url(${url}); width: ${c2.width}px; height: 7px; }`)
+    }
+    let style = document.getElementById(GEN_ID)
+    if (!style) {
+      style = document.createElement('style')
+      style.id = GEN_ID
+      document.head.appendChild(style)
+    }
+    style.textContent = rules.join('\n')
   }
   img.src = src
 }
@@ -78,17 +256,21 @@ function mark(root: HTMLElement): void {
   }
 }
 
-/** Start drawing non-Latin characters in the main window as text. */
+/** Start drawing Cyrillic and other scripts in the main window. */
 export function initMarqueeText(root: HTMLElement): void {
   ensureStyle()
   let queued = false
   const run = () => {
     queued = false
     mark(root)
-    updateColor(root)
+    updateGlyphs(root)
+    updateGenGlyphs(root)
   }
-  new MutationObserver(() => {
-    if (queued) return
+  new MutationObserver((records) => {
+    // Our own probes come and go while glyphs are built; ignore them.
+    const ours = records.every((r) =>
+      [...r.addedNodes, ...r.removedNodes].every((n) => (n as Element).classList?.contains(PROBE)))
+    if (ours || queued) return
     queued = true
     requestAnimationFrame(run)
   }).observe(root, { childList: true, subtree: true })

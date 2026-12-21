@@ -5,6 +5,7 @@
  * windows in, so they scale with the player, snap to its windows the way
  * Webamp windows snap to each other, and open in free space beside them.
  */
+import { isDrawnCyrillic, genClass } from './marquee-text'
 import type Webamp from 'webamp'
 
 /** Webamp's own snap distance (snapUtils.ts), in skin pixels. */
@@ -321,13 +322,18 @@ export function registerSkinSource(webamp: Webamp): void {
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
 export function titleLetters(title: string): string {
-  // Skin letters are Latin only; other scripts are drawn as text in the skin colors.
-  if (/[^\x00-\x7f]/.test(title)) {
+  const chars = [...title.toLowerCase()]
+  // Skin letters are Latin only. Cyrillic letters are drawn in the same style
+  // (marquee-text.ts); any other script is written as text in the skin colors.
+  if (chars.some((c) => /[^\x00-\x7f]/.test(c) && !isDrawnCyrillic(c.charCodeAt(0)))) {
     return `<span class="goamp-title-text">${attr(title.toUpperCase())}</span>`
   }
-  return [...title.toLowerCase()]
-    .filter((c) => /[a-z ]/.test(c))
-    .map((c) => `<div class="gen-text-letter gen-text-${c === ' ' ? 'space' : c}"></div>`)
+  return chars
+    .filter((c) => /[a-z ]/.test(c) || isDrawnCyrillic(c.charCodeAt(0)))
+    .map((c) => {
+      if (/[a-z ]/.test(c)) return `<div class="gen-text-letter gen-text-${c === ' ' ? 'space' : c}"></div>`
+      return `<div class="gen-text-letter ${genClass(c.charCodeAt(0))}"></div>`
+    })
     .join('')
 }
 
