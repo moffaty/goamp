@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { needsText, isDrawnCyrillic, glyphColor, genMask, genClass, MASKS, SAME_AS_LATIN } from './marquee-text'
+import { needsText, isDrawnCyrillic, glyphColor, genMask, genClass, inkFit, MASKS, SAME_AS_LATIN } from './marquee-text'
 import { titleLetters } from './skin-window'
 
 describe('Cyrillic glyphs', () => {
@@ -30,7 +30,7 @@ describe('Cyrillic glyphs', () => {
   })
 
   it('makes title letters a row taller with a half-tone after the last stroke', () => {
-    expect(genMask(['#..#'])).toEqual(['.#..#+', '.#..#+'])
+    expect(genMask(['#..#'], { top: 0, height: 2 }).slice(0, 3)).toEqual(['.#..#+', '.#..#+', '......'])
   })
 
   it('makes every drawn title letter seven rows tall, as the skin letters are', () => {
@@ -45,7 +45,7 @@ describe('Cyrillic glyphs', () => {
   })
 
   it('keeps the slant of И open so it does not read as Н', () => {
-    expect(genMask(['#.##', '##.#'])).toEqual(['.#.##+', '.##.#+', '.##.#+'])
+    expect(genMask(['#.##', '##.#'], { top: 0, height: 3 }).slice(0, 3)).toEqual(['.#.##+', '.##.#+', '.##.#+'])
   })
 })
 
@@ -62,5 +62,24 @@ describe('window titles', () => {
 
   it('writes other scripts as text', () => {
     expect(titleLetters('הגדרות')).toContain('goamp-title-text')
+  })
+
+  it('puts drawn title letters on the rows the skin uses', () => {
+    // A skin whose letters are six rows under an empty one (the base skin)
+    const m = genMask(MASKS['Д']!, { top: 1, height: 6 })
+    expect(m).toHaveLength(7)
+    expect(m[0]).toMatch(/^\.+$/)
+    expect(m[1]).toContain('#')
+    // and one with seven rows from the top
+    expect(genMask(MASKS['Д']!, { top: 0, height: 7 })[0]).toContain('#')
+  })
+
+  it('measures where a skin letter is inked', () => {
+    const w = 2, h = 7
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let y = 1; y < 7; y++) d.set([255, 255, 255, 255], (y * w) * 4)
+    expect(inkFit(d, w, h, [0, 0, 0], [255, 255, 255])).toEqual({ top: 1, height: 6 })
+    // nothing inked: the full cell
+    expect(inkFit(new Uint8ClampedArray(w * h * 4), w, h, [0, 0, 0], [255, 255, 255])).toEqual({ top: 0, height: 7 })
   })
 })
