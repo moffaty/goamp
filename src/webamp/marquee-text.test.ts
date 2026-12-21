@@ -1,19 +1,36 @@
 import { describe, it, expect } from 'vitest'
-import { needsText, glyphColor } from './marquee-text'
+import { needsText, isDrawnCyrillic, glyphColor, genMask, genClass, MASKS, SAME_AS_LATIN } from './marquee-text'
 import { titleLetters } from './skin-window'
 
-describe('marquee text', () => {
-  it('draws only characters the skin font has no glyph for', () => {
+describe('Cyrillic glyphs', () => {
+  it('covers the whole Russian alphabet, capitals and small letters', () => {
+    for (const ch of 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя') {
+      expect(isDrawnCyrillic(ch.charCodeAt(0)), ch).toBe(true)
+    }
+  })
+
+  it('draws every mask in six rows of one width', () => {
+    for (const [ch, rows] of Object.entries(MASKS)) {
+      expect(rows, ch).toHaveLength(6)
+      expect(new Set(rows.map((r) => r.length)).size, ch).toBe(1)
+      expect(ch in SAME_AS_LATIN, ch).toBe(false)
+    }
+  })
+
+  it('leaves Latin to the skin and other scripts to text', () => {
     expect(needsText('A'.charCodeAt(0))).toBe(false)
-    expect(needsText('é'.charCodeAt(0))).toBe(false)
-    expect(needsText('Ж'.charCodeAt(0))).toBe(true)
+    expect(needsText('Ж'.charCodeAt(0))).toBe(false)
+    expect(needsText('ש'.charCodeAt(0))).toBe(true)
   })
 
   it('takes the glyph color, not the background', () => {
     const px = (r: number, g: number, b: number) => [r, g, b, 255]
-    // 3 background pixels, 2 text pixels
     const data = new Uint8ClampedArray([...px(0, 0, 0), ...px(0, 0, 0), ...px(0, 0, 0), ...px(0, 226, 0), ...px(0, 226, 0)])
     expect(glyphColor(data)).toBe('rgb(0,226,0)')
+  })
+
+  it('makes title letters a row taller with a half-tone after each stroke', () => {
+    expect(genMask(['#..#'])).toEqual(['.....', '#+.#+'])
   })
 })
 
@@ -22,9 +39,13 @@ describe('window titles', () => {
     expect(titleLetters('Search')).toContain('gen-text-s')
   })
 
-  it('writes other scripts as text', () => {
+  it('draws Cyrillic titles letter by letter', () => {
     const html = titleLetters('Настройки')
-    expect(html).toContain('НАСТРОЙКИ')
-    expect(html).not.toContain('gen-text-letter')
+    expect(html).toContain(genClass('н'.charCodeAt(0)))
+    expect(html.match(/gen-text-letter/g)).toHaveLength(9)
+  })
+
+  it('writes other scripts as text', () => {
+    expect(titleLetters('הגדרות')).toContain('goamp-title-text')
   })
 })
