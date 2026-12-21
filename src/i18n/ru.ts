@@ -266,4 +266,13 @@ export const ru: Record<string, string> = {
   "Off": "Выкл.",
   "{n} s": "{n} с",
   "The end of a track fades out while the next one fades in": "Конец трека затихает, а следующий плавно нарастает",
+  "Sleep timer": "Таймер сна",
+  "Sleep timer: {n} min": "Таймер сна: {n} мин",
+  "Sleep timer: after this track": "Таймер сна: после этого трека",
+  "Close Sleep timer": "Закрыть таймер сна",
+  "Stops playback and fades the volume out at the end": "Останавливает музыку, в конце плавно убавляя громкость",
+  "{n} min": "{n} мин",
+  "After this track": "После этого трека",
+  "Turn off": "Выключить",
+  "Search {n} presets": "Поиск среди {n} пресетов",
 }
