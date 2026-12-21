@@ -325,4 +325,6 @@ export const ru: Record<string, string> = {
   "Could not list the audio devices": "Не удалось получить список устройств вывода",
   "Open the error log": "Открыть журнал ошибок",
   "Errors are written to a file on this computer. Attach it when you report a problem": "Ошибки записываются в файл на этом компьютере. Приложите его, когда сообщаете о проблеме",
+  "Open a folder (Ctrl+O)": "Открыть папку (Ctrl+O)",
+  "Open files": "Открыть файлы",
 }
