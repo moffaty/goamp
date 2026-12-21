@@ -30,11 +30,11 @@ describe('Cyrillic glyphs', () => {
   })
 
   it('makes title letters a row taller with a half-tone after the last stroke', () => {
-    expect(genMask(['#..#'])).toEqual(['.....', '#..#+'])
+    expect(genMask(['#..#'])).toEqual(['......', '.#..#+'])
   })
 
   it('keeps the slant of И open so it does not read as Н', () => {
-    expect(genMask(['#.##', '##.#'])).toEqual(['.....', '#.##+', '##.#+'])
+    expect(genMask(['#.##', '##.#'])).toEqual(['......', '.#.##+', '.##.#+'])
   })
 })
 

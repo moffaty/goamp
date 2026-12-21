@@ -166,11 +166,13 @@ function updateGlyphs(root: HTMLElement): void {
 
 /** Title letters (GEN.BMP) are a row taller and bold: a half-tone pixel
  *  follows the last stroke of each row, as in the skin's own letters. Gaps
- *  inside a letter stay open, so the slant of И does not fill in into Н. */
+ *  inside a letter stay open, so the slant of И does not fill in into Н.
+ *  Like the skin's letters, each starts with an empty column, which keeps
+ *  it apart from the letter before. */
 export function genMask(rows: string[]): string[] {
   const wide = rows.map((r) => {
     const last = r.lastIndexOf('#')
-    return [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
+    return '.' + [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
   })
   return ['.'.repeat(wide[0].length), ...wide]
 }
