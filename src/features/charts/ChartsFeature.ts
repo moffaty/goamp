@@ -15,9 +15,9 @@ const personalTab = (period: ChartPeriod, label: string): Tab => ({
 })
 
 const TABS: Tab[] = [
-  personalTab('week', 'Week'),
-  personalTab('month', 'Month'),
-  personalTab('all', 'All'),
+  personalTab('week', t("Week")),
+  personalTab('month', t("Month")),
+  personalTab('all', t("All time")),
   { label: t("Community"), load: (svc) => svc.getCommunityCharts() },
 ]
 

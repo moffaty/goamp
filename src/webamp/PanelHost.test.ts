@@ -74,6 +74,35 @@ describe('PanelHost', () => {
     expect(b.style.display).toBe('')
   })
 
+  it('uses a skin window once Webamp is on screen', () => {
+    const webamp = document.createElement('div')
+    webamp.id = 'webamp'
+    // Webamp's layout: #webamp > layer > positioned wrapper > .window
+    const main = document.createElement('div')
+    main.id = 'main-window'
+    main.className = 'window'
+    webamp.appendChild(document.createElement('div')).appendChild(document.createElement('div')).appendChild(main)
+    document.body.appendChild(webamp)
+    const registry = new UIRegistry()
+    registry.registerPanel('charts', () => {
+      const el = document.createElement('div')
+      el.style.width = '300px'
+      el.textContent = 'top tracks'
+      return el
+    })
+    const host = new PanelHost(registry)
+    host.toggle('charts')
+    const panel = document.querySelector('[data-panel-id="charts"]') as HTMLElement
+    expect(panel.classList.contains('goamp-skin-window')).toBe(true)
+    expect(panel.textContent).toContain('top tracks')
+    expect(panel.style.display).toBe('flex')
+    host.toggle('charts')
+    expect(panel.style.display).toBe('none')
+    host.toggle('charts')
+    expect(panel.style.display).toBe('flex')
+    webamp.remove()
+  })
+
   it('wraps the panel in retro chrome with a prettified titlebar', () => {
     const registry = new UIRegistry()
     registry.registerPanel('p2p-peers', () => {
