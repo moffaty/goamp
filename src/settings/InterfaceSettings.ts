@@ -1,0 +1,85 @@
+// The Interface tab of Settings: what used to fill the GOAMP menu with
+// switches. Language, window layer, P2P seeding, genres and, in dev builds,
+// feature flags.
+import { t, getLang, setLang, LANGS, type Lang } from "../i18n";
+import { isOnTop, setOnTop, sendToBack } from "../webamp/window-layer";
+import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
+import { toggleGenrePanel } from "./GenrePanel";
+import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
+import { isMobile } from "../lib/platform";
+
+/** Feature flags are a debugging tool: offered only in dev builds or with goamp_dev=1. */
+export function isDevMode(): boolean {
+  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  return !!env?.DEV || localStorage.getItem("goamp_dev") === "1";
+}
+
+export function mountInterfaceSettings(root: HTMLElement): () => void {
+  const desktop = !isMobile();
+  root.innerHTML = `
+    <section class="gr-section">
+      <label class="gr-row-inline" style="gap:8px">
+        <span class="gr-label" style="white-space:nowrap">${t("Interface language")}</span>
+        <select id="settings-lang" class="gr-select" style="width:auto;flex:none"></select>
+      </label>
+    </section>
+    ${desktop ? `
+    <section class="gr-section">
+      <label class="gr-row gr-check">
+        <input id="if-ontop" type="checkbox" />
+        <span class="gr-check-text"><span>${t("Keep above other windows")}</span></span>
+      </label>
+      <div class="gr-row-inline">
+        <button id="if-toback" class="gr-btn">${t("Send behind other windows")}</button>
+      </div>
+    </section>` : ""}
+    <section class="gr-section">
+      <label class="gr-row gr-check">
+        <input id="if-seed" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Seed downloads (P2P)")}</span>
+          <span class="gr-hint">${t("Shares your downloaded tracks with other GOAMP users and shows Peers in the menu")}</span>
+        </span>
+      </label>
+    </section>
+    <section class="gr-section">
+      <div class="gr-row-inline">
+        <button id="if-genres" class="gr-btn">${t("Favorite genres")}</button>
+        ${isDevMode() ? `<button id="if-flags" class="gr-btn">${t("Feature Flags")}</button>` : ""}
+      </div>
+    </section>
+  `;
+
+  const lang = root.querySelector<HTMLSelectElement>("#settings-lang")!;
+  for (const l of LANGS) lang.add(new Option(l.name, l.id, false, l.id === getLang()));
+  // The window reloads to rebuild every panel in the new language.
+  lang.addEventListener("change", () => {
+    setLang(lang.value as Lang);
+    location.reload();
+  });
+
+  const onTop = root.querySelector<HTMLInputElement>("#if-ontop");
+  onTop?.addEventListener("change", () => setOnTop(onTop.checked));
+  root.querySelector("#if-toback")?.addEventListener("click", () => {
+    void sendToBack();
+    if (onTop) onTop.checked = false;
+  });
+
+  const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
+  seed.addEventListener("change", () => {
+    // Informed consent before sharing any downloaded audio with peers.
+    if (seed.checked && !confirm(t("Seeding shares your downloaded tracks with other GOAMP users over P2P. You are responsible for the content you share. Enable seeding?"))) {
+      seed.checked = false;
+      return;
+    }
+    setSeedEnabled(seed.checked).catch(() => {});
+  });
+
+  root.querySelector("#if-genres")?.addEventListener("click", () => toggleGenrePanel());
+  root.querySelector("#if-flags")?.addEventListener("click", () => toggleFeatureFlagsPanel());
+
+  return () => {
+    if (onTop) onTop.checked = isOnTop();
+    getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
+  };
+}

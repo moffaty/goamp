@@ -31,7 +31,8 @@ test('the Charts panel opens, drags, and survives a reload', async ({ page }) =>
   // src/features/p2p/P2PFeature.ts), appended after a separator by
   // buildDynamicMenuItems (src/webamp/goamp-menu.ts).
   await expect(contextMenu.getByText('Charts', { exact: true })).toBeVisible()
-  await expect(contextMenu.getByText('Peers', { exact: true })).toBeVisible()
+  // Peers shows only while P2P seeding is on (Settings, Interface).
+  await expect(contextMenu.getByText('Peers', { exact: true })).toHaveCount(0)
 
   await contextMenu.getByText('Charts', { exact: true }).click()
 

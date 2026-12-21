@@ -13,7 +13,8 @@ test('settings window closes on ✕ in a narrow window', async ({ page }) => {
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
 
   const menu = await openMenu(page)
-  await menu.getByText('Scrobbling', { exact: true }).click()
+  await menu.getByText('Settings…', { exact: true }).click()
+  await page.locator('#settings-tab-scrobbling').click()
   const overlay = page.locator('#settings-window')
   await expect(overlay).toBeVisible()
 
@@ -41,13 +42,15 @@ test('settings window reopens after close (toggle flag stays in sync)', async ({
   const overlay = page.locator('#settings-window')
 
   let menu = await openMenu(page)
-  await menu.getByText('Scrobbling', { exact: true }).click()
+  await menu.getByText('Settings…', { exact: true }).click()
+  await page.locator('#settings-tab-scrobbling').click()
   await expect(overlay).toBeVisible()
   await page.locator('#settings-close').click()
   await expect(overlay).toBeHidden()
 
   // reopen
   menu = await openMenu(page)
-  await menu.getByText('Scrobbling', { exact: true }).click()
+  await menu.getByText('Settings…', { exact: true }).click()
+  await page.locator('#settings-tab-scrobbling').click()
   await expect(overlay).toBeVisible()
 })

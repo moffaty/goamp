@@ -3,9 +3,10 @@ import { wireDismiss } from "../lib/ui-utils";
 import { mountScrobbleSettings } from "../scrobble/ScrobbleSettings";
 import { mountYouTubeSettings } from "./GenrePanel";
 import { mountAudioDevices } from "./AudioDevicePanel";
-import { t, getLang, setLang, LANGS, type Lang } from "../i18n";
+import { mountInterfaceSettings } from "./InterfaceSettings";
+import { t } from "../i18n";
 
-export type SettingsTab = "scrobbling" | "youtube" | "audio";
+export type SettingsTab = "interface" | "audio" | "scrobbling" | "youtube";
 
 interface TabDef {
   id: SettingsTab;
@@ -15,9 +16,10 @@ interface TabDef {
 }
 
 const TABS: TabDef[] = [
+  { id: "interface", label: t("Interface"), mount: mountInterfaceSettings },
+  { id: "audio", label: t("Audio output"), mount: mountAudioDevices },
   { id: "scrobbling", label: t("Scrobbling"), mount: mountScrobbleSettings },
   { id: "youtube", label: t("YouTube"), mount: mountYouTubeSettings },
-  { id: "audio", label: t("Audio output"), mount: mountAudioDevices },
 ];
 
 let panel: HTMLDivElement | null = null;
@@ -25,12 +27,15 @@ let visible = false;
 let current: SettingsTab | null = null;
 const onShow = new Map<SettingsTab, () => void>();
 
-/** Opens Settings on `tab`, or closes it when that tab is already showing. */
-export function toggleSettings(tab: SettingsTab) {
-  if (visible && current === tab) {
+/**
+ * Opens Settings on `tab`, or closes it when that tab is already showing.
+ * Without a tab it opens on the last one shown.
+ */
+export function toggleSettings(tab?: SettingsTab) {
+  if (visible && (!tab || current === tab)) {
     closeSettings();
   } else {
-    openSettings(tab);
+    openSettings(tab ?? current ?? "interface");
   }
 }
 
@@ -86,23 +91,6 @@ function createWindow() {
     pane.hidden = true;
     win.body.appendChild(pane);
   }
-
-  // Language for the whole interface; the window reloads to rebuild every panel.
-  const langRow = document.createElement("label");
-  langRow.className = "gr-row-inline settings-lang";
-  langRow.style.cssText = "margin-top:12px;gap:8px";
-  langRow.innerHTML = `<span class="gr-label" style="white-space:nowrap">${t("Interface language")}</span>`;
-  const select = document.createElement("select");
-  select.id = "settings-lang";
-  select.className = "gr-select";
-  select.style.cssText = "width:auto;flex:none";
-  for (const l of LANGS) select.add(new Option(l.name, l.id, false, l.id === getLang()));
-  select.addEventListener("change", () => {
-    setLang(select.value as Lang);
-    location.reload();
-  });
-  langRow.appendChild(select);
-  win.body.appendChild(langRow);
 
   mountPanel(panel);
   wireDismiss(panel, () => {

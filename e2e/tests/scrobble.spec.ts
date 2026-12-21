@@ -13,7 +13,8 @@ async function openScrobbling(page: any) {
   await page.locator('#main-window').click({ button: 'right' })
   const contextMenu = page.locator('#goamp-context-menu')
   await expect(contextMenu).toBeVisible()
-  await contextMenu.getByText('Scrobbling', { exact: true }).click()
+  await contextMenu.getByText('Settings…', { exact: true }).click()
+  await page.locator('#settings-tab-scrobbling').click()
   await expect(page.locator('#settings-window')).toBeVisible()
   await expect(page.locator('#settings-tab-scrobbling')).toHaveAttribute('aria-selected', 'true')
 }

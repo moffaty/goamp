@@ -240,4 +240,13 @@ export const ru: Record<string, string> = {
   "Waiting to send: {n}": "Ждут отправки: {n}",
   "Ctrl+Y to search, Ctrl+O to open a folder": "Ctrl+Y — поиск, Ctrl+O — открыть папку",
   "Output devices: {n}": "Устройств вывода: {n}",
+  "Interface": "Интерфейс",
+  "Settings…": "Настройки…",
+  "Keep above other windows": "Поверх всех окон",
+  "Send behind other windows": "Убрать под другие окна",
+  "Shares your downloaded tracks with other GOAMP users and shows Peers in the menu": "Делится скачанными треками с другими пользователями GOAMP и показывает «Пиры» в меню",
+  "Favorite genres": "Любимые жанры",
+  "Seeding shares your downloaded tracks with other GOAMP users over P2P. You are responsible for the content you share. Enable seeding?": "Раздача делится скачанными треками с другими пользователями GOAMP по P2P. Вы отвечаете за то, чем делитесь. Включить раздачу?",
+  "Charts": "Чарты",
+  "Peers": "Пиры",
 }
