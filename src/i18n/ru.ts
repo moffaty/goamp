@@ -328,4 +328,6 @@ export const ru: Record<string, string> = {
   "Show what I listen to in Discord": "Показывать в Discord, что я слушаю",
   "Discord must be running on this computer": "Discord должен быть запущен на этом компьютере",
   "Not available in this build": "Недоступно в этой сборке",
+  "Open a folder (Ctrl+O)": "Открыть папку (Ctrl+O)",
+  "Open files": "Открыть файлы",
 }
