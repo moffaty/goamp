@@ -7,6 +7,7 @@ mod audio_protocol;
 mod charts;
 mod commands;
 mod db;
+mod event_log;
 mod feature_flags;
 mod history;
 mod http;
@@ -101,6 +102,8 @@ pub fn run() {
     manage_shared_state(builder)
         .invoke_handler(tauri::generate_handler![
             commands::account::account_create,
+            event_log::log_append,
+            event_log::log_folder,
             commands::account::account_current,
             commands::account::account_forget,
             commands::account::account_recover,

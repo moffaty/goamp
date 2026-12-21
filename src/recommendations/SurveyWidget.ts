@@ -1,4 +1,5 @@
 import { history } from '../services/index';
+import { logError } from '../lib/errors';
 import { retroIcon } from '../webamp/retro';
 import { t } from '../i18n'
 
@@ -16,7 +17,8 @@ export function createSurveyWidget(container: HTMLElement): { check: () => void 
     try {
       survey = await history.surveyGetPending();
       payload = survey ? JSON.parse(survey.payload) : null;
-    } catch {
+    } catch (e) {
+      logError(e, 'survey.load');
       survey = null;
     }
     if (!survey) {

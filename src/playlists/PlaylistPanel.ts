@@ -12,7 +12,7 @@ import {
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 import { t } from "../i18n";
@@ -178,7 +178,7 @@ async function renderPlaylists() {
       container.appendChild(row);
     }
   } catch (e) {
-    container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(container, { what: t("Could not load playlists"), error: e, context: "playlists.load", retry: () => renderPlaylists() });
   }
 }
 
@@ -358,7 +358,7 @@ async function renderTracks(playlistId: string) {
       container.appendChild(row);
     }
   } catch (e) {
-    container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(container, { what: t("Could not load the playlist"), error: e, context: "playlists.load_tracks", retry: () => renderTracks(playlistId) });
   }
 }
 

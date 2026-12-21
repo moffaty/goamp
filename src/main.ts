@@ -1,3 +1,6 @@
+import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
+import { initEventLog, setAppInfo } from './lib/event-log'
 import Webamp from 'webamp'
 import { initAnalytics, track } from './lib/analytics'
 import { getButterchurnOptions } from './webamp/butterchurn'
@@ -29,6 +32,8 @@ import { initSkins } from './skins/SkinsPanel'
 import { t } from './i18n'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
+initEventLog(invoke)
+getVersion().then((version) => setAppInfo({ version })).catch(() => {})
 installGlobalErrorHandlers()
 
 try {

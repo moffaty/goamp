@@ -11,6 +11,8 @@
  */
 import { onBackButtonPress } from '@tauri-apps/api/app'
 import { retroWindow } from './retro'
+import { errorReason, rawMessage, logError } from '../lib/errors'
+import { t } from '../i18n'
 import { isMobile } from '../lib/platform'
 import { WindowStack, bindBackGesture } from './window-stack'
 import {
@@ -266,6 +268,7 @@ const CSS = `
 
 /* Chips for tags: small bevelled toggles */
 .gr-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.gr-error-block { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; }
 
 /* The LCD readout: the one bright element */
 .gr-lcd {
@@ -639,8 +642,39 @@ export function setTone(
   el.classList.add(`gr-tone-${tone}`)
 }
 
-/** One line for an error shown in a panel, without a doubled "Error:" prefix. */
+/** One line for an error shown in a panel: what went wrong, in plain words. */
 export function errorText(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
-  return msg.replace(/^(Error:\s*)+/, "") || "Unknown error";
+  return errorReason(e);
+}
+
+/**
+ * Puts a failed load in place of a panel's content: what could not be done,
+ * why in plain words, and "Try again" when `retry` is given. The original
+ * error goes to the log, and is the block's tooltip for whoever reports it.
+ */
+export function showLoadError(
+  container: Element | null,
+  opts: { what: string; error: unknown; context: string; retry?: () => void },
+): void {
+  if (!container) return
+  logError(opts.error, opts.context)
+  const box = document.createElement('div')
+  box.className = 'gr-error-block'
+  box.setAttribute('role', 'alert')
+  box.title = rawMessage(opts.error)
+  const what = document.createElement('div')
+  what.className = 'gr-msg gr-tone-error'
+  what.textContent = opts.what
+  const why = document.createElement('div')
+  why.className = 'gr-hint'
+  why.textContent = errorReason(opts.error)
+  box.append(what, why)
+  if (opts.retry) {
+    const again = document.createElement('button')
+    again.className = 'gr-btn gr-btn--sm'
+    again.textContent = t('Try again')
+    again.addEventListener('click', () => opts.retry?.())
+    box.append(again)
+  }
+  container.replaceChildren(box)
 }

@@ -84,6 +84,8 @@ const WRITE_COMMANDS = new Set([
   'track_event',
   'track_page_view',
   'lastfm_logout',
+  'log_append',
+  'log_folder',
 ])
 
 // A spec can start the app in another account state than the golden one
@@ -190,6 +192,8 @@ export async function readFile(_path: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 export const openUrl = async () => {}
+export const revealItemInDir = async () => {}
+export const getVersion = async () => "0.0.0-e2e"
 export const check = async () => null
 export const relaunch = async () => {}
 

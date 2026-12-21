@@ -1,6 +1,6 @@
 import type Webamp from "webamp";
 import { escapeHtml } from "../lib/ui-utils";
-import { setTone, errorText } from "../webamp/retro-ui";
+import { setTone, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
 import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../audio/crossfade";
@@ -97,7 +97,7 @@ async function renderDevices() {
 
     setTone(status, t("Output devices: {n}", { n: outputs.length }), "muted");
   } catch (e) {
-    container.innerHTML = `<div class="gr-msg gr-tone-error" style="padding:8px">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(container, { what: t("Could not list the audio devices"), error: e, context: "audio.list_devices", retry: () => renderDevices() });
   }
 }
 

@@ -1,4 +1,5 @@
 import { trackEvent, init as initAptabase } from "@aptabase/web";
+import { logEvent } from "./event-log";
 import * as Sentry from "@sentry/browser";
 
 const SENTRY_DSN =
@@ -23,6 +24,7 @@ export function track(event: string, props?: Record<string, string | number>) {
 }
 
 export function trackError(error: unknown, context?: Record<string, string>) {
+  logEvent("error", context?.action ?? "error", { error, context });
   const message = error instanceof Error ? error.message : String(error);
   const stack = error instanceof Error ? error.stack?.slice(0, 500) : undefined;
 

@@ -19,9 +19,10 @@ import {
   type RadioNowPlaying,
   type CachedSegment,
 } from "../lib/tauri-ipc";
+import { logError } from "../lib/errors";
 import { escapeHtml, formatDuration, wireDismiss } from "../lib/ui-utils";
 import { listen } from "@tauri-apps/api/event";
-import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 import { t } from '../i18n'
@@ -149,7 +150,7 @@ async function renderBrowse() {
       });
     });
   } catch (e) {
-    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(el, { what: t("Could not load the station genres"), error: e, context: "radio.load_tags", retry: () => renderBrowse() });
   }
 }
 
@@ -163,7 +164,7 @@ async function renderStationsByTag(tag: string) {
     const stations = await radioByTag(tag, 100);
     renderStationList(el, stations, escapeHtml(tag), () => renderBrowse());
   } catch (e) {
-    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(el, { what: t("Could not load the stations"), error: e, context: "radio.load_by_tag", retry: () => renderStationsByTag(tag) });
   }
 }
 
@@ -190,12 +191,12 @@ async function renderSearch() {
     if (!q) return;
     localStorage.setItem("goamp_radio_query", q);
     const results = el.querySelector("#radio-search-results") as HTMLDivElement;
-    results.innerHTML = '<div class="gr-empty">Searching</div>';
+    results.innerHTML = `<div class="gr-empty">${t("Searching")}</div>`;
     try {
       const stations = await radioSearch(q, undefined, undefined, 50);
-      renderStationList(results, stations, `Results for ${escapeHtml(q)}`);
+      renderStationList(results, stations, t("Results for {q}", { q: escapeHtml(q) }));
     } catch (e) {
-      results.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+      showLoadError(results, { what: t("Search failed"), error: e, context: "radio.search", retry: doSearch });
     }
   };
 
@@ -218,12 +219,12 @@ async function renderFavorites() {
   try {
     const stations = await radioListFavorites();
     if (stations.length === 0) {
-      el.innerHTML = '<div class="gr-empty">No favorite stations yet. Star one in Browse or Search</div>';
+      el.innerHTML = `<div class="gr-empty">${t("No favorite stations yet. Star one in Browse or Search")}</div>`;
       return;
     }
-    renderStationList(el, stations, "Favorites", undefined, true);
+    renderStationList(el, stations, t("Favorites"), undefined, true);
   } catch (e) {
-    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(el, { what: t("Could not load favorite stations"), error: e, context: "radio.load_favorites", retry: () => renderFavorites() });
   }
 }
 
@@ -234,7 +235,7 @@ async function renderCustom() {
   if (!el) return;
   setActiveTab("custom");
 
-  el.innerHTML = '<div class="gr-empty">Loading</div>';
+  el.innerHTML = `<div class="gr-empty">${t("Loading")}</div>`;
 
   try {
     const stations = await radioListCustom();
@@ -259,7 +260,7 @@ async function renderCustom() {
 
     if (stations.length > 0) {
       const listEl = el.querySelector("#radio-custom-list") as HTMLDivElement;
-      renderStationList(listEl, stations, "Your stations", undefined, false, true);
+      renderStationList(listEl, stations, t("Your stations"), undefined, false, true);
     }
 
     el.querySelector("#radio-custom-add")!.addEventListener("click", async () => {
@@ -271,11 +272,12 @@ async function renderCustom() {
         await radioAddCustom(name, url, tags || undefined);
         renderCustom();
       } catch (e) {
-        setTone(el.querySelector("#radio-custom-msg"), `Could not add the station: ${errorText(e)}`, "error");
+        logError(e, "radio.add_custom");
+        setTone(el.querySelector("#radio-custom-msg"), t("Could not add the station: {v}", { v: errorText(e) }), "error");
       }
     });
   } catch (e) {
-    el.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(`Error: ${errorText(e)}`)}</div>`;
+    showLoadError(el, { what: t("Could not load your stations"), error: e, context: "radio.load_custom", retry: () => renderCustom() });
   }
 }
 
@@ -287,7 +289,7 @@ async function renderPlaying() {
   setActiveTab("playing");
 
   if (!isPlaying) {
-    el.innerHTML = '<div class="gr-empty">Nothing playing. Pick a station in Browse to start</div>';
+    el.innerHTML = `<div class="gr-empty">${t("Nothing playing. Pick a station in Browse to start")}</div>`;
     return;
   }
 
@@ -336,9 +338,10 @@ async function renderPlaying() {
       const idx = parseInt((btn as HTMLElement).dataset.idx || "0");
       try {
         const path = await radioSaveSegment(idx);
-        showSaveMsg(`Saved to ${path}`);
+        showSaveMsg(t("Saved to {path}", { path }));
       } catch (err) {
-        showSaveMsg(`Error: ${errorText(err)}`, true);
+        logError(err, "radio.save_segment");
+        showSaveMsg(t("Could not save: {v}", { v: errorText(err) }), true);
       }
     });
   });
@@ -348,9 +351,10 @@ async function saveLastSecs(secs: number) {
   try {
     const title = nowPlaying?.title || undefined;
     const path = await radioSaveLastSecs(secs, title);
-    showSaveMsg(`Saved ${secs} s to ${path}`);
+    showSaveMsg(t("Saved {secs} s to {path}", { secs, path }));
   } catch (e) {
-    showSaveMsg(`Error: ${errorText(e)}`, true);
+    logError(e, "radio.save_last");
+    showSaveMsg(t("Could not save: {v}", { v: errorText(e) }), true);
   }
 }
 
@@ -434,7 +438,8 @@ function renderStationList(
         btn.classList.add("is-on");
         btn.setAttribute("aria-label", t("In favorites"));
       } catch (err) {
-        console.error("Failed to add favorite:", err);
+        logError(err, "radio.add_favorite");
+        btn.setAttribute("title", t("Could not add to favorites: {v}", { v: errorText(err) }));
       }
     });
   });
@@ -503,7 +508,8 @@ async function doPlay(station: RadioStation) {
     }, 5000);
   } catch (e) {
     const msg = panel?.querySelector("#radio-content");
-    if (msg) setTone(msg.appendChild(document.createElement("div")), `Could not play ${station.name}: ${errorText(e)}`, "error");
+    logError(e, "radio.play");
+    if (msg) setTone(msg.appendChild(document.createElement("div")), t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }), "error");
   }
 }
 

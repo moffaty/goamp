@@ -4,6 +4,7 @@
  * during startup throws or rejects. Critical on Windows production builds
  * where the user has no console access.
  */
+import { logEvent } from './event-log'
 export function showErrorOverlay(title: string, err: unknown): void {
   const message = err instanceof Error
     ? `${err.name}: ${err.message}\n\n${err.stack ?? '(no stack)'}`
@@ -56,15 +57,18 @@ export function showErrorOverlay(title: string, err: unknown): void {
  */
 export function installGlobalErrorHandlers(): void {
   window.addEventListener('error', (e) => {
+    logEvent('error', 'uncaught', { error: e.error ?? e.message })
     showErrorOverlay('Uncaught error', e.error ?? e.message)
   })
   window.addEventListener('unhandledrejection', (e) => {
+    logEvent('error', 'unhandled_rejection', { error: e.reason })
     showErrorOverlay('Unhandled promise rejection', e.reason)
   })
   // GoampCore dispatches this when a source/feature init throws but core
   // continues running (isolation). Surface to the user without killing the app.
   window.addEventListener('goamp:module-error', (e) => {
     const detail = (e as CustomEvent<{ module: string; error: unknown }>).detail
+    logEvent('error', 'module_init', { error: detail.error, context: { module: detail.module } })
     showErrorOverlay(`Module init failed: ${detail.module}`, detail.error)
   })
   // <audio>/<video> load failures — these don't bubble, so capture them.
@@ -76,6 +80,7 @@ export function installGlobalErrorHandlers(): void {
       if (el && (el.tagName === 'AUDIO' || el.tagName === 'VIDEO')) {
         const m = (el as HTMLMediaElement).error
         const src = (el as HTMLMediaElement).currentSrc || (el as HTMLMediaElement).src || '(none)'
+        logEvent('error', 'media_load', { message: mediaErrorText(m), context: { src: src.slice(0, 200) } })
         showErrorOverlay('Track failed to load', `src: ${src}\n\n${mediaErrorText(m)}`)
       }
     },

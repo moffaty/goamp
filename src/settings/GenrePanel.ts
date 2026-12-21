@@ -13,7 +13,7 @@ import {
 import { extractAudio, extractAudioUrl } from "../youtube/youtube-service";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText, mountPanel } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type Webamp from "webamp";
@@ -79,7 +79,7 @@ async function renderGenreList() {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(t("Error: {e}", { e: errorText(e) }))}</div>`;
+    showLoadError(content, { what: t("Could not load genres"), error: e, context: "genres.load", retry: () => renderGenreList() });
   }
 }
 
@@ -126,7 +126,7 @@ async function renderGenreTracks(genre: string) {
       });
     });
   } catch (e) {
-    content.innerHTML = `<div class="gr-msg gr-tone-error">${escapeHtml(t("Error: {e}", { e: errorText(e) }))}</div>`;
+    showLoadError(content, { what: t("Could not load the tracks"), error: e, context: "genres.load_tracks", retry: () => renderGenreTracks(genre) });
   }
 }
 
