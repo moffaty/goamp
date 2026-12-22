@@ -331,4 +331,9 @@ export const ru: Record<string, string> = {
   "Could not import: {v}": "Не удалось импортировать: {v}",
   "YouTube, Spotify or Yandex Music playlist link": "Ссылка на плейлист YouTube, Spotify или Яндекс Музыки",
   "Yandex Music": "Яндекс Музыка",
+  "Show what I listen to in Discord": "Показывать в Discord, что я слушаю",
+  "Discord must be running on this computer": "Discord должен быть запущен на этом компьютере",
+  "Not available in this build": "Недоступно в этой сборке",
+  "Open a folder (Ctrl+O)": "Открыть папку (Ctrl+O)",
+  "Open files": "Открыть файлы",
 }

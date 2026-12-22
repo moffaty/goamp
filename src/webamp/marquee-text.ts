@@ -20,7 +20,7 @@ export const SAME_AS_LATIN: Record<string, string> = {
 export const MASKS: Record<string, string[]> = {
   Б: ['####', '#...', '###.', '#..#', '#..#', '###.'],
   Г: ['####', '#...', '#...', '#...', '#...', '#...'],
-  Д: ['.###', '.#.#', '.#.#', '.#.#', '####', '#..#'],
+  Д: ['.###.', '.#.#.', '.#.#.', '.#.#.', '#####', '#...#'],
   Ж: ['#.#.#', '#.#.#', '.###.', '.###.', '#.#.#', '#.#.#'],
   З: ['###.', '...#', '.##.', '...#', '...#', '###.'],
   И: ['#...#', '#..##', '#.#.#', '##..#', '#...#', '#...#'],
@@ -165,22 +165,57 @@ function updateGlyphs(root: HTMLElement): void {
   img.src = src
 }
 
-/** Title letters (GEN.BMP) are seven rows tall from the top row, like the
- *  skin's own. The six-row drawing grows by repeating one straight run of a
- *  stem (the lowest pair of equal rows), so a slant or a bar keeps its shape.
- *  They are bold the way the skin's are: a half-tone pixel follows the last
- *  stroke of each row. Gaps inside a letter stay open, so the slant of И
- *  does not fill in into Н. Each starts with an empty column, which keeps it
- *  apart from the letter before. */
-export function genMask(rows: string[]): string[] {
+/** Where the ink of a skin's title letters sits in their 7-row cell. */
+export interface GenFit {
+  top: number
+  height: number
+}
+
+/** Title letters (GEN.BMP) follow the skin's own: drawn letters sit on the
+ *  rows the skin's letters use (`fit`, measured from its "A": some skins draw
+ *  six rows under an empty one, others seven from the top). The six-row
+ *  drawing grows by repeating one straight run of a stem (the lowest pair of
+ *  equal rows), so a slant or a bar keeps its shape, and shrinks by dropping
+ *  that row. They are bold the way the skin's are: a half-tone pixel follows
+ *  the last stroke of each row. Gaps inside a letter stay open, so the slant
+ *  of И does not fill in into Н. Each starts with an empty column, which
+ *  keeps it apart from the letter before. Always 7 rows: the cell's height. */
+export function genMask(rows: string[], fit: GenFit = { top: 0, height: 7 }): string[] {
   const wide = rows.map((r) => {
     const last = r.lastIndexOf('#')
     return '.' + [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
   })
   let at = -1
-  for (let i = wide.length - 1; i > 0; i--) if (rows[i] === rows[i - 1]) { at = i; break }
+  for (let i = rows.length - 1; i > 0; i--) if (rows[i] === rows[i - 1]) { at = i; break }
   if (at < 0) at = wide.length - 1
-  return [...wide.slice(0, at), wide[at], ...wide.slice(at)]
+  const height = Math.max(1, Math.min(7, fit.height))
+  let body = wide
+  while (body.length < height) body = [...body.slice(0, at), body[at]!, ...body.slice(at)]
+  while (body.length > height) body = [...body.slice(0, at), ...body.slice(at + 1)]
+  const blank = '.'.repeat(wide[0]!.length)
+  const top = Math.max(0, Math.min(7 - body.length, fit.top))
+  const out = [...Array(top).fill(blank), ...body]
+  while (out.length < 7) out.push(blank)
+  return out
+}
+
+/** The rows a glyph image inks (brighter than halfway from paper to ink). */
+export function inkFit(d: Uint8ClampedArray, w: number, h: number, paper: number[], ink: number[]): GenFit {
+  const span = Math.abs(ink[0]! + ink[1]! + ink[2]! - paper[0]! - paper[1]! - paper[2]!)
+  const base = paper[0]! + paper[1]! + paper[2]!
+  let top = -1
+  let bottom = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4
+      if (Math.abs(d[p]! + d[p + 1]! + d[p + 2]! - base) * 2 > span) {
+        if (top < 0) top = y
+        bottom = y
+        break
+      }
+    }
+  }
+  return top < 0 || span === 0 ? { top: 0, height: 7 } : { top, height: bottom - top + 1 }
 }
 
 /** CSS class for a title letter that GOAMP draws itself. */
@@ -226,6 +261,7 @@ function updateGenGlyphs(root: HTMLElement): void {
       if (c[0] + c[1] + c[2] > ink[0] + ink[1] + ink[2]) ink = c
     }
     const half = paper.map((v, i) => Math.round((v + ink[i]) / 2))
+    const fit = inkFit(d, canvas.width, canvas.height, paper, ink)
     const css = (c: number[]) => `rgb(${c.join(',')})`
     const rules: string[] = []
     const both = (ch: string) => [...new Set([ch.charCodeAt(0), ch.toLowerCase().charCodeAt(0)])]
@@ -234,7 +270,7 @@ function updateGenGlyphs(root: HTMLElement): void {
       for (const c of both(cy)) rules.push(`#webamp .${genClass(c)} { background-image: ${bg}; width: ${width}; height: 7px; }`)
     }
     for (const [cy, rows] of Object.entries(MASKS)) {
-      const mask = genMask(rows)
+      const mask = genMask(rows, fit)
       const c2 = document.createElement('canvas')
       c2.width = mask[0].length
       c2.height = mask.length
