@@ -24,6 +24,7 @@ mod node;
 mod node_addr;
 #[cfg(desktop)]
 mod node_client;
+mod playlist_import;
 mod radio;
 mod recommend;
 mod scrobble;
@@ -129,6 +130,7 @@ pub fn run() {
             commands::youtube::extract_audio_url,
             commands::youtube::extract_audio_stream_url,
             commands::youtube::get_chapters,
+            playlist_import::external_playlist,
             commands::playlists::create_playlist,
             commands::playlists::list_playlists,
             commands::playlists::get_playlist_tracks,
