@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { initDiscordPresence } from '../../media/discord-presence'
+import { initSystemMedia, seekTo } from '../../media/system-media'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { IFeature } from '../../core/IFeature'
 import type { ModuleContext } from '../../core/ModuleContext'
@@ -92,8 +94,6 @@ export class WebampUIFeature implements IFeature {
         const title = t.title.slice(0, 100)
         analyticsTrack('track_info', { artist, title, source: t.source })
         invoke('update_tray_tooltip', { text: `${artist} — ${title}` }).catch(() => {})
-        invoke('update_media_metadata', { title, artist }).catch(() => {})
-        invoke('update_media_playback', { playing: true }).catch(() => {})
       }),
     )
 
@@ -105,12 +105,10 @@ export class WebampUIFeature implements IFeature {
         case 'play_pause': {
           const st = store.getStatus()
           store.dispatch({ type: st === 'PLAYING' ? 'PAUSE' : 'PLAY' })
-          invoke('update_media_playback', { playing: st !== 'PLAYING' }).catch(() => {})
           break
         }
         case 'pause':
           store.dispatch({ type: 'PAUSE' })
-          invoke('update_media_playback', { playing: false }).catch(() => {})
           break
         // Webamp has no PLAY_TRACK "NEXT": that set the current track to the
         // string "NEXT". Its own API moves through the playlist.
@@ -118,7 +116,6 @@ export class WebampUIFeature implements IFeature {
         case 'prev': store.previous(); break
         case 'stop':
           store.dispatch({ type: 'STOP' })
-          invoke('update_media_playback', { playing: false }).catch(() => {})
           break
         case 'toggle_aot':
           setOnTop(!isOnTop())
@@ -128,6 +125,11 @@ export class WebampUIFeature implements IFeature {
           break
       }
     })
+
+    webview.listen<number>('media-seek', ({ payload }) => seekTo(this.webamp, payload))
+    // The system media panel follows the player (title, cover, seek bar)
+    this.cleanups.push(initSystemMedia(this.webamp))
+    this.cleanups.push(initDiscordPresence(this.webamp))
 
     webview.listen<number>('goamp-node:profile-synced', ({ payload: peerCount }) => {
       const text = `${peerCount} peer${peerCount !== 1 ? 's' : ''} · synced just now`

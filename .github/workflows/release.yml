@@ -89,6 +89,9 @@ jobs:
           # button. Empty when the secrets are missing: users then enter a key.
           GOAMP_LASTFM_API_KEY: ${{ secrets.GOAMP_LASTFM_API_KEY }}
           GOAMP_LASTFM_SECRET: ${{ secrets.GOAMP_LASTFM_SECRET }}
+          # The Discord application GOAMP shows up as (its public Application ID).
+          # Empty: the Discord option is greyed out.
+          GOAMP_DISCORD_CLIENT_ID: ${{ vars.GOAMP_DISCORD_CLIENT_ID }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "GOAMP ${{ github.ref_name }}"

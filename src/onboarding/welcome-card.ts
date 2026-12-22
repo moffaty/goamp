@@ -98,7 +98,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     </section>
     <div class="gr-row-inline">
       <span class="gr-meta">${t("Have your own files?")}</span>
-      <button id="${WELCOME_ID}-folder" type="button" class="gr-link">${isMobile() ? 'Open files' : 'Open a folder (Ctrl+O)'}</button>
+      <button id="${WELCOME_ID}-folder" type="button" class="gr-link">${isMobile() ? t('Open files') : t('Open a folder (Ctrl+O)')}</button>
     </div>
   `
 
