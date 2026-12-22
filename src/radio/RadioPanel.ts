@@ -395,7 +395,7 @@ function renderStationList(
     ${header ? `
       <div class="gr-section-head">
         <span class="gr-section-title">${header} <span class="gr-meta gr-mono">${stations.length}</span></span>
-        ${onBack ? '<button class="gr-btn gr-btn--sm radio-back-btn">Back</button>' : ""}
+        ${onBack ? `<button class="gr-btn gr-btn--sm radio-back-btn">${t("Back")}</button>` : ""}
       </div>
     ` : ""}
     <div class="gr-list" style="max-height:50vh">
@@ -407,7 +407,7 @@ function renderStationList(
             <span class="gr-meta">${escapeHtml(s.tags || s.country || "")}${s.bitrate ? ` · <span class="gr-mono">${s.bitrate} kbps</span>` : ""}${s.codec ? ` · ${escapeHtml(s.codec)}` : ""}</span>
           </span>
           <span class="gr-row-actions">
-            <button class="gr-btn gr-btn--icon radio-play-btn" data-idx="${i}" aria-label="Play" title="Play"><span class="gr-icon">${retroIcon("play")}</span></button>
+            <button class="gr-btn gr-btn--icon radio-play-btn" data-idx="${i}" aria-label="${t("Play")}" title="${t("Play")}"><span class="gr-icon">${retroIcon("play")}</span></button>
             ${showRemoveFav ? `<button class="gr-btn gr-btn--icon radio-unfav-btn" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="${t("Remove from favorites")}" title="${t("Remove from favorites")}"><span class="gr-icon">${retroIcon("star")}</span></button>` : `<button class="gr-btn gr-btn--icon radio-fav-btn" data-idx="${i}" aria-label="${t("Add to favorites")}" title="${t("Add to favorites")}"><span class="gr-icon">${retroIcon("star-off")}</span></button>`}
             ${showRemoveCustom ? `<button class="gr-btn gr-btn--icon radio-del-custom" data-uuid="${escapeHtml(s.stationuuid)}" aria-label="${t("Delete station")}" title="${t("Delete station")}"><span class="gr-icon">${retroIcon("close")}</span></button>` : ""}
           </span>
@@ -439,7 +439,7 @@ function renderStationList(
         btn.setAttribute("aria-label", t("In favorites"));
       } catch (err) {
         logError(err, "radio.add_favorite");
-        btn.setAttribute("title", t("Could not add to favorites: {v}", { v: errorText(err) }));
+        showRadioError(t("Could not add to favorites: {v}", { v: errorText(err) }));
       }
     });
   });
@@ -507,10 +507,22 @@ async function doPlay(station: RadioStation) {
       }
     }, 5000);
   } catch (e) {
-    const msg = panel?.querySelector("#radio-content");
     logError(e, "radio.play");
-    if (msg) setTone(msg.appendChild(document.createElement("div")), t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }), "error");
+    showRadioError(t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }));
   }
+}
+
+/** One error line under the list: a second failure replaces it, not stacks. */
+function showRadioError(text: string): void {
+  const content = panel?.querySelector("#radio-content");
+  if (!content) return;
+  let line = content.querySelector<HTMLElement>(".radio-error");
+  if (!line) {
+    line = document.createElement("div");
+    line.className = "radio-error";
+    content.appendChild(line);
+  }
+  setTone(line, text, "error");
 }
 
 async function doStop() {

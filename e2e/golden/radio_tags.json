@@ -1,0 +1,18 @@
+[
+  {
+    "name": "pop",
+    "stationcount": 5200
+  },
+  {
+    "name": "rock",
+    "stationcount": 4100
+  },
+  {
+    "name": "jazz",
+    "stationcount": 1800
+  },
+  {
+    "name": "electronic",
+    "stationcount": 1500
+  }
+]

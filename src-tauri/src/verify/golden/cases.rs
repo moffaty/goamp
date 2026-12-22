@@ -79,6 +79,16 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
         ),
         // --- SponsorBlock (via the stand; caches its answer in `Db`) ---
         ("get_skip_segments", json!({ "videoId": "kJQP7kiw5Fk" })),
+        // --- radio (Radio Browser via the stand; saved stations from `Db`) ---
+        ("radio_tags", json!({})),
+        ("radio_by_tag", json!({ "tag": "jazz", "limit": 100 })),
+        (
+            "radio_search",
+            json!({ "query": "Jazz", "tag": null, "country": null, "limit": 50 }),
+        ),
+        ("radio_top_stations", json!({ "limit": 100 })),
+        ("radio_list_favorites", json!({})),
+        ("radio_list_custom", json!({})),
     ]
 }
 

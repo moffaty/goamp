@@ -42,6 +42,14 @@ pub const GATE_COMMANDS: &[&str] = &[
     // filesystem — the temp-root redirect is proven separately, by
     // `tempdirs.rs`'s test against Tauri's own `app_cache_dir()`.
     "radio_list_cached",
+    // Radio Browser through the stand, and the saved stations: the Radio
+    // window's tabs, replayed by the browser demo and the e2e tests.
+    "radio_tags",
+    "radio_by_tag",
+    "radio_search",
+    "radio_top_stations",
+    "radio_list_favorites",
+    "radio_list_custom",
     // The playlists cycle. All 12 take `State<Db>`, so none needed
     // genericization — the foundation's pass did not touch this file.
     // `list_playlists` and `load_session` are already above.
@@ -102,6 +110,12 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::commands::mood::list_tag_weights,
         crate::radio::radio_now_playing,
         crate::radio::radio_list_cached,
+        crate::radio::radio_tags,
+        crate::radio::radio_by_tag,
+        crate::radio::radio_search,
+        crate::radio::radio_top_stations,
+        crate::radio::radio_list_favorites,
+        crate::radio::radio_list_custom,
         crate::commands::playlists::create_playlist,
         crate::commands::playlists::get_playlist_tracks,
         crate::commands::playlists::add_track_to_playlist,

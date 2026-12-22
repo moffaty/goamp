@@ -261,6 +261,128 @@
   "listenbrainz_get_status": "seed-lb-user",
   "listenbrainz_save_token": "stand-user",
   "load_session": [],
+  "radio_by_tag": [
+    {
+      "bitrate": 128,
+      "clickcount": 900,
+      "codec": "MP3",
+      "country": "Germany",
+      "countrycode": "DE",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Jazz FM",
+      "stationuuid": "stand-0001",
+      "tags": "jazz,smooth jazz",
+      "url": "http://127.0.0.1:9/jazz",
+      "url_resolved": "http://127.0.0.1:9/jazz",
+      "votes": 1200
+    },
+    {
+      "bitrate": 96,
+      "clickcount": 600,
+      "codec": "AAC",
+      "country": "France",
+      "countrycode": "FR",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Lounge",
+      "stationuuid": "stand-0002",
+      "tags": "jazz,lounge,chillout",
+      "url": "http://127.0.0.1:9/lounge",
+      "url_resolved": "http://127.0.0.1:9/lounge",
+      "votes": 800
+    }
+  ],
+  "radio_list_custom": [],
+  "radio_list_favorites": [],
+  "radio_search": [
+    {
+      "bitrate": 128,
+      "clickcount": 900,
+      "codec": "MP3",
+      "country": "Germany",
+      "countrycode": "DE",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Jazz FM",
+      "stationuuid": "stand-0001",
+      "tags": "jazz,smooth jazz",
+      "url": "http://127.0.0.1:9/jazz",
+      "url_resolved": "http://127.0.0.1:9/jazz",
+      "votes": 1200
+    },
+    {
+      "bitrate": 96,
+      "clickcount": 600,
+      "codec": "AAC",
+      "country": "France",
+      "countrycode": "FR",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Lounge",
+      "stationuuid": "stand-0002",
+      "tags": "jazz,lounge,chillout",
+      "url": "http://127.0.0.1:9/lounge",
+      "url_resolved": "http://127.0.0.1:9/lounge",
+      "votes": 800
+    }
+  ],
+  "radio_tags": [
+    {
+      "name": "pop",
+      "stationcount": 5200
+    },
+    {
+      "name": "rock",
+      "stationcount": 4100
+    },
+    {
+      "name": "jazz",
+      "stationcount": 1800
+    },
+    {
+      "name": "electronic",
+      "stationcount": 1500
+    }
+  ],
+  "radio_top_stations": [
+    {
+      "bitrate": 128,
+      "clickcount": 900,
+      "codec": "MP3",
+      "country": "Germany",
+      "countrycode": "DE",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Jazz FM",
+      "stationuuid": "stand-0001",
+      "tags": "jazz,smooth jazz",
+      "url": "http://127.0.0.1:9/jazz",
+      "url_resolved": "http://127.0.0.1:9/jazz",
+      "votes": 1200
+    },
+    {
+      "bitrate": 96,
+      "clickcount": 600,
+      "codec": "AAC",
+      "country": "France",
+      "countrycode": "FR",
+      "favicon": "",
+      "homepage": "",
+      "language": "",
+      "name": "Stand Lounge",
+      "stationuuid": "stand-0002",
+      "tags": "jazz,lounge,chillout",
+      "url": "http://127.0.0.1:9/lounge",
+      "url_resolved": "http://127.0.0.1:9/lounge",
+      "votes": 800
+    }
+  ],
   "scrobble_flush_queue": 0,
   "scrobble_get_status": {
     "lastfm": true,
