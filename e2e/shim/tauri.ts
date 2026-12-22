@@ -85,6 +85,8 @@ const WRITE_COMMANDS = new Set([
   'track_page_view',
   'lastfm_logout',
   'log_append',
+  'discord_set_activity',
+  'discord_clear',
   'log_folder',
 ])
 
