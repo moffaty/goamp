@@ -61,6 +61,93 @@ pub fn get_top_tracks(conn: &Connection, period: &str, limit: i32) -> Vec<ChartE
     }
 }
 
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct ArtistStat {
+    pub artist: String,
+    pub play_count: i32,
+    pub seconds: i64,
+}
+
+/// What was listened to in a period, in numbers.
+#[derive(Serialize, Debug, PartialEq, Clone, Default)]
+pub struct PeriodStats {
+    /// Time listened, skipped tracks included.
+    pub seconds: i64,
+    /// Tracks played to the end, as in the chart.
+    pub plays: i32,
+    pub artists: i32,
+    pub top_artists: Vec<ArtistStat>,
+}
+
+/// Placeholders for a missing artist tag; not artists.
+fn is_unknown_artist(name: &str) -> bool {
+    matches!(
+        name.trim().to_lowercase().as_str(),
+        "" | "unknown" | "unknown artist"
+    )
+}
+
+/// Totals and the most listened artists of a period, by time.
+///
+/// A listen never counts for more than its track's length: rows written before
+/// listened time was measured hold the position in the file instead.
+pub fn get_period_stats(conn: &Connection, period: &str, top: usize) -> PeriodStats {
+    let mut stats = PeriodStats::default();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT COALESCE((SELECT MAX(artist) FROM track_identity WHERE canonical_id = h.canonical_id), ''),
+                SUM(h.completed),
+                SUM(CASE WHEN h.duration_secs > 0
+                         THEN MIN(MAX(h.listened_secs, 0), h.duration_secs)
+                         ELSE MAX(h.listened_secs, 0) END)
+         FROM listen_history h
+         WHERE h.started_at >= ?1
+         GROUP BY h.canonical_id",
+    ) else {
+        return stats;
+    };
+    let Ok(rows) = stmt.query_map([period_cutoff(period)], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i32>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    }) else {
+        return stats;
+    };
+
+    let mut by_artist: HashMap<String, ArtistStat> = HashMap::new();
+    for (artist, plays, seconds) in rows.filter_map(|r| r.ok()) {
+        stats.plays += plays;
+        stats.seconds += seconds;
+        if is_unknown_artist(&artist) {
+            continue;
+        }
+        let slot = by_artist
+            .entry(crate::track_id::normalize(&artist))
+            .or_insert_with(|| ArtistStat {
+                artist: artist.trim().to_string(),
+                play_count: 0,
+                seconds: 0,
+            });
+        slot.play_count += plays;
+        slot.seconds += seconds;
+    }
+
+    let mut artists: Vec<ArtistStat> = by_artist
+        .into_values()
+        .filter(|a| a.play_count > 0)
+        .collect();
+    artists.sort_by(|a, b| {
+        b.seconds
+            .cmp(&a.seconds)
+            .then_with(|| a.artist.cmp(&b.artist))
+    });
+    stats.artists = artists.len() as i32;
+    artists.truncate(top);
+    stats.top_artists = artists;
+    stats
+}
+
 /// Network-aggregated charts: local completed plays + peers' gossiped `top_tracks`,
 /// summed by canonical_id. Peer data comes from the already-synced `peer_profiles`
 /// table (JSON blobs), so this is a pure local read — no network call here.
@@ -137,6 +224,16 @@ pub fn get_top_tracks_cmd<R: tauri::Runtime>(
     let db = app.state::<crate::db::Db>();
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     Ok(get_top_tracks(&conn, &period, limit))
+}
+
+#[tauri::command]
+pub fn get_period_stats_cmd<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    period: String,
+) -> Result<PeriodStats, String> {
+    let db = app.state::<crate::db::Db>();
+    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(get_period_stats(&conn, &period, 5))
 }
 
 #[tauri::command]
@@ -251,6 +348,44 @@ mod tests {
         let top = get_top_tracks(&conn, "all", 3);
         assert_eq!(top.len(), 3);
         assert_eq!(top[0].canonical_id, "e"); // 5 plays
+    }
+
+    #[test]
+    fn period_stats_add_up_time_plays_and_artists() {
+        let db = test_db();
+        let conn = db.0.lock().unwrap();
+        let now = Utc::now().timestamp();
+        seed_identity(&conn, "a1", "Moby", "One");
+        seed_identity(&conn, "a2", "moby ", "Two");
+        seed_identity(&conn, "b1", "Air", "Three");
+        seed_identity(&conn, "u", "Unknown Artist", "Four");
+        record_listen(&conn, "a1", "local", now, 200, 200, true, false);
+        // An old row holding a position far past the track's end.
+        record_listen(&conn, "a2", "local", now, 100, 5000, true, false);
+        // Skipped: its time counts, the play does not.
+        record_listen(&conn, "b1", "local", now, 200, 30, false, false);
+        record_listen(&conn, "u", "local", now, 50, 50, true, false);
+        // Radio has no length.
+        record_listen(&conn, "u", "radio", now, 0, 600, false, false);
+        record_listen(
+            &conn,
+            "a1",
+            "local",
+            now - 10 * 86_400,
+            200,
+            200,
+            true,
+            false,
+        );
+
+        let week = get_period_stats(&conn, "week", 5);
+        assert_eq!(week.seconds, 200 + 100 + 30 + 50 + 600);
+        assert_eq!(week.plays, 3);
+        assert_eq!(week.artists, 1, "one spelling, no unknowns, no skips");
+        assert_eq!(week.top_artists[0].seconds, 300);
+        assert_eq!(week.top_artists[0].play_count, 2);
+        assert_eq!(get_period_stats(&conn, "all", 5).plays, 4);
+        assert_eq!(get_period_stats(&conn, "all", 0).top_artists.len(), 0);
     }
 
     #[test]

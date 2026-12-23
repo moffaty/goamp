@@ -1,0 +1,17 @@
+{
+  "artists": 2,
+  "plays": 4,
+  "seconds": 960,
+  "top_artists": [
+    {
+      "artist": "Portishead",
+      "play_count": 3,
+      "seconds": 720
+    },
+    {
+      "artist": "Massive Attack",
+      "play_count": 1,
+      "seconds": 240
+    }
+  ]
+}

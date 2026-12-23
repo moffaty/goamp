@@ -88,13 +88,20 @@ function setTags(store: Store, id: number, artist: string, title: string) {
   })
 }
 
+/** Playlist entry id → the part of the file it plays. */
+const chapterOf = new Map<number, Chapter>()
+
+/** The part of a long video a playlist entry plays, if it is one. */
+export function chapterOfEntry(id: number): Chapter | undefined {
+  return chapterOf.get(id)
+}
+
 /** Watch Webamp's player: split long videos and play chapters. */
 export function initChapters(webamp: Webamp): () => void {
   const store = (webamp as unknown as { store?: Store }).store
   if (!store) return () => {}
 
-  /** Playlist entry id → the part of the file it plays. */
-  const chapterOf = new Map<number, Chapter>()
+  chapterOf.clear()
   const asked = new Set<string>()
   let current: number | null = null
   let sought = false

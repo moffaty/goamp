@@ -24,6 +24,7 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
             "get_top_tracks_cmd",
             json!({ "period": "all", "limit": 50 }),
         ),
+        ("get_period_stats_cmd", json!({ "period": "all" })),
         ("get_community_charts_cmd", json!({ "limit": 50 })),
         ("get_hybrid_recommendations", json!({ "limit": 20 })),
         ("get_liked_tracks", json!({})),

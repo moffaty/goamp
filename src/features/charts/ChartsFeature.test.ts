@@ -29,6 +29,7 @@ describe('ChartsFeature', () => {
   beforeEach(() => {
     transport = new MockTransport()
     transport.setResponse('get_top_tracks_cmd', [])
+    transport.setResponse('get_period_stats_cmd', { seconds: 0, plays: 0, artists: 0, top_artists: [] })
     feature = new ChartsFeature(transport)
   })
 
@@ -42,10 +43,10 @@ describe('ChartsFeature', () => {
     expect(ctx.ui.registerPanel).toHaveBeenCalledWith('charts', expect.any(Function))
   })
 
-  it('init registers a menu item "Charts"', async () => {
+  it('init registers a menu item "My stats"', async () => {
     const ctx = makeCtx(transport)
     await feature.init(ctx)
-    expect(ctx.ui.registerMenuItem).toHaveBeenCalledWith('Charts', expect.any(Function), 'charts')
+    expect(ctx.ui.registerMenuItem).toHaveBeenCalledWith('My stats', expect.any(Function), 'charts')
   })
 
   it('the "Charts" menu item toggles the charts panel', async () => {
@@ -139,5 +140,23 @@ describe('ChartsFeature', () => {
 
   it('destroy does not throw', () => {
     expect(() => feature.destroy()).not.toThrow()
+  })
+
+  it('shows time listened and the top artists, and hides them without data', async () => {
+    const ctx = makeCtx(transport)
+    await feature.init(ctx)
+    const render = (ctx.ui.registerPanel as ReturnType<typeof vi.fn>).mock.calls[0][1]
+    const empty = render() as HTMLElement
+    await flush()
+    expect(empty.querySelector<HTMLElement>('.goamp-stats-summary')!.style.display).toBe('none')
+
+    transport.setResponse('get_period_stats_cmd', {
+      seconds: 12_060, plays: 42, artists: 2,
+      top_artists: [{ artist: 'Air', play_count: 9, seconds: 3900 }],
+    })
+    const el = render() as HTMLElement
+    await flush()
+    expect(el.querySelector('.goamp-stats-totals')!.textContent!.replace(/\u00a0/g, ' ')).toBe('3 h 21 min · Plays: 42 · Artists: 2')
+    expect(el.querySelector('.goamp-stats-artists')!.textContent).toBe('Air 1 h 5 min')
   })
 })
