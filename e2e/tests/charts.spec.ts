@@ -24,7 +24,7 @@ test('the charts panel renders the recorded backend rows in rank order', async (
   await page.locator('#main-window').click({ button: 'right' })
   const contextMenu = page.locator('#goamp-context-menu')
   await expect(contextMenu).toBeVisible()
-  await contextMenu.getByText('Charts', { exact: true }).click()
+  await contextMenu.getByText('My stats', { exact: true }).click()
 
   const panel = page.locator('[data-panel-id="charts"]')
   await expect(panel).toBeVisible()
@@ -67,7 +67,7 @@ test('switching to Month re-queries instead of reusing the week rows', async ({ 
   await page.locator('#main-window').click({ button: 'right' })
   const contextMenu = page.locator('#goamp-context-menu')
   await expect(contextMenu).toBeVisible()
-  await contextMenu.getByText('Charts', { exact: true }).click()
+  await contextMenu.getByText('My stats', { exact: true }).click()
 
   const panel = page.locator('[data-panel-id="charts"]')
   await expect(panel).toBeVisible()

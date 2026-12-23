@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { needsText, isDrawnCyrillic, glyphColor, genMask, genClass, inkFit, MASKS, SAME_AS_LATIN } from './marquee-text'
+import { needsText, isDrawnCyrillic, glyphColor, genMask, genClass, inkFit, isBoldH, BOLD_MASKS, MASKS, SAME_AS_LATIN } from './marquee-text'
 import { titleLetters } from './skin-window'
 
 describe('Cyrillic glyphs', () => {
@@ -81,5 +81,30 @@ describe('window titles', () => {
     expect(inkFit(d, w, h, [0, 0, 0], [255, 255, 255])).toEqual({ top: 1, height: 6 })
     // nothing inked: the full cell
     expect(inkFit(new Uint8ClampedArray(w * h * 4), w, h, [0, 0, 0], [255, 255, 255])).toEqual({ top: 0, height: 7 })
+  })
+})
+
+describe('bold title letters', () => {
+  const pix = (rows: string[]) => {
+    const w = rows[0]!.length
+    const d = new Uint8ClampedArray(w * rows.length * 4)
+    rows.forEach((r, y) => [...r].forEach((c, x) => d.fill(c === '#' ? 255 : c === '+' ? 128 : 0, (y * w + x) * 4, (y * w + x) * 4 + 3)))
+    return [d, w, rows.length, [0, 0, 0], [255, 255, 255]] as const
+  }
+
+  it('are chosen for a skin whose H has thick stems', () => {
+    expect(isBoldH(...pix(['......', '+#+.##', '+#+.##', '+#####', '+#+.##', '+#+.##', '+#+.##']))).toBe(true)
+    expect(isBoldH(...pix(['#..#', '#..#', '####', '#..#', '#..#', '#..#']))).toBe(false)
+    expect(isBoldH(...pix(['....', '....']))).toBe(false)
+  })
+
+  it('cover the same letters, six even rows each, all different but Й', () => {
+    expect(Object.keys(BOLD_MASKS)).toEqual(Object.keys(MASKS))
+    for (const [ch, rows] of Object.entries(BOLD_MASKS)) {
+      expect(rows, ch).toHaveLength(6)
+      expect(new Set(rows.map((r) => r.length)).size, ch).toBe(1)
+      expect(genMask(rows, { top: 1, height: 6 }, true).join(''), ch).not.toContain('+')
+    }
+    expect(new Set(Object.values(BOLD_MASKS).map((r) => r.join())).size).toBe(Object.keys(MASKS).length - 1)
   })
 })

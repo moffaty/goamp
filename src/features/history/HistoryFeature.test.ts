@@ -102,4 +102,16 @@ describe('HistoryFeature', () => {
   it('exposes service getter', () => {
     expect(feature.service).toBeDefined()
   })
+
+  it('records whole seconds, from what was heard, for the song it was', async () => {
+    transport.setResponse('resolve_track_id', 'cid-1')
+    transport.setResponse('record_track_listen', undefined)
+    const song = { ...track, title: 'Chapter', duration: 100.6, sourceId: '/a.mp3#t=60' }
+    ctx.events.emit(EVENTS.TRACK_START, track)
+    ctx.events.emit(EVENTS.TRACK_END, { track, timeElapsed: 5000, heard: { track: song, seconds: 90.7 } })
+    await new Promise((r) => setTimeout(r, 10))
+    const call = transport.calls.find((c) => c.command === 'record_track_listen')
+    expect(call?.args).toMatchObject({ durationSecs: 101, listenedSecs: 90, completed: true })
+    expect(transport.calls.find((c) => c.command === 'resolve_track_id')?.args).toMatchObject({ title: 'Chapter', sourceId: '/a.mp3#t=60' })
+  })
 })

@@ -12,7 +12,13 @@ export const EVENTS = {
 export type EventMap = {
   [EVENTS.PLAYBACK_CHANGE]: PlaybackState
   [EVENTS.TRACK_START]: Track
-  [EVENTS.TRACK_END]: { track: Track; timeElapsed: number }
+  [EVENTS.TRACK_END]: {
+    track: Track
+    /** Position in the file. */
+    timeElapsed: number
+    /** What was really listened to; a song of a long video is its own track. */
+    heard?: { track: Track; seconds: number }
+  }
   [EVENTS.TRACKS_LOAD]: Track[]
   [EVENTS.APP_CLOSE]: undefined
   [EVENTS.PEERS_UPDATED]: number

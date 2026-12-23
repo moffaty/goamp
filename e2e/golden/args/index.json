@@ -29,6 +29,9 @@
     "duration": 330,
     "title": "Teardrop (Official Video)"
   },
+  "get_period_stats_cmd": {
+    "period": "all"
+  },
   "get_playlist_tracks": {
     "playlistId": "seed-playlist"
   },

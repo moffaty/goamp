@@ -30,15 +30,16 @@ test('the Charts panel opens, drags, and survives a reload', async ({ page }) =>
   // ChartsFeature and P2PFeature respectively (src/features/charts/ChartsFeature.ts,
   // src/features/p2p/P2PFeature.ts), appended after a separator by
   // buildDynamicMenuItems (src/webamp/goamp-menu.ts).
-  await expect(contextMenu.getByText('Charts', { exact: true })).toBeVisible()
+  await expect(contextMenu.getByText('My stats', { exact: true })).toBeVisible()
   // Peers shows only while P2P seeding is on (Settings, Interface).
   await expect(contextMenu.getByText('Peers', { exact: true })).toHaveCount(0)
 
-  await contextMenu.getByText('Charts', { exact: true }).click()
+  await contextMenu.getByText('My stats', { exact: true }).click()
 
   const panel = page.locator('[data-panel-id="charts"]')
   await expect(panel).toBeVisible()
-  await expect(panel.getByText('Your Top Tracks')).toBeVisible()
+  await expect(panel.getByText('Top tracks', { exact: true })).toBeVisible()
+  await expect(panel.getByText('Top artists', { exact: true })).toBeVisible()
 
   // The default tab (Week) calls get_top_tracks_cmd, which has golden data
   // (Portishead "Roads" play_count 3, Massive Attack "Angel" play_count 1).
@@ -85,7 +86,7 @@ test('the Charts panel opens, drags, and survives a reload', async ({ page }) =>
   await page.locator('#main-window').click({ button: 'right' })
   const contextMenuAfterReload = page.locator('#goamp-context-menu')
   await expect(contextMenuAfterReload).toBeVisible()
-  await contextMenuAfterReload.getByText('Charts', { exact: true }).click()
+  await contextMenuAfterReload.getByText('My stats', { exact: true }).click()
 
   const restored = page.locator('[data-panel-id="charts"]')
   await expect(restored).toBeVisible()
