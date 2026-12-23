@@ -4,6 +4,8 @@
 // Webamp moves on to the next track and fades in. Both go through Webamp's
 // volume node, so the volume knob and the leveler apply to both.
 
+import { getSleepTimer } from './sleep-timer'
+
 const STORAGE_KEY = 'goamp:crossfade'
 /** Seconds offered in Settings; 0 is off. */
 export const CROSSFADE_CHOICES = [0, 2, 4, 6, 8, 10]
@@ -147,6 +149,9 @@ export function initCrossfade(webamp: unknown, storage: Pick<Storage, 'getItem'>
     // Played again from the start (or seeked back): it may fade again.
     if (id === handledFor && duration - elapsed > secs + 1) handledFor = null
     if (id === handledFor) return
+    // The sleep timer stops after this track: let it end instead of starting
+    // the next one over its last seconds.
+    if (getSleepTimer().mode === 'track') return
     const go = shouldStart({
       secs,
       elapsed,
