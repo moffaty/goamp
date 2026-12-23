@@ -2,6 +2,7 @@ import { moodName } from "../i18n/moods";
 import { invoke } from "@tauri-apps/api/core";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
+import { toggleLibraryPanel } from "../library/LibraryPanel";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
 import { toggleVisualizerPanel } from "./VisualizerPanel";
@@ -265,6 +266,13 @@ function allShortcutCommands(): MenuItem[] {
     { label: t("Recommendations"), shortcut: "Ctrl+E", action: () => toggleRecommendationPanel() },
     { label: t("Playlists"), shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
     {
+      label: t("Library"),
+      shortcut: "Ctrl+B",
+      action: () => { if (webampRef) toggleLibraryPanel(webampRef); },
+      // Android's picker gives no folder path to scan.
+      desktopOnly: true,
+    },
+    {
       label: t("Open Folder"),
       shortcut: "Ctrl+O",
       action: () => { if (webampRef) openFolder(webampRef); },
@@ -340,6 +348,7 @@ function showGoampMenu(x: number, y: number) {
     pick("Search"),
     pick("Internet Radio"),
     pick("Playlists"),
+    pick("Library"),
     pick("Recommendations"),
     {
       label: t("Autoplay (Infinite Playlist)"),

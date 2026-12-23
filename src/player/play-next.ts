@@ -22,10 +22,24 @@ export function playNextIndex(order: number[], current: number | null | undefine
   return i < 0 ? order.length : i + 1
 }
 
+const storeOf = (webamp: unknown) => (webamp as { store?: WebampStore } | null)?.store
+
 /** Inserts `track` after the current one. Returns false without a Webamp store. */
 export function playNext(webamp: unknown, track: NextTrack): boolean {
-  const store = (webamp as { store?: WebampStore } | null)?.store
-  if (!store) return false
+  return insertNext(storeOf(webamp), track) !== null
+}
+
+/** Inserts `track` after the current one and plays it; the rest of the playlist stays. */
+export function playNow(webamp: unknown, track: NextTrack): boolean {
+  const store = storeOf(webamp)
+  const id = insertNext(store, track)
+  if (!store || id === null) return false
+  store.dispatch({ type: 'PLAY_TRACK', id })
+  return true
+}
+
+function insertNext(store: WebampStore | undefined, track: NextTrack): number | null {
+  if (!store) return null
   const playlist = store.getState()?.playlist
   const atIndex = playNextIndex(playlist?.trackOrder ?? [], playlist?.currentTrack)
   const id = nextId++
@@ -42,5 +56,5 @@ export function playNext(webamp: unknown, track: NextTrack): boolean {
     bitrate: 192000,
     numberOfChannels: 2,
   })
-  return true
+  return id
 }

@@ -8,6 +8,7 @@ import { RecommendationService } from './RecommendationService'
 import { SettingsService } from './SettingsService'
 import { AccountService } from './AccountService'
 import { RemoteService } from './RemoteService'
+import { LibraryService } from './LibraryService'
 
 const transport = new TauriTransport()
 
@@ -19,6 +20,7 @@ export const recommendations = new RecommendationService(transport)
 export const settings = new SettingsService(transport)
 export const account = new AccountService(transport)
 export const remote = new RemoteService(transport)
+export const library = new LibraryService(transport)
 
 export { AccountService } from './AccountService'
 export { RemoteService } from './RemoteService'
