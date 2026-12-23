@@ -42,6 +42,31 @@ export const MASKS: Record<string, string[]> = {
   Я: ['.###', '#..#', '#..#', '.###', '#..#', '#..#'],
 }
 
+/** The same capitals for skins with bold title letters: strokes two wide. */
+export const BOLD_MASKS: Record<string, string[]> = {
+  Б: ['#####.', '##....', '#####.', '##..##', '##..##', '#####.'],
+  Г: ['#####', '##...', '##...', '##...', '##...', '##...'],
+  Д: ['..#####.', '..##.##.', '..##.##.', '.##..##.', '########', '##....##'],
+  Ж: ['##.##.##', '##.##.##', '.######.', '.######.', '##.##.##', '##.##.##'],
+  З: ['#####.', '....##', '..###.', '....##', '....##', '#####.'],
+  И: ['##...##', '##..###', '##.####', '####.##', '###..##', '##...##'],
+  Й: ['##...##', '##..###', '##.####', '####.##', '###..##', '##...##'],
+  Л: ['.#####', '.##.##', '.##.##', '.##.##', '.##.##', '##..##'],
+  П: ['######', '##..##', '##..##', '##..##', '##..##', '##..##'],
+  У: ['##..##', '##..##', '##..##', '.#####', '....##', '#####.'],
+  Ф: ['.######.', '##.##.##', '##.##.##', '.######.', '...##...', '...##...'],
+  Ц: ['##..##.', '##..##.', '##..##.', '##..##.', '#######', '.....##'],
+  Ч: ['##..##', '##..##', '##..##', '.#####', '....##', '....##'],
+  Ш: ['##.##.##', '##.##.##', '##.##.##', '##.##.##', '##.##.##', '########'],
+  Щ: ['##.##.##.', '##.##.##.', '##.##.##.', '##.##.##.', '#########', '.......##'],
+  Ъ: ['###....', '.##....', '.#####.', '.##..##', '.##..##', '.#####.'],
+  Ы: ['##....##', '##....##', '####..##', '##.##.##', '##.##.##', '####..##'],
+  Ь: ['##....', '##....', '#####.', '##..##', '##..##', '#####.'],
+  Э: ['#####.', '....##', '.#####', '....##', '....##', '#####.'],
+  Ю: ['##..####.', '##.##..##', '#####..##', '##.##..##', '##.##..##', '##..####.'],
+  Я: ['.#####', '##..##', '##..##', '.#####', '.##.##', '##..##'],
+}
+
 function ensureStyle(): void {
   if (document.getElementById(STYLE_ID)) return
   const style = document.createElement('style')
@@ -179,9 +204,11 @@ export interface GenFit {
  *  that row. They are bold the way the skin's are: a half-tone pixel follows
  *  the last stroke of each row. Gaps inside a letter stay open, so the slant
  *  of И does not fill in into Н. Each starts with an empty column, which
- *  keeps it apart from the letter before. Always 7 rows: the cell's height. */
-export function genMask(rows: string[], fit: GenFit = { top: 0, height: 7 }): string[] {
+ *  keeps it apart from the letter before. Always 7 rows: the cell's height.
+ *  `bold` drawings have their full width already and get no half-tone. */
+export function genMask(rows: string[], fit: GenFit = { top: 0, height: 7 }, bold = false): string[] {
   const wide = rows.map((r) => {
+    if (bold) return '.' + r
     const last = r.lastIndexOf('#')
     return '.' + [...r + '.'].map((c, i) => (c === '#' ? '#' : i === last + 1 && last >= 0 ? '+' : '.')).join('')
   })
@@ -218,6 +245,28 @@ export function inkFit(d: Uint8ClampedArray, w: number, h: number, paper: number
   return top < 0 || span === 0 ? { top: 0, height: 7 } : { top, height: bottom - top + 1 }
 }
 
+/**
+ * Whether a skin's title letters are bold, from its "H": two stems, so a
+ * typical row holds twice the stem's width in ink. Soft edges count by their
+ * brightness. The median row leaves the crossbar and empty rows out.
+ */
+export function isBoldH(d: Uint8ClampedArray, w: number, h: number, paper: number[], ink: number[]): boolean {
+  const base = paper[0]! + paper[1]! + paper[2]!
+  const span = ink[0]! + ink[1]! + ink[2]! - base
+  if (!span) return false
+  const rows: number[] = []
+  for (let y = 0; y < h; y++) {
+    let sum = 0
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4
+      sum += Math.max(0, (d[p]! + d[p + 1]! + d[p + 2]! - base) / span)
+    }
+    if (sum > 0.5) rows.push(sum)
+  }
+  rows.sort((a, b) => a - b)
+  return (rows[Math.floor((rows.length - 1) / 2)] ?? 0) >= 3
+}
+
 /** CSS class for a title letter that GOAMP draws itself. */
 export function genClass(code: number): string {
   return `goamp-gen-${code}`
@@ -244,15 +293,23 @@ function updateGenGlyphs(root: HTMLElement): void {
   const src = sample.bg.match(/^url\("?(.*?)"?\)$/)?.[1]
   if (!src || sample.bg === genFrom) return
   genFrom = sample.bg
-  const img = new Image()
-  img.onload = () => {
+  const pixels = (image: HTMLImageElement) => {
     const canvas = document.createElement('canvas')
-    canvas.width = img.width
-    canvas.height = img.height
+    canvas.width = image.width
+    canvas.height = image.height
     const ctx = canvas.getContext('2d')
-    if (!ctx || !img.width) return
-    ctx.drawImage(img, 0, 0)
-    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    if (!ctx || !image.width) return null
+    ctx.drawImage(image, 0, 0)
+    return { d: ctx.getImageData(0, 0, canvas.width, canvas.height).data, w: canvas.width, h: canvas.height }
+  }
+  const stems = new Image()
+  const img = new Image()
+  const draw = () => {
+    // Another skin was loaded while this one's letters were being read.
+    if (genFrom !== sample.bg) return
+    const a = pixels(img)
+    if (!a) return
+    const { d } = a
     const rgb = (p: number) => [d[p], d[p + 1], d[p + 2]]
     const paper = rgb(0)
     let ink = paper
@@ -261,7 +318,9 @@ function updateGenGlyphs(root: HTMLElement): void {
       if (c[0] + c[1] + c[2] > ink[0] + ink[1] + ink[2]) ink = c
     }
     const half = paper.map((v, i) => Math.round((v + ink[i]) / 2))
-    const fit = inkFit(d, canvas.width, canvas.height, paper, ink)
+    const fit = inkFit(d, a.w, a.h, paper, ink)
+    const hPix = pixels(stems)
+    const bold = !!hPix && isBoldH(hPix.d, hPix.w, hPix.h, paper, ink)
     const css = (c: number[]) => `rgb(${c.join(',')})`
     const rules: string[] = []
     const both = (ch: string) => [...new Set([ch.charCodeAt(0), ch.toLowerCase().charCodeAt(0)])]
@@ -269,8 +328,8 @@ function updateGenGlyphs(root: HTMLElement): void {
       const { bg, width } = genProbeBg(root, latin)
       for (const c of both(cy)) rules.push(`#webamp .${genClass(c)} { background-image: ${bg}; width: ${width}; height: 7px; }`)
     }
-    for (const [cy, rows] of Object.entries(MASKS)) {
-      const mask = genMask(rows, fit)
+    for (const [cy, rows] of Object.entries(bold ? BOLD_MASKS : MASKS)) {
+      const mask = genMask(rows, fit, bold)
       const c2 = document.createElement('canvas')
       c2.width = mask[0].length
       c2.height = mask.length
@@ -294,7 +353,11 @@ function updateGenGlyphs(root: HTMLElement): void {
     }
     style.textContent = rules.join('\n')
   }
+  const stemSrc = genProbeBg(root, 'h').bg.match(/^url\("?(.*?)"?\)$/)?.[1] ?? src
+  stems.src = stemSrc
   img.src = src
+  // Either image failing leaves the letters as they were, as before.
+  Promise.all([img.decode(), stems.decode()]).then(draw, () => {})
 }
 
 function mark(root: HTMLElement): void {
@@ -322,5 +385,13 @@ export function initMarqueeText(root: HTMLElement): void {
     queued = true
     requestAnimationFrame(run)
   }).observe(root, { childList: true, subtree: true })
+  // A skin's images arrive in style elements, after the change in the windows:
+  // without this the letters stayed the previous skin's until the next change.
+  // Our own styles land here too; drawing the same skin again does nothing.
+  new MutationObserver(() => {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(run)
+  }).observe(document.head, { childList: true, subtree: true, characterData: true })
   run()
 }
