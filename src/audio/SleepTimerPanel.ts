@@ -3,6 +3,7 @@ import { wireDismiss } from "../lib/ui-utils";
 import { t } from "../i18n";
 import {
   SLEEP_CHOICES,
+  getFinishTrack,
   getSleepTimer,
   minutesLeft,
   onSleepTimerChange,
@@ -39,7 +40,7 @@ function createPanel() {
   });
   panel = win.panel;
   win.body.innerHTML = `
-    <span class="gr-hint">${t("Stops playback and fades the volume out at the end")}</span>
+    <span id="sleep-hint" class="gr-hint"></span>
     <div id="sleep-choices" class="gr-chips">
       ${SLEEP_CHOICES.map((m) => `<button class="gr-btn gr-btn--sm" data-min="${m}">${t("{n} min", { n: m })}</button>`).join("")}
       <button class="gr-btn gr-btn--sm" data-track="1">${t("After this track")}</button>
@@ -66,6 +67,12 @@ function createPanel() {
 function render() {
   if (!panel) return;
   const { mode } = getSleepTimer();
+  const hint = panel.querySelector("#sleep-hint");
+  if (hint) {
+    hint.textContent = getFinishTrack()
+      ? t("When the time is up, the current track plays to its end")
+      : t("Stops playback and fades the volume out at the end");
+  }
   const status = panel.querySelector("#sleep-status");
   if (status) status.textContent = mode === "off" ? t("Off") : sleepTimerLabel();
   const off = panel.querySelector<HTMLButtonElement>("#sleep-off");

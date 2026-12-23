@@ -4,6 +4,7 @@ import { setTone, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
 import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../audio/crossfade";
+import { getFinishTrack, setFinishTrack } from "../audio/sleep-timer";
 import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
@@ -30,6 +31,13 @@ export function mountAudioDevices(root: HTMLElement): () => void {
         </select>
       </label>
       <span class="gr-hint">${t("The end of a track fades out while the next one fades in")}</span>
+      <label class="gr-row gr-check">
+        <input id="ad-sleep-finish" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Sleep timer: finish the track")}</span>
+          <span class="gr-hint">${t("When the time is up, music stops at the end of the current track, not in the middle. Radio stops right away")}</span>
+        </span>
+      </label>
     </section>
     <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
     <div id="ad-status" class="gr-msg">${t("Pick an output device")}</div>
@@ -40,6 +48,9 @@ export function mountAudioDevices(root: HTMLElement): () => void {
   const crossfade = root.querySelector<HTMLSelectElement>("#ad-crossfade")!;
   crossfade.value = String(getCrossfadeSeconds());
   crossfade.addEventListener("change", () => setCrossfadeSeconds(Number(crossfade.value)));
+  const finish = root.querySelector<HTMLInputElement>("#ad-sleep-finish")!;
+  finish.checked = getFinishTrack();
+  finish.addEventListener("change", () => setFinishTrack(finish.checked));
   return () => void renderDevices();
 }
 
