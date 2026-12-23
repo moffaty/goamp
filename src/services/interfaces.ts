@@ -185,7 +185,15 @@ export interface ChartEntry {
   play_count: number
 }
 
+export interface PeriodStats {
+  seconds: number
+  plays: number
+  artists: number
+  top_artists: Array<{ artist: string; play_count: number; seconds: number }>
+}
+
 export interface IChartsService {
+  getStats(period: ChartPeriod): Promise<PeriodStats>
   getTopTracks(period: ChartPeriod, limit?: number): Promise<ChartEntry[]>
   getCommunityCharts(limit?: number): Promise<ChartEntry[]>
 }

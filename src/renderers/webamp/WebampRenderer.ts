@@ -6,6 +6,7 @@ import type { TrackInfo } from '../../player/PlayerStore'
 import { PlayerStore } from '../../player/PlayerStore'
 import { PlayerEvents } from '../../player/PlayerEvents'
 import { EVENTS } from '../../core/events'
+import { HeardMeter } from '../../player/heard'
 
 export class WebampRenderer implements IRenderer {
   readonly id = 'webamp'
@@ -27,18 +28,47 @@ export class WebampRenderer implements IRenderer {
 
     await (this.webamp as any).renderWhenReady(container)
 
-    // Emit track:start / track:end events into the core bus
+    // Emit track:start / track:end events into the core bus. Webamp reports
+    // "no track" on pause as well and the same track again on resume, so an
+    // entry ends only when another one takes its place or playback stops.
+    // Otherwise a pause scrobbled the track twice, split it in the history,
+    // and counted as skipping it.
     let activeTrack: Track | null = null
+    let activeEntry: unknown = null
+    const store = (this.webamp as any).store
+    const entry = () => store?.getState()?.playlist?.currentTrack ?? null
+    // Webamp's own track info has no length; the playlist entry does.
+    const withLength = (track: Track): Track => {
+      const length = Number(store?.getState()?.tracks?.[activeEntry as string]?.duration)
+      return length > 0 ? { ...track, duration: length } : track
+    }
+    const meter = new HeardMeter(() => store?.getState())
+    const endIfOver = () => {
+      if (!activeTrack) return
+      if (entry() === activeEntry && this.ps!.getStatus() !== 'STOPPED') return
+      // The length may have become known only while the file played.
+      const track = withLength(activeTrack)
+      activeTrack = null
+      ctx.events.emit(EVENTS.TRACK_END, {
+        track,
+        timeElapsed: this.ps!.getTimeElapsed(),
+        heard: meter.finish(track),
+      })
+    }
+    this.cleanups.push(
+      store?.subscribe(() => {
+        meter.update()
+        endIfOver()
+      }) ?? (() => {}),
+    )
     this.cleanups.push(
       this.pe.onTrackChange((info) => {
-        if (activeTrack) {
-          ctx.events.emit(EVENTS.TRACK_END, {
-            track: activeTrack,
-            timeElapsed: this.ps!.getTimeElapsed(),
-          })
-        }
-        activeTrack = info ? webampInfoToTrack(info) : null
-        if (activeTrack) ctx.events.emit(EVENTS.TRACK_START, activeTrack)
+        endIfOver()
+        if (!info || activeTrack) return
+        activeEntry = entry()
+        activeTrack = withLength(webampInfoToTrack(info))
+        meter.begin()
+        ctx.events.emit(EVENTS.TRACK_START, activeTrack)
       }),
     )
 
