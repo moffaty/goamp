@@ -101,6 +101,9 @@
     "title": "Stand Title"
   },
   "load_session": {},
+  "m3u_import": {
+    "path": "src/verify/golden/sample.m3u8"
+  },
   "radio_by_tag": {
     "limit": 100,
     "tag": "jazz"

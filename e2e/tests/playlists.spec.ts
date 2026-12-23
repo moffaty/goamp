@@ -50,3 +50,28 @@ test('creating a playlist from the panel reaches the backend', async ({ page }) 
   expect(created).toHaveLength(1)
   expect(created[0].args).toEqual({ name: 'From The UI' })
 })
+
+// Playlist files: import reaches the backend with the picked path and says
+// what was not found; export passes the open playlist.
+test('a playlist file imports and exports from the panel', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { __E2E_OPEN_RESULT__?: unknown }).__E2E_OPEN_RESULT__ = '/music/mix.m3u8'
+  })
+  await page.goto('/')
+  await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
+  await page.locator('#main-window').click({ button: 'right' })
+  await page.locator('#goamp-context-menu').getByText('Playlists', { exact: true }).click()
+
+  const calls = (command: string) => page.evaluate((c) => ((window as unknown as {
+    __E2E_CALLS__?: Array<{ command: string; args?: Record<string, unknown> }>
+  }).__E2E_CALLS__ ?? []).filter((x) => x.command === c).map((x) => x.args), command)
+
+  await page.locator('#pl-import-btn').click()
+  await expect(page.locator('#pl-status')).toContainText('Imported 1 tracks into Sample M3U')
+  await expect(page.locator('#pl-status')).toContainText('not-there.mp3')
+  expect(await calls('m3u_import')).toEqual([{ path: '/music/mix.m3u8' }])
+
+  await page.locator('#pl-export-btn').click()
+  await expect(page.locator('#pl-status')).toContainText('Tracks saved to the file: 1')
+  expect(await calls('m3u_export')).toMatchObject([{ path: '/fixtures/export.m3u8' }])
+})
