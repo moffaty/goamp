@@ -127,6 +127,23 @@
     "plain": "Stand line one\nStand line two",
     "synced": "[00:12.00]Stand line one\n[00:16.50]Stand line two"
   },
+  "get_period_stats_cmd": {
+    "artists": 2,
+    "plays": 4,
+    "seconds": 960,
+    "top_artists": [
+      {
+        "artist": "Portishead",
+        "play_count": 3,
+        "seconds": 720
+      },
+      {
+        "artist": "Massive Attack",
+        "play_count": 1,
+        "seconds": 240
+      }
+    ]
+  },
   "get_playlist_tracks": [
     {
       "album": "",
@@ -213,6 +230,39 @@
     "builtin_key": false,
     "custom_key": true,
     "user": "seed-lastfm-user"
+  },
+  "library_add_folder": {
+    "added": 0,
+    "removed": 0,
+    "unavailable": [],
+    "updated": 0
+  },
+  "library_folders": [
+    {
+      "path": "/goamp-seed/music",
+      "tracks": 2
+    }
+  ],
+  "library_search": {
+    "total": 2,
+    "tracks": [
+      {
+        "album": "Mezzanine",
+        "artist": "Massive Attack",
+        "duration": 379,
+        "genre": null,
+        "path": "/goamp-seed/music/angel.flac",
+        "title": "Angel"
+      },
+      {
+        "album": "Dummy",
+        "artist": "Portishead",
+        "duration": 304,
+        "genre": "Trip-Hop",
+        "path": "/goamp-seed/music/roads.mp3",
+        "title": "Roads"
+      }
+    ]
   },
   "list_genres": [
     "Electronic",

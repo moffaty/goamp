@@ -3,7 +3,7 @@ import { retroWindow, retroIcon, prettifyPanelId } from './retro'
 
 describe('prettifyPanelId', () => {
   it('title-cases hyphenated ids', () => {
-    expect(prettifyPanelId('charts')).toBe('Charts')
+    expect(prettifyPanelId('charts')).toBe('My stats')
     expect(prettifyPanelId('mood_radio')).toBe('Mood Radio')
   })
   it('uppercases known acronyms', () => {

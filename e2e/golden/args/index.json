@@ -29,6 +29,9 @@
     "duration": 330,
     "title": "Teardrop (Official Video)"
   },
+  "get_period_stats_cmd": {
+    "period": "all"
+  },
   "get_playlist_tracks": {
     "playlistId": "seed-playlist"
   },
@@ -65,6 +68,17 @@
     "title": "Stand Title"
   },
   "lastfm_setup": {},
+  "library_add_folder": {
+    "path": "icons"
+  },
+  "library_folders": {},
+  "library_remove_folder": {
+    "path": "/goamp-seed/music"
+  },
+  "library_search": {
+    "limit": 500,
+    "query": ""
+  },
   "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},

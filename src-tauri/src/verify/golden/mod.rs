@@ -54,6 +54,7 @@ fn seed(
         }
     }
 
+    seed_library_rows(app);
     seed_playlist_rows(app);
     seed_scrobble_settings(app);
 }
@@ -90,6 +91,22 @@ fn seed_playlist_rows(app: &tauri::App<tauri::test::MockRuntime>) {
         )
         .expect("seeding a playlist track must succeed");
     }
+}
+
+/// The library's rows, written directly: a scan would record this machine's
+/// paths and file times.
+fn seed_library_rows(app: &tauri::App<tauri::test::MockRuntime>) {
+    let db = app.state::<crate::db::Db>();
+    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute_batch(
+        "INSERT INTO library_folders (path, added_at) VALUES ('/goamp-seed/music', 1700000000);
+         INSERT INTO library_tracks (path, title, artist, album, genre, duration, search) VALUES
+         ('/goamp-seed/music/roads.mp3', 'Roads', 'Portishead', 'Dummy', 'Trip-Hop', 304.0,
+          'portishead' || char(10) || 'dummy' || char(10) || 'roads'),
+         ('/goamp-seed/music/angel.flac', 'Angel', 'Massive Attack', 'Mezzanine', NULL, 379.0,
+          'massive attack' || char(10) || 'mezzanine' || char(10) || 'angel');",
+    )
+    .expect("seeding the library must succeed");
 }
 
 /// Seeds the settings scrobble reads and Last.fm writes depend on. Called

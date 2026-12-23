@@ -103,6 +103,7 @@ export function retroIcon(name: keyof typeof ICONS | string): string {
 
 /** 'p2p-peers' → 'P2P Peers'. Best-effort prettify for titlebars. */
 export function prettifyPanelId(id: string): string {
+  if (id === 'charts') return t('My stats')
   const acronyms = new Set(['p2p', 'ui'])
   return t(id
     .split(/[-_]/)

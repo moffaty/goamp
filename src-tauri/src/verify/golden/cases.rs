@@ -24,6 +24,7 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
             "get_top_tracks_cmd",
             json!({ "period": "all", "limit": 50 }),
         ),
+        ("get_period_stats_cmd", json!({ "period": "all" })),
         ("get_community_charts_cmd", json!({ "limit": 50 })),
         ("get_hybrid_recommendations", json!({ "limit": 20 })),
         ("get_liked_tracks", json!({})),
@@ -77,6 +78,11 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
                 "duration": 330.0,
             }),
         ),
+        // --- media library (seeded rows; adding scans a folder that exists
+        // but holds no music, so the result does not depend on the machine) ---
+        ("library_folders", json!({})),
+        ("library_search", json!({ "query": "", "limit": 500 })),
+        ("library_add_folder", json!({ "path": "icons" })),
         // --- SponsorBlock (via the stand; caches its answer in `Db`) ---
         ("get_skip_segments", json!({ "videoId": "kJQP7kiw5Fk" })),
         // --- radio (Radio Browser via the stand; saved stations from `Db`) ---
@@ -128,6 +134,11 @@ pub(crate) fn write_command_cases() -> Vec<(&'static str, serde_json::Value)> {
                 "source": "youtube",
                 "sourceId": "dQw4w9WgXcQ",
             }),
+        ),
+        ("library_add_folder", json!({ "path": "icons" })), // holds no music
+        (
+            "library_remove_folder",
+            json!({ "path": "/goamp-seed/music" }),
         ),
         (
             "remove_track_from_playlist",

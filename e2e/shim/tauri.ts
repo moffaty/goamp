@@ -72,6 +72,7 @@ const WRITE_COMMANDS = new Set([
   'record_track_listen',
   'record_track_signal',
   'set_track_like',
+  'library_remove_folder',
   'remove_track_like',
   'save_session',
   'remove_track_from_playlist',
@@ -126,6 +127,9 @@ const FIXTURE_TRACK = {
 const local: Record<string, unknown> = {
   scan_directory: [FIXTURE_TRACK],
   read_metadata: FIXTURE_TRACK,
+  // The seeded folder is not on any disk; "nothing changed" has the same shape
+  // as the recorded answer to adding a folder.
+  library_rescan: responses['library_add_folder'],
 }
 
 // Boot-time commands the shim answers with a fixed, harmless stub value

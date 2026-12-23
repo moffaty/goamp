@@ -158,4 +158,60 @@ describe('WebampRenderer', () => {
     await renderer.mount(container, {} as any)
     expect(renderer.playerStore).toBeDefined()
   })
+
+  describe('track start and end', () => {
+    const info = (url: string) => ({ url, duration: 100, metaData: { artist: 'A', title: url } })
+    async function playing() {
+      const log: string[] = []
+      const ctx: any = { events: { emit: (e: string, p: any) => log.push(`${e} ${(p.track ?? p).title}`) } }
+      // Several parts of the renderer listen: keep every callback.
+      const subs = new Set<() => void>()
+      webamp.store.subscribe = vi.fn((cb: () => void) => { subs.add(cb); return () => subs.delete(cb) })
+      await renderer.mount(container, ctx)
+      const state = webamp.store.getState()
+      const go = (status: string, entry: number, change?: any) => {
+        state.media.status = status
+        state.playlist.currentTrack = entry
+        subs.forEach((cb) => cb())
+        if (change !== undefined) webamp._simulateTrackChange(change)
+      }
+      go('PLAYING', 1, info('one'))
+      return { log, go }
+    }
+
+    it('a pause and a resume are the same listen', async () => {
+      const { log, go } = await playing()
+      go('PAUSED', 1, null)
+      go('PLAYING', 1, info('one'))
+      expect(log).toEqual(['track:start one'])
+    })
+
+    it('ends when another entry plays, once', async () => {
+      const { log, go } = await playing()
+      go('PLAYING', 2, null)
+      go('PLAYING', 2, info('two'))
+      expect(log).toEqual(['track:start one', 'track:end one', 'track:start two'])
+    })
+
+    it('takes the length from the playlist entry', async () => {
+      const sent: any[] = []
+      await renderer.mount(container, { events: { emit: (_: string, p: any) => sent.push(p) } } as any)
+      const state = webamp.store.getState()
+      state.playlist.currentTrack = 1
+      state.tracks = { 1: { duration: 60.6 } }
+      webamp._simulateTrackChange({ url: 'u' })
+      state.playlist.currentTrack = 2
+      webamp._simulateTrackChange(null)
+      expect(sent[0].duration).toBe(60.6)
+      expect(sent[1].heard.track.duration).toBe(60.6)
+    })
+
+    it('ends when stopped after a pause, and starts anew when played again', async () => {
+      const { log, go } = await playing()
+      go('PAUSED', 1, null)
+      go('STOPPED', 1)
+      go('PLAYING', 1, info('one'))
+      expect(log).toEqual(['track:start one', 'track:end one', 'track:start one'])
+    })
+  })
 })

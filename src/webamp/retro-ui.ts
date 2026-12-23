@@ -19,6 +19,7 @@ import {
   applySkinColors,
   ensureSkinStyles,
   freeSpot,
+  growInPlace,
   isSkinWindow,
   layerRoom,
   layerZoom,
@@ -193,7 +194,7 @@ const CSS = `
 .gr-btn--primary { color: var(--gr-lcd); }
 .gr-btn--sm { height: 20px; padding: 0 8px; font-size: 11px; }
 .gr-btn--icon { width: 20px; height: 20px; padding: 0; }
-.gr-btn--block { width: 100%; }
+.gr-btn--block { width: 100%; height: auto; min-height: 24px; white-space: normal; }
 .gr-link {
   padding: 0;
   background: none;
@@ -573,17 +574,35 @@ function skinPanel(
   }
   let shown = false
   // Placed by us, not moved by hand since: content that loads later and makes
-  // the window taller gets it placed again, so it does not grow over others.
+  // the window taller must not grow over others. It stays in its place and
+  // scrolls when there is no more space; only without any does it move.
   let autoPlaced = false
+  let height = 0
+  const refit = () => {
+    const room = layerRoom(layer)
+    const was = { ...pos, width: panel.offsetWidth, height }
+    const scroll = body.scrollTop
+    panel.style.maxHeight = `${Math.floor(room.height)}px`
+    const kept = growInPlace(was, panel.offsetHeight, windowBoxes(root), room)
+    if (kept) {
+      panel.style.maxHeight = `${kept.maxHeight}px`
+      if (kept.y !== pos.y) moveTo({ x: pos.x, y: kept.y })
+    } else place()
+    body.scrollTop = scroll
+    height = panel.offsetHeight
+  }
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
-      if (autoPlaced && panel.style.display !== 'none') place()
+      if (!autoPlaced || panel.style.display === 'none' || panel.offsetHeight === height) return
+      if (mobile) place()
+      else refit()
     }).observe(panel)
   }
   new MutationObserver(() => {
     const visible = panel.style.display !== 'none'
     if (visible && !shown) {
       place()
+      height = panel.offsetHeight
       autoPlaced = true
       bringToFront(panel)
       if (mobile) mobileStack.push({ id: opts.id, close: opts.onClose })
