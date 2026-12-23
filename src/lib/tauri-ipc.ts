@@ -109,6 +109,21 @@ export async function updateTrackSource(
   return invoke("update_track_source", { trackId, source, sourceId });
 }
 
+// Playlist files
+export interface M3uImport {
+  name: string;
+  added: number;
+  missing: string[];
+}
+
+export async function importM3u(path: string): Promise<M3uImport> {
+  return invoke("m3u_import", { path });
+}
+
+export async function exportM3u(playlistId: string, path: string): Promise<{ written: number; skipped: number }> {
+  return invoke("m3u_export", { playlistId, path });
+}
+
 // Genre
 export async function listGenres(): Promise<string[]> {
   return invoke("list_genres");

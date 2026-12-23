@@ -83,6 +83,11 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
         ("library_folders", json!({})),
         ("library_search", json!({ "query": "", "limit": 500 })),
         ("library_add_folder", json!({ "path": "icons" })),
+        // --- M3U (a link and a file that does not exist: the same anywhere) ---
+        (
+            "m3u_import",
+            json!({ "path": "src/verify/golden/sample.m3u8" }),
+        ),
         // --- SponsorBlock (via the stand; caches its answer in `Db`) ---
         ("get_skip_segments", json!({ "videoId": "kJQP7kiw5Fk" })),
         // --- radio (Radio Browser via the stand; saved stations from `Db`) ---

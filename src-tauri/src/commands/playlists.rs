@@ -115,6 +115,13 @@ pub fn get_playlist_tracks(
     playlist_id: String,
 ) -> Result<Vec<PlaylistTrack>, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
+    get_tracks(&conn, &playlist_id)
+}
+
+pub fn get_tracks(
+    conn: &rusqlite::Connection,
+    playlist_id: &str,
+) -> Result<Vec<PlaylistTrack>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, position, title, artist, duration, source, source_id, album, original_title, original_artist, cover, genre

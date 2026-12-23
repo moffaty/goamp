@@ -3,6 +3,7 @@ import type { ModuleContext } from '../../core/ModuleContext'
 import type { ITransport } from '../../services/transport'
 import type { TrackInput } from '../../services/interfaces'
 import { PlaylistService } from '../../services/PlaylistService'
+import { savedTrackUrl } from '../../playlists/track-url'
 import { EVENTS } from '../../core/events'
 
 export class PlaylistFeature implements IFeature {
@@ -66,7 +67,7 @@ export class PlaylistFeature implements IFeature {
             duration: t.duration,
             source: t.source,
             sourceId: t.source_id,
-            streamUrl: t.source_id.startsWith('http') ? t.source_id : undefined,
+            streamUrl: savedTrackUrl(t.source, t.source_id),
           })),
         )
         return
@@ -83,7 +84,7 @@ export class PlaylistFeature implements IFeature {
         duration: t.duration,
         source: t.source,
         sourceId: t.source_id,
-        streamUrl: t.source_id.startsWith('http') ? t.source_id : undefined,
+        streamUrl: savedTrackUrl(t.source, t.source_id),
       })),
     )
   }

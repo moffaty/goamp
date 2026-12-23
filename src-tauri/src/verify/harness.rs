@@ -85,6 +85,8 @@ pub const GATE_COMMANDS: &[&str] = &[
     "library_remove_folder",
     "library_rescan",
     "library_search",
+    // Reads a playlist file into the database.
+    "m3u_import",
     // Lyrics: reads LRCLIB (the stand's `/get` route) and caches in `Db`.
     "get_lyrics",
     // SponsorBlock: reads the stand's `/skipSegments` route, caches in `Db`.
@@ -154,6 +156,7 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::library::library_remove_folder,
         crate::library::library_rescan,
         crate::library::library_search,
+        crate::m3u::m3u_import,
         crate::lyrics::get_lyrics,
         crate::sponsorblock::get_skip_segments,
         // Not a `GATE_COMMANDS` entry — registered so

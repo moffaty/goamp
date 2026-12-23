@@ -311,6 +311,13 @@
   "listenbrainz_get_status": "seed-lb-user",
   "listenbrainz_save_token": "stand-user",
   "load_session": [],
+  "m3u_import": {
+    "added": 1,
+    "missing": [
+      "not-there.mp3"
+    ],
+    "name": "Sample M3U"
+  },
   "radio_by_tag": [
     {
       "bitrate": 128,

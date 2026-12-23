@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   listPlaylists,
   createPlaylist,
@@ -7,6 +7,8 @@ import {
   addTrackToPlaylist,
   removeTrackFromPlaylist,
   renameTrack,
+  importM3u,
+  exportM3u,
   type PlaylistTrack,
   type TrackInput,
 } from "../lib/tauri-ipc";
@@ -16,6 +18,8 @@ import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../we
 import { retroIcon } from "../webamp/retro";
 import type Webamp from "webamp";
 import { t } from "../i18n";
+import { isMobile } from "../lib/platform";
+import { savedTrackUrl } from "./track-url";
 const tr = t;
 
 let panel: HTMLElement | null = null;
@@ -42,8 +46,10 @@ function sourceLabel(source: string): string {
       return "SC";
     case "bandcamp":
       return "BC";
+    case "radio":
+      return "URL";
     default:
-      return "File";
+      return t("File");
   }
 }
 
@@ -67,6 +73,7 @@ async function openPanel() {
   win.body.innerHTML = `
     <div class="gr-row-inline" style="padding:8px">
       <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
+      ${isMobile() ? "" : `<button id="pl-import-btn" class="gr-btn gr-btn--sm" title="${t("Open a playlist file from Winamp, foobar2000 or VLC")}"><span class="gr-icon">${retroIcon("folder")}</span>${t("Import M3U")}</button>`}
     </div>
     <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
@@ -79,6 +86,7 @@ async function openPanel() {
   panel.style.display = "flex";
 
   document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist());
+  document.getElementById("pl-import-btn")?.addEventListener("click", () => importFile());
   document.addEventListener("keydown", panelKeyHandler);
 
   await renderPlaylists();
@@ -105,8 +113,70 @@ function closePanel() {
   }
 }
 
+/** Shows a playlist as the selected one. */
+async function selectPlaylist(id: string) {
+  currentPlaylistId = id;
+  localStorage.setItem("goamp_last_playlist_id", id);
+  await renderPlaylists();
+  await renderTracks(id);
+}
+
+async function importFile() {
+  const btn = document.getElementById("pl-import-btn") as HTMLButtonElement | null;
+  // A second click would make a second playlist.
+  if (btn) btn.disabled = true;
+  try {
+    const path = await open({ multiple: false, title: t("Import M3U"), filters: [{ name: "M3U", extensions: ["m3u", "m3u8"] }] });
+    if (typeof path !== "string") return;
+    setStatus(t("Reading the playlist"), "info");
+    const r = await importM3u(path);
+    track("playlist_imported", { count: r.added });
+    if (r.added > 0) {
+      // A new playlist is always last.
+      const added = (await listPlaylists()).slice(-1)[0];
+      if (added && panel) await selectPlaylist(added.id);
+    }
+    const missing = r.missing.length
+      ? ". " + t("Not found: {n} ({names})", { n: r.missing.length, names: r.missing.slice(0, 3).join(", ") + (r.missing.length > 3 ? "…" : "") })
+      : "";
+    if (r.added > 0) setStatus(t("Imported {n} tracks into {name}", { n: r.added, name: r.name }) + missing, "ok");
+    else setStatus((r.missing.length ? t("None of the files in this playlist were found") : t("This playlist has no tracks")) + missing, "error");
+  } catch (e) {
+    trackError(e, { action: "import_m3u" });
+    setStatus(t("Could not import the playlist: {v}", { v: errorText(e) }), "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function exportFile(playlistId: string) {
+  try {
+    const name = (await listPlaylists()).find((p) => p.id === playlistId)?.name ?? "playlist";
+    const path = await save({
+      title: t("Export M3U"),
+      // Characters Windows does not allow in a file name.
+      defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "_")}.m3u8`,
+      filters: [{ name: "M3U", extensions: ["m3u8", "m3u"] }],
+    });
+    if (!path) return;
+    const r = await exportM3u(playlistId, path);
+    if (r.written === 0) {
+      setStatus(t("No track in this playlist can be opened by another player"), "error");
+      return;
+    }
+    track("playlist_exported", { count: r.written });
+    setStatus(
+      t("Tracks saved to the file: {n}", { n: r.written }) + (r.skipped ? ". " + t("Left out: {n}", { n: r.skipped }) : ""),
+      "ok",
+    );
+  } catch (e) {
+    trackError(e, { action: "export_m3u" });
+    setStatus(t("Could not export the playlist: {v}", { v: errorText(e) }), "error");
+  }
+}
+
 async function promptNewPlaylist() {
-  const name = prompt("Playlist name");
+  const name = prompt(t("Playlist name"));
   if (!name?.trim()) return;
 
   try {
@@ -159,7 +229,7 @@ async function renderPlaylists() {
 
       row.querySelector(".pl-row-del")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!confirm(`Delete the playlist ${pl.name}?`)) return;
+        if (!confirm(t("Delete the playlist {name}?", { name: pl.name }))) return;
         try {
           await deletePlaylist(pl.id);
           if (currentPlaylistId === pl.id) {
@@ -228,14 +298,14 @@ async function renderTracks(playlistId: string) {
     if (tracks.length > 0) {
       const playAllBtn = document.createElement("button");
       playAllBtn.className = "gr-btn gr-btn--sm gr-btn--primary pl-play-all";
-      playAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("play")}</span>Play all`;
+      playAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("play")}</span>${t("Play all")}`;
       playAllBtn.addEventListener("click", () => playPlaylist(tracks));
       actionBar.appendChild(playAllBtn);
     }
 
     const addCurrentBtn = document.createElement("button");
     addCurrentBtn.className = "gr-btn gr-btn--sm pl-action-btn";
-    addCurrentBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Playing track`;
+    addCurrentBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>${t("Playing track")}`;
     addCurrentBtn.title = t("Add the playing track");
     addCurrentBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
@@ -262,7 +332,7 @@ async function renderTracks(playlistId: string) {
 
     const addAllBtn = document.createElement("button");
     addAllBtn.className = "gr-btn gr-btn--sm pl-action-btn";
-    addAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>Whole queue`;
+    addAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>${t("Whole queue")}`;
     addAllBtn.title = t("Add every track in the queue");
     addAllBtn.addEventListener("click", async () => {
       const wTracks = getWebampTracks();
@@ -284,6 +354,16 @@ async function renderTracks(playlistId: string) {
       }
     });
     actionBar.appendChild(addAllBtn);
+
+    if (tracks.length > 0 && !isMobile()) {
+      const exportBtn = document.createElement("button");
+      exportBtn.id = "pl-export-btn";
+      exportBtn.className = "gr-btn gr-btn--sm pl-action-btn";
+      exportBtn.textContent = t("Export M3U");
+      exportBtn.title = t("Save as a file for Winamp, foobar2000 or VLC");
+      exportBtn.addEventListener("click", () => exportFile(playlistId));
+      actionBar.appendChild(exportBtn);
+    }
     container.appendChild(actionBar);
 
     if (tracks.length === 0) {
@@ -291,12 +371,12 @@ async function renderTracks(playlistId: string) {
         "beforeend",
         `<div class="gr-empty">${t("Empty. Add the playing track or the queue, or add results from YouTube search")}</div>`,
       );
-      setStatus("0 tracks");
+      setStatus(t("Tracks: {n}", { n: 0 }));
       return;
     }
 
     const totalDuration = tracks.reduce((s, t) => s + t.duration, 0);
-    setStatus(`${tracks.length} ${tracks.length === 1 ? "track" : "tracks"} · ${formatDuration(totalDuration)}`);
+    setStatus(`${t("Tracks: {n}", { n: tracks.length })} · ${formatDuration(totalDuration)}`);
 
     for (let i = 0; i < tracks.length; i++) {
       const t = tracks[i];
@@ -330,9 +410,9 @@ async function renderTracks(playlistId: string) {
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        const newTitle = prompt("Track title", t.title);
+        const newTitle = prompt(tr("Track title"), t.title);
         if (newTitle === null) return;
-        const newArtist = prompt("Artist", t.artist);
+        const newArtist = prompt(tr("Artist"), t.artist);
         if (newArtist === null) return;
         try {
           await renameTrack(t.id, newTitle || undefined, newArtist || undefined);
@@ -363,8 +443,7 @@ async function renderTracks(playlistId: string) {
 }
 
 async function trackToWebamp(t: PlaylistTrack) {
-  // source_id is saved as Tauri asset URL — use directly, don't double-wrap
-  const url = t.source_id.startsWith("http") ? t.source_id : convertFileSrc(t.source_id);
+  const url = savedTrackUrl(t.source, t.source_id);
   return {
     metaData: { artist: t.artist, title: t.title },
     url,

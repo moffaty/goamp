@@ -130,6 +130,8 @@ const local: Record<string, unknown> = {
   // The seeded folder is not on any disk; "nothing changed" has the same shape
   // as the recorded answer to adding a folder.
   library_rescan: responses['library_add_folder'],
+  // Writes a file, so it is not recorded.
+  m3u_export: { written: 1, skipped: 0 },
 }
 
 // Boot-time commands the shim answers with a fixed, harmless stub value
@@ -197,6 +199,8 @@ export async function readFile(_path: string): Promise<Uint8Array> {
   const res = await fetch('/fixtures/sample.wav')
   return new Uint8Array(await res.arrayBuffer())
 }
+// The save dialog (playlist export) answers with a path nothing writes to.
+export const save = async () => '/fixtures/export.m3u8'
 export const openUrl = async () => {}
 export const revealItemInDir = async () => {}
 export const getVersion = async () => "0.0.0-e2e"

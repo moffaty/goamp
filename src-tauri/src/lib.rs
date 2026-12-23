@@ -15,6 +15,7 @@ mod history;
 mod http;
 mod library;
 mod lyrics;
+mod m3u;
 mod md5;
 #[cfg(not(target_os = "android"))]
 mod media_keys;
@@ -232,6 +233,8 @@ pub fn run() {
             commands::p2p::p2p_peers,
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
+            m3u::m3u_import,
+            m3u::m3u_export,
             library::library_folders,
             library::library_add_folder,
             library::library_remove_folder,
