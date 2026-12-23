@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
-import { dockedTo, freeSpot, overlaps, snapTo, snapToAny, titleLetters, touches, webampLayer, isSkinWindow } from './skin-window'
+import { dockedTo, freeSpot, overlaps, snapTo, snapToAny, titleLetters, touches, webampLayer, isSkinWindow, growInPlace } from './skin-window'
 import { retroPanel, mountPanel, bringToFront } from './retro-ui'
 
 const room = { x: 0, y: 0, width: 1200, height: 900 }
@@ -134,5 +134,25 @@ describe('retroPanel inside Webamp', () => {
     expect(isSkinWindow(panel)).toBe(false)
     mountPanel(panel)
     expect(panel.parentElement).toBe(document.body)
+  })
+})
+
+describe('growInPlace', () => {
+  const room = { x: 0, y: 0, width: 1000, height: 800 }
+  const player = { x: 300, y: 300, width: 275, height: 300 }
+
+  it('keeps the top edge while there is space below', () => {
+    expect(growInPlace({ x: 575, y: 300, width: 300, height: 100 }, 400, [player], room)).toEqual({ y: 300, maxHeight: 800 })
+  })
+  it('grows upwards when it sits on the player', () => {
+    expect(growInPlace({ x: 300, y: 200, width: 275, height: 100 }, 250, [player], room)).toEqual({ y: 50, maxHeight: 300 })
+  })
+  it('stops at the player and scrolls', () => {
+    expect(growInPlace({ x: 300, y: 200, width: 275, height: 100 }, 900, [player], room)).toEqual({ y: 0, maxHeight: 300 })
+  })
+  it('gives up when squeezed or already covering a window', () => {
+    const above = { x: 300, y: 0, width: 275, height: 200 }
+    expect(growInPlace({ x: 300, y: 200, width: 275, height: 100 }, 400, [player, above], room)).toBeNull()
+    expect(growInPlace({ x: 300, y: 350, width: 275, height: 100 }, 400, [player], room)).toBeNull()
   })
 })

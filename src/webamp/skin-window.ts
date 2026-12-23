@@ -154,6 +154,37 @@ export function freeSpot(
   return best
 }
 
+/** A window that would get less height than this moves away instead. */
+export const MIN_KEPT_HEIGHT = 160
+
+/**
+ * Where a window goes when its content changes its height: it stays where it
+ * is and uses the free space above and below it, scrolling what does not fit,
+ * so it never jumps from under the pointer. `was` is its box before the
+ * change, `height` what the content now asks for. The top edge stays if it
+ * can (a window sitting on the player grows upwards). Null when there is too
+ * little space to stay.
+ */
+export function growInPlace(
+  was: Box,
+  height: number,
+  others: Box[],
+  room: Box,
+): { y: number; maxHeight: number } | null {
+  let top = room.y
+  let bottom = room.y + room.height
+  for (const o of others) {
+    if (o.x >= was.x + was.width || was.x >= o.x + o.width) continue
+    if (o.y >= was.y + was.height) bottom = Math.min(bottom, o.y)
+    else if (o.y + o.height <= was.y) top = Math.max(top, o.y + o.height)
+    else return null // it covers a window already
+  }
+  const maxHeight = Math.floor(bottom - top)
+  if (maxHeight < Math.min(height, MIN_KEPT_HEIGHT)) return null
+  const h = Math.min(height, maxHeight)
+  return { y: Math.max(top, Math.min(was.y, bottom - h)), maxHeight }
+}
+
 /** The container Webamp positions its windows in, or null before it renders. */
 export function webampLayer(): HTMLElement | null {
   const win = document.querySelector<HTMLElement>('#webamp .window')
