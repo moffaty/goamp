@@ -68,6 +68,17 @@
     "title": "Stand Title"
   },
   "lastfm_setup": {},
+  "library_add_folder": {
+    "path": "icons"
+  },
+  "library_folders": {},
+  "library_remove_folder": {
+    "path": "/goamp-seed/music"
+  },
+  "library_search": {
+    "limit": 500,
+    "query": ""
+  },
   "list_genres": {},
   "list_mood_channels": {},
   "list_playlists": {},

@@ -79,6 +79,12 @@ pub const GATE_COMMANDS: &[&str] = &[
     "listenbrainz_scrobble",
     "scrobble_get_status",
     "scrobble_flush_queue",
+    // The media library: reads, and scans over the folders in `Db`.
+    "library_folders",
+    "library_add_folder",
+    "library_remove_folder",
+    "library_rescan",
+    "library_search",
     // Lyrics: reads LRCLIB (the stand's `/get` route) and caches in `Db`.
     "get_lyrics",
     // SponsorBlock: reads the stand's `/skipSegments` route, caches in `Db`.
@@ -143,6 +149,11 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::scrobble::listenbrainz_scrobble,
         crate::scrobble::scrobble_get_status,
         crate::scrobble::scrobble_flush_queue,
+        crate::library::library_folders,
+        crate::library::library_add_folder,
+        crate::library::library_remove_folder,
+        crate::library::library_rescan,
+        crate::library::library_search,
         crate::lyrics::get_lyrics,
         crate::sponsorblock::get_skip_segments,
         // Not a `GATE_COMMANDS` entry — registered so

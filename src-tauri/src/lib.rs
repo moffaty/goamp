@@ -13,6 +13,7 @@ mod event_log;
 mod feature_flags;
 mod history;
 mod http;
+mod library;
 mod lyrics;
 mod md5;
 #[cfg(not(target_os = "android"))]
@@ -231,6 +232,11 @@ pub fn run() {
             commands::p2p::p2p_peers,
             commands::p2p::p2p_catalog_search,
             commands::p2p::p2p_catalog_announce,
+            library::library_folders,
+            library::library_add_folder,
+            library::library_remove_folder,
+            library::library_rescan,
+            library::library_search,
             lyrics::get_lyrics,
             sponsorblock::get_skip_segments,
             #[cfg(desktop)]

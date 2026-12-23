@@ -1,0 +1,21 @@
+{
+  "total": 2,
+  "tracks": [
+    {
+      "album": "Mezzanine",
+      "artist": "Massive Attack",
+      "duration": 379,
+      "genre": null,
+      "path": "/goamp-seed/music/angel.flac",
+      "title": "Angel"
+    },
+    {
+      "album": "Dummy",
+      "artist": "Portishead",
+      "duration": 304,
+      "genre": "Trip-Hop",
+      "path": "/goamp-seed/music/roads.mp3",
+      "title": "Roads"
+    }
+  ]
+}

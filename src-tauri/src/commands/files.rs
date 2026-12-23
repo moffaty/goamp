@@ -16,14 +16,14 @@ pub struct TrackMeta {
 
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "wav", "opus", "m4a", "aac", "wma"];
 
-fn is_audio_file(path: &Path) -> bool {
+pub fn is_audio_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| AUDIO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
         .unwrap_or(false)
 }
 
-fn read_track_meta(path: &Path) -> TrackMeta {
+pub fn read_track_meta(path: &Path) -> TrackMeta {
     let path_str = path.to_string_lossy().to_string();
 
     let (title, artist, album, genre, duration) =
