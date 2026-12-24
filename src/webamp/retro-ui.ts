@@ -322,9 +322,9 @@ const CSS = `
 
 .gr-covered { visibility: hidden; }
 
-.gr-panel ::-webkit-scrollbar { width: 12px; height: 12px; }
-.gr-panel ::-webkit-scrollbar-track { background: var(--gr-deep); }
-.gr-panel ::-webkit-scrollbar-thumb { background: var(--gr-raised); border: 1px solid; border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi); }
+.gr-panel ::-webkit-scrollbar, .goamp-skin-window ::-webkit-scrollbar { width: 12px; height: 12px; }
+.gr-panel ::-webkit-scrollbar-track, .goamp-skin-window ::-webkit-scrollbar-track { background: var(--gr-deep); }
+.gr-panel ::-webkit-scrollbar-thumb, .goamp-skin-window ::-webkit-scrollbar-thumb { background: var(--gr-raised); border: 1px solid; border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi); }
 `
 
 /** Injects the shared panel stylesheet once. Safe to call from every panel. */

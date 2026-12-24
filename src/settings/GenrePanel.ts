@@ -1,5 +1,5 @@
 import { genreName } from "../i18n/genres";
-import { isExternalPlaylist, importExternalPlaylist } from "../youtube/external-import";
+import { importByLink } from "../youtube/import-link";
 import { logError } from "../lib/errors";
 import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
 import { isChaptersEnabled, setChaptersEnabled } from "../youtube/chapters";
@@ -9,7 +9,6 @@ import {
   youtubeSetCookies,
   youtubeGetCookies,
   youtubeClearCookies,
-  youtubeGetPlaylist,
   type PlaylistTrack,
 } from "../lib/tauri-ipc";
 import { extractAudioUrl } from "../youtube/youtube-service";
@@ -256,61 +255,19 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     const input = ytSettingsPanel?.querySelector("#yt-playlist-url") as HTMLInputElement;
     const url = input?.value.trim();
     if (!url) return;
-    if (isExternalPlaylist(url)) {
-      // One import at a time: a second click would make a second playlist
-      const btn = ytSettingsPanel?.querySelector<HTMLButtonElement>("#yt-playlist-import");
-      if (btn?.disabled) return;
-      if (btn) btn.disabled = true;
-      setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
-      try {
-        const r = await importExternalPlaylist(url, ({ done, total }) =>
-          setYtMsg("yt-import-msg", t("Finding tracks on YouTube: {done} of {total}", { done, total }), "info"));
-        if (r.added === 0) {
-          setYtMsg("yt-import-msg", t("No tracks were found on YouTube"), "muted");
-          return;
-        }
-        const missing = r.missing.length
-          ? " " + t("Not found: {list}", { list: r.missing.slice(0, 5).map((m) => `${m.artist} – ${m.title}`).join("; ") + (r.missing.length > 5 ? "…" : "") })
-          : "";
-        setYtMsg("yt-import-msg", t("Imported {n} tracks into {name}", { n: r.added, name: r.name }) + missing, "ok");
-        input.value = "";
-      } catch (e) {
-        logError(e, "import.external");
-        setYtMsg("yt-import-msg", t("Could not import: {v}", { v: errorText(e) }), "error");
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-      return;
-    }
-    setYtMsg("yt-import-msg", t("Fetching the playlist"), "info");
-
+    // One import at a time: a second click would make a second playlist
+    const btn = ytSettingsPanel?.querySelector<HTMLButtonElement>("#yt-playlist-import");
+    if (btn?.disabled) return;
+    if (btn) btn.disabled = true;
     try {
-      const tracks = await youtubeGetPlaylist(url);
-      if (tracks.length === 0) {
-        setYtMsg("yt-import-msg", t("This playlist has no tracks"), "muted");
-        return;
-      }
-
-      // Import tracks into a new GOAMP playlist
-      const { createPlaylist, addTrackToPlaylist } = await import("../lib/tauri-ipc");
-      const name = `YouTube Import (${tracks.length})`;
-      const playlist = await createPlaylist(name);
-
-      for (const t of tracks) {
-        await addTrackToPlaylist(playlist.id, {
-          title: t.title,
-          artist: t.channel,
-          duration: t.duration,
-          source: "youtube",
-          source_id: t.id,
-          genre: t.genre || "",
-        });
-      }
-
-      setYtMsg("yt-import-msg", t("Imported {n} tracks into {name}", { n: tracks.length, name }), "ok");
-      input.value = "";
+      const r = await importByLink(url, (text) => setYtMsg("yt-import-msg", text, "info"));
+      setYtMsg("yt-import-msg", r.message, r.playlistId ? "ok" : "muted");
+      if (r.playlistId) input.value = "";
     } catch (e) {
-      setYtMsg("yt-import-msg", t("Error: {v}", { v: errorText(e) }), "error");
+      logError(e, "import.link");
+      setYtMsg("yt-import-msg", t("Could not import: {v}", { v: errorText(e) }), "error");
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 

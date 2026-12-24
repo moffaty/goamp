@@ -58,3 +58,13 @@ function insertNext(store: WebampStore | undefined, track: NextTrack): number | 
   })
   return id
 }
+
+/** Replaces the queue with `tracks` and plays the one at `index`. */
+export function playFrom(webamp: unknown, tracks: NextTrack[], index: number): boolean {
+  const store = storeOf(webamp)
+  if (!store || !tracks[index]) return false
+  store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
+  ;(webamp as { appendTracks(t: NextTrack[]): void }).appendTracks(tracks)
+  store.dispatch({ type: 'PLAY_TRACK', id: store.getState().playlist.trackOrder[index] })
+  return true
+}

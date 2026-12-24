@@ -21,6 +21,12 @@ import type Webamp from "webamp";
 import { t } from "../i18n";
 import { isMobile } from "../lib/platform";
 import { savedTrackUrl } from "./track-url";
+import { queueOf } from "./session";
+import { videoIdFromUrl } from "../sponsorblock/skip";
+import { playFrom } from "../player/play-next";
+import { trackNames } from "../player/track-names";
+import { importByLink } from "../youtube/import-link";
+import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 const tr = t;
 
 let panel: HTMLElement | null = null;
@@ -72,10 +78,12 @@ async function openPanel() {
     bodyClass: "gr-body--flush",
   });
   panel = win.panel;
+  closesOnEscape(panel);
   win.body.innerHTML = `
     <div class="gr-row-inline" style="padding:8px">
       <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
       ${isMobile() ? "" : `<button id="pl-import-btn" class="gr-btn gr-btn--sm" title="${t("Open a playlist file from Winamp, foobar2000 or VLC")}"><span class="gr-icon">${retroIcon("folder")}</span>${t("Import M3U")}</button>`}
+      <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify or Yandex Music playlist link")}">${t("Import by link")}</button>
     </div>
     <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
@@ -89,6 +97,7 @@ async function openPanel() {
 
   document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist());
   document.getElementById("pl-import-btn")?.addEventListener("click", () => importFile());
+  document.getElementById("pl-link-btn")!.addEventListener("click", () => importLink());
   document.addEventListener("keydown", panelKeyHandler);
 
   await renderPlaylists();
@@ -103,7 +112,9 @@ async function openPanel() {
 }
 
 function panelKeyHandler(e: KeyboardEvent) {
-  if (e.key === "Escape") closePanel();
+  if (e.key !== "Escape" || !panel || !isFrontWindow(panel)) return;
+  e.stopImmediatePropagation();
+  closePanel();
 }
 
 function closePanel() {
@@ -149,6 +160,29 @@ async function importFile() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function importLink() {
+  const btn = document.getElementById("pl-link-btn") as HTMLButtonElement | null;
+  const url = await askText(t("YouTube, Spotify or Yandex Music playlist link"), "", t("Import"));
+  if (!url || btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await importByLink(url.trim(), (text) => setStatus(text, "info"));
+    if (r.playlistId && panel) await selectPlaylist(r.playlistId);
+    setStatus(r.message, r.playlistId ? "ok" : "error");
+  } catch (e) {
+    trackError(e, { action: "import_link" });
+    setStatus(t("Could not import the playlist: {v}", { v: errorText(e) }), "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/** Opens the window with this playlist selected. */
+export async function showPlaylist(id: string) {
+  if (!panel) await openPanel();
+  await selectPlaylist(id);
 }
 
 async function exportFile(playlistId: string) {
@@ -254,34 +288,12 @@ async function renderPlaylists() {
   }
 }
 
-/** Get current tracks from Webamp Redux store */
-function getWebampTracks(): { title: string; artist: string; duration: number; url: string }[] {
-  if (!webampRef) return [];
-  const store = (webampRef as any).store;
-  if (!store) return [];
-  const state = store.getState();
-  const tracks = state?.playlist?.tracks || {};
-  const order: string[] = state?.playlist?.trackOrder || [];
-  return order
-    .map((id: string) => tracks[id])
-    .filter(Boolean)
-    .map((t: any) => ({
-      title: t.title || t.defaultName || "Unknown",
-      artist: t.artist || "",
-      duration: t.duration || 0,
-      url: t.url || "",
-    }));
-}
-
-function webampTrackToInput(t: { title: string; artist: string; duration: number; url: string }): TrackInput {
-  const isYoutube = t.url.includes("audio_cache");
-  return {
-    title: t.title,
-    artist: t.artist,
-    duration: t.duration,
-    source: isYoutube ? "youtube" : "local",
-    source_id: t.url,
-  };
+/** What the player has, as playlist tracks, and the place of the current one. */
+function playerQueue(): { tracks: TrackInput[]; index: number } {
+  const state = (webampRef as any)?.store?.getState();
+  // Autoplay's picks are in the queue as well, so they count here.
+  const { tracks, index } = queueOf(state, new Set());
+  return { tracks: tracks.map((x) => ({ ...x, source_id: videoIdFromUrl(x.source_id) ?? x.source_id })), index };
 }
 
 async function renderTracks(playlistId: string) {
@@ -310,18 +322,14 @@ async function renderTracks(playlistId: string) {
     addCurrentBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>${t("Playing track")}`;
     addCurrentBtn.title = t("Add the playing track");
     addCurrentBtn.addEventListener("click", async () => {
-      const wTracks = getWebampTracks();
-      const store = (webampRef as any)?.store;
-      const currentIndex = store?.getState()?.playlist?.currentTrack;
-      const currentTrack = currentIndex != null && currentIndex < wTracks.length
-        ? wTracks[currentIndex]
-        : wTracks[0];
+      const { tracks: queue, index } = playerQueue();
+      const currentTrack = queue[index];
       if (!currentTrack) {
         setStatus(t("Nothing is playing"));
         return;
       }
       try {
-        await addTrackToPlaylist(playlistId, webampTrackToInput(currentTrack));
+        await addTrackToPlaylist(playlistId, currentTrack);
         await renderTracks(playlistId);
         await renderPlaylists();
         setStatus(t("Added {title}", { title: currentTrack.title }), "ok");
@@ -337,14 +345,14 @@ async function renderTracks(playlistId: string) {
     addAllBtn.innerHTML = `<span class="gr-icon">${retroIcon("plus")}</span>${t("Whole queue")}`;
     addAllBtn.title = t("Add every track in the queue");
     addAllBtn.addEventListener("click", async () => {
-      const wTracks = getWebampTracks();
+      const wTracks = playerQueue().tracks;
       if (wTracks.length === 0) {
         setStatus(t("The queue is empty"));
         return;
       }
       try {
         for (const t of wTracks) {
-          await addTrackToPlaylist(playlistId, webampTrackToInput(t));
+          await addTrackToPlaylist(playlistId, t);
         }
         await renderTracks(playlistId);
         await renderPlaylists();
@@ -407,7 +415,7 @@ async function renderTracks(playlistId: string) {
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
         if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
-        playSingleTrack(t);
+        playPlaylist(tracks, i);
       });
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {
@@ -446,30 +454,24 @@ async function renderTracks(playlistId: string) {
   }
 }
 
-async function trackToWebamp(t: PlaylistTrack) {
-  const url = savedTrackUrl(t.source, t.source_id);
+function trackToWebamp(t: PlaylistTrack) {
+  // Names given by hand stay as they are.
+  const renamed = t.original_title || t.original_artist;
   return {
-    metaData: { artist: t.artist, title: t.title },
-    url,
+    metaData: renamed || t.source !== "youtube" ? { artist: t.artist, title: t.title } : trackNames(t.artist, t.title),
+    url: savedTrackUrl(t.source, t.source_id),
     duration: t.duration,
   };
 }
 
-async function playPlaylist(tracks: PlaylistTrack[]) {
-  if (!webampRef || tracks.length === 0) return;
-  const webampTracks = await Promise.all(tracks.map(trackToWebamp));
-  const valid = webampTracks.filter((t) => t.url);
-  if (valid.length === 0) return;
-  webampRef.setTracksToPlay(valid);
-  track("playlist_play", { track_count: valid.length });
-  closePanel();
-}
-
-async function playSingleTrack(t: PlaylistTrack) {
+/** Plays the playlist, from the track at `start` on. */
+function playPlaylist(tracks: PlaylistTrack[], start = 0) {
   if (!webampRef) return;
-  const wt = await trackToWebamp(t);
-  if (!wt.url) return;
-  webampRef.setTracksToPlay([wt]);
+  const first = tracks[start];
+  const valid = tracks.filter((t) => t.source_id);
+  if (!first?.source_id && start > 0) return;
+  if (!playFrom(webampRef, valid.map(trackToWebamp), Math.max(0, first ? valid.indexOf(first) : 0))) return;
+  track("playlist_play", { track_count: valid.length });
   closePanel();
 }
 

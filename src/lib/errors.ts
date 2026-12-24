@@ -32,6 +32,7 @@ export function errorReason(e: unknown): string {
   if (/video unavailable|private video|has been removed|no longer available|members-only/.test(s)) {
     return t('This video is not available: it is private or was removed')
   }
+  if (/known to use drm|drm protect/.test(s)) return t('This site protects its music, so GOAMP cannot play it. Playlist links from Spotify and Yandex Music do work')
   if (/unsupported url|is not a valid url/.test(s)) return t('GOAMP cannot open this link')
   if (/no tracks found/.test(s)) return t('No tracks found by this link')
   if (/no space left|disk full|not enough space/.test(s)) return t('Not enough space on the disk')

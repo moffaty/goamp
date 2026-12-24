@@ -329,7 +329,7 @@ export const ru: Record<string, string> = {
   "No tracks were found on YouTube": "На YouTube не нашлось ни одного трека",
   "Not found: {list}": "Не найдены: {list}",
   "Could not import: {v}": "Не удалось импортировать: {v}",
-  "YouTube, Spotify or Yandex Music playlist link": "YouTube, Spotify или Яндекс Музыка",
+  "YouTube, Spotify or Yandex Music playlist link": "Ссылка на плейлист: YouTube, Spotify, Яндекс Музыка",
   "Yandex Music": "Яндекс Музыка",
   "Show what I listen to in Discord": "Показывать в Discord, что я слушаю",
   "Discord must be running on this computer": "Discord должен быть запущен на этом компьютере",
@@ -479,4 +479,7 @@ export const ru: Record<string, string> = {
   "Share": "Делиться",
   "Enable": "Включить",
   "Find this track": "Найти этот трек",
+  "Import by link": "Импорт по ссылке",
+  "Open the playlist": "Открыть плейлист",
+  "This site protects its music, so GOAMP cannot play it. Playlist links from Spotify and Yandex Music do work": "Этот сайт защищает музыку от копирования, поэтому GOAMP не может её играть. Ссылки на плейлисты Spotify и Яндекс Музыки работают",
 }

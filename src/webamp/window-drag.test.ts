@@ -1,5 +1,19 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { isAppContent } from "./window-drag";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+
+const ignore = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    // A maximized Windows window: its invisible frame starts at -9.
+    outerPosition: () => Promise.resolve({ x: -9, y: -9 }),
+    innerPosition: () => Promise.resolve({ x: 0, y: 0 }),
+    innerSize: () => Promise.resolve({ width: window.innerWidth, height: window.innerHeight }),
+    listen: () => Promise.resolve(() => {}),
+    setIgnoreCursorEvents: ignore,
+  }),
+}));
+
+import { isAppContent, setupClickThrough } from "./window-drag";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -50,5 +64,18 @@ describe("isAppContent — click-through classification", () => {
     const div = document.createElement("div");
     document.body.appendChild(div);
     expect(isAppContent(div)).toBe(true);
+  });
+});
+
+describe("setupClickThrough", () => {
+  it("looks for windows right under the cursor in a maximized window", async () => {
+    vi.mocked(invoke).mockResolvedValue([300, 40]);
+    const at = vi.fn(() => null);
+    document.elementFromPoint = at as never;
+    const stop = setupClickThrough();
+    await vi.waitFor(() => expect(at).toHaveBeenCalled());
+    stop();
+    expect(at).toHaveBeenCalledWith(300, 40);
+    expect(ignore).toHaveBeenCalledWith(true);
   });
 });

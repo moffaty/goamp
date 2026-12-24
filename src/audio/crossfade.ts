@@ -5,6 +5,7 @@
 // volume node, so the volume knob and the leveler apply to both.
 
 import { getSleepTimer } from './sleep-timer'
+import { chapterOfEntry } from '../youtube/chapters'
 
 const STORAGE_KEY = 'goamp:crossfade'
 /** Seconds offered in Settings; 0 is off. */
@@ -41,6 +42,14 @@ export function hasNextTrack(s: PlaylistState): boolean {
   if (currentTrack == null || trackOrder.length < 2) return false
   if (s.media.repeat || s.media.shuffle) return true
   return trackOrder.indexOf(currentTrack) < trackOrder.length - 1
+}
+
+/** The next entry is the next song of the same long video: it runs on by itself. */
+export function sameVideoNext(s: PlaylistState): boolean {
+  const { trackOrder, currentTrack } = s.playlist
+  if (currentTrack == null || s.media.shuffle || !chapterOfEntry(currentTrack)) return false
+  const next = trackOrder[trackOrder.indexOf(currentTrack) + 1]
+  return next != null && s.tracks[next]?.url === s.tracks[currentTrack]?.url
 }
 
 /** Whether to start the crossfade now. */
@@ -99,8 +108,10 @@ export function initCrossfade(webamp: unknown, storage: Pick<Storage, 'getItem'>
     const id = s.playlist.currentTrack
     const url = id != null ? s.tracks[id]?.url : undefined
     if (!url) return
-    const elapsed = media.timeElapsed!()
-    const duration = media.duration!()
+    // A song inside a long video counts from its own start; the tail plays the file.
+    const offset = chapterOfEntry(id!)?.start ?? 0
+    const elapsed = media.timeElapsed!() + offset
+    const duration = media.duration!() + offset
     const audio = document.createElement('audio')
     audio.crossOrigin = 'anonymous'
     audio.preload = 'auto'
@@ -157,7 +168,7 @@ export function initCrossfade(webamp: unknown, storage: Pick<Storage, 'getItem'>
       elapsed,
       duration,
       playing,
-      hasNext: hasNextTrack(s),
+      hasNext: hasNextTrack(s) && !sameVideoNext(s),
     })
     if (!go) return
     handledFor = id

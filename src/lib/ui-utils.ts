@@ -89,10 +89,30 @@ export function formatDuration(secs: number): string {
  */
 const DISMISS_IGNORED = ["#webamp", "#goamp-context-menu"];
 
+/** Windows that close on Escape. */
+const ESCAPABLE = "data-goamp-escape";
+
+export function closesOnEscape(panel: HTMLElement): void {
+  panel.setAttribute(ESCAPABLE, "");
+}
+
+/** One press of Escape closes one window: the one in front. */
+export function isFrontWindow(panel: HTMLElement): boolean {
+  // A skin window is stacked by its wrapper in Webamp's layer.
+  const z = (el: HTMLElement) =>
+    Number((el.parentElement?.dataset.goampSkin !== undefined ? el.parentElement : el).style.zIndex) || 0;
+  return ![...document.querySelectorAll<HTMLElement>(`[${ESCAPABLE}]`)].some(
+    (other) => other !== panel && other.style.display !== "none" && z(other) > z(panel),
+  );
+}
+
 export function wireDismiss(panel: HTMLElement, close: () => void): void {
-  const isOpen = () => panel.style.display !== "none";
+  const isOpen = () => panel.isConnected && panel.style.display !== "none";
+  closesOnEscape(panel);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isOpen()) close();
+    if (e.key !== "Escape" || !isOpen() || !isFrontWindow(panel)) return;
+    e.stopImmediatePropagation();
+    close();
   });
   document.addEventListener("mousedown", (e) => {
     if (!isOpen() || e.button !== 0) return;

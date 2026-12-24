@@ -41,8 +41,11 @@ export function setupClickThrough(): () => void {
   let stopped = false;
 
   const refreshWinPos = () => {
+    // The page starts at the inner position. The outer one includes the
+    // invisible frame of a maximized Windows window: measured from there, the
+    // last pixels of every GOAMP window, its close button too, let clicks through.
     appWindow
-      .outerPosition()
+      .innerPosition()
       .then((p) => {
         winX = p.x;
         winY = p.y;

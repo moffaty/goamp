@@ -51,7 +51,7 @@ function fakeWebamp(url: string) {
         return () => {}
       },
     },
-    seekForward: vi.fn(),
+    media: { timeElapsed: () => state.media.timeElapsed, seekToTime: vi.fn() },
   }
   const emit = (patch: any) => {
     state = { ...state, ...patch, media: { ...state.media, ...(patch.media ?? {}) } }
@@ -75,10 +75,34 @@ describe('initSponsorBlock', () => {
     expect(invoke).toHaveBeenCalledWith('get_skip_segments', { videoId: 'kJQP7kiw5Fk' })
     await Promise.resolve()
     emit({ media: { timeElapsed: 0.3 } })
-    expect(webamp.seekForward).toHaveBeenCalledWith(expect.closeTo(21.5, 5))
+    expect(webamp.media.seekToTime).toHaveBeenCalledWith(expect.closeTo(21.8, 5))
+    // Said only once the player is really there.
+    expect(showStatus).not.toHaveBeenCalled()
+    emit({ media: { timeElapsed: 21.8 } })
     expect(showStatus).toHaveBeenCalledWith('Skipped: non-music part')
+    // Seeking back into it plays it.
     emit({ media: { timeElapsed: 1 } })
-    expect(webamp.seekForward).toHaveBeenCalledTimes(1)
+    expect(webamp.media.seekToTime).toHaveBeenCalledTimes(1)
+  })
+
+  it('jumps again when the first jump was lost while the file was loading', async () => {
+    vi.useFakeTimers()
+    try {
+      invoke.mockResolvedValue([{ start: 0, end: 21.8, category: 'music_offtopic' }])
+      const { webamp, emit } = fakeWebamp('goampaudio://localhost/kJQP7kiw5Fk')
+      initSponsorBlock(webamp as any)
+      emit({})
+      await Promise.resolve()
+      emit({ media: { timeElapsed: 0 } })
+      emit({ media: { timeElapsed: 0.1 } })
+      expect(webamp.media.seekToTime).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(600)
+      emit({ media: { timeElapsed: 0.6 } })
+      expect(webamp.media.seekToTime).toHaveBeenCalledTimes(2)
+      expect(webamp.media.seekToTime).toHaveBeenLastCalledWith(expect.closeTo(21.8, 5))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stops short of the end of the track for an outro', async () => {
@@ -88,7 +112,7 @@ describe('initSponsorBlock', () => {
     emit({})
     await Promise.resolve()
     emit({ media: { timeElapsed: 250 } })
-    expect(webamp.seekForward).toHaveBeenCalledWith(expect.closeTo(31.75, 5))
+    expect(webamp.media.seekToTime).toHaveBeenCalledWith(expect.closeTo(281.75, 5))
   })
 
   it('does nothing when turned off or paused', async () => {
@@ -106,6 +130,6 @@ describe('initSponsorBlock', () => {
     b.emit({})
     await Promise.resolve()
     b.emit({ media: { status: 'PAUSED', timeElapsed: 1 } })
-    expect(b.webamp.seekForward).not.toHaveBeenCalled()
+    expect(b.webamp.media.seekToTime).not.toHaveBeenCalled()
   })
 })
