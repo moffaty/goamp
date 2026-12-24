@@ -11,9 +11,10 @@ files, learns your taste, and pretends it's 1999.
 - **Winamp UI** — the real thing, via the Webamp library
 - **YouTube streaming** — `goampaudio://` protocol streams via yt-dlp,
   caches in the background for instant replay
-- **Infinite autoplay** — pick a track, get 20 similar instantly. Mix of
-  GOAMP's own recommender (collaborative + content over your history) and
-  the YouTube Mix (cold-start)
+- **Similar music after the queue** — an album or playlist plays to its end,
+  then tracks like it follow. They come from the YouTube Mix of several of its
+  tracks; GOAMP's own recommender steps in when YouTube has nothing. Off by
+  default: the menu, or Settings → Audio output → "When the queue ends"
 - **Per-track feedback** — `L` like, `D` dislike, `N` normal. Backed by
   `track_signals` so the mood engine learns
 - **Local files** — scans folders, reads tags
@@ -219,12 +220,11 @@ failed check rather than a silent update.
   tree-shaking, minification, or production `import.meta.env` branches run
   under L2. `make check` still runs `build-check` (`pnpm build`), so the build
   is *compiled*, just never *executed* by this gate.
-- **Three scenarios the original spec named but this branch does not
-  implement:** stop resetting playback position, the panel titlebar
-  collapsing to a windowshade and expanding back, and autoplay's queue
-  refilling on track change. (What autoplay *does* verify: the L/D/N
-  feedback keys reach the backend, and a dislike durably persists client-side
-  — see `e2e/tests/autoplay.spec.ts`.)
+- **Two scenarios the original spec named but this branch does not
+  implement:** stop resetting playback position, and the panel titlebar
+  collapsing to a windowshade and expanding back. (Autoplay: the L/D/N
+  feedback keys and dislikes are in `e2e/tests/autoplay.spec.ts`, similar
+  music following an album in `e2e/tests/autoplay-album.spec.ts`.)
 
 ### Project layout
 
