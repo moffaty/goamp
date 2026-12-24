@@ -26,9 +26,7 @@ test('the Playlists panel opens and lists the backend\'s playlists', async ({ pa
   await page.screenshot({ path: 'e2e/artifacts/playlists-panel.png', fullPage: true })
 })
 
-// Creating a playlist goes through a native prompt(). Playwright must
-// register the dialog handler BEFORE the click, or the page hangs on the
-// dialog rather than failing with a useful message.
+// The name is asked in GOAMP's own window: macOS has no native prompt().
 test('creating a playlist from the panel reaches the backend', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
@@ -37,8 +35,16 @@ test('creating a playlist from the panel reaches the backend', async ({ page }) 
   await page.locator('#goamp-context-menu').getByText('Playlists', { exact: true }).click()
   await expect(page.locator('#pl-list')).toBeVisible()
 
-  page.once('dialog', (dialog) => dialog.accept('From The UI'))
   await page.locator('#pl-new-btn').click()
+  const ask = page.getByRole('dialog', { name: 'Playlist name' })
+  // Escape answers the question and leaves the window under it open.
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expect(page.locator('#pl-list')).toBeVisible()
+  await page.locator('#pl-new-btn').click()
+  await ask.getByRole('textbox').fill('From The UI')
+  await page.keyboard.press('Enter')
+  await expect(ask).toHaveCount(0)
 
   // The shim records every invoke; assert the command actually fired with the
   // name the prompt supplied, rather than asserting on re-rendered DOM the

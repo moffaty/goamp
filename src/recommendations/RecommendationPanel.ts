@@ -1,6 +1,8 @@
 import { recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
-import { escapeHtml } from '../lib/ui-utils';
+import { escapeHtml, wireDismiss } from '../lib/ui-utils';
+import { openSearch } from '../youtube/SearchOverlay';
+import { moodService } from './mood-service';
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from '../webamp/retro-ui';
 import { askTasteSharing, getTasteSharing, setTasteSharing } from './taste-sharing';
 import { retroIcon } from '../webamp/retro';
@@ -10,6 +12,8 @@ import { moodName } from '../i18n/moods'
 
 let panelContainer: HTMLElement | null = null;
 let visible = false;
+/** Loads the list again; set once the window is built. */
+let refresh: () => void = () => {};
 
 export function initRecommendationPanel(_webamp: Webamp) {
   // Panel is lazily created on first toggle
@@ -19,9 +23,11 @@ export function toggleRecommendationPanel() {
   if (!panelContainer) {
     panelContainer = buildPanel();
     mountPanel(panelContainer);
+    wireDismiss(panelContainer, () => { if (visible) toggleRecommendationPanel(); });
   }
   visible = !visible;
   panelContainer.style.display = visible ? 'flex' : 'none';
+  if (visible) refresh();
 }
 
 function buildPanel(): HTMLElement {
@@ -73,10 +79,15 @@ function buildPanel(): HTMLElement {
 
   async function loadRecommendations() {
     listEl.innerHTML = `<div class="gr-lcd-dim">${t("Loading")}</div>`;
-    let recs: Awaited<ReturnType<typeof recommendations.getRecommendations>>;
+    const mood = activeChannel;
+    let recs: { canonicalId: string; artist: string; title: string; score: number }[];
     try {
-      recs = await recommendations.getRecommendations(30);
+      recs = mood
+        ? (await moodService.generateQueue(mood, 30)).map((q) => ({ ...q, canonicalId: q.canonical_id }))
+        : await recommendations.getRecommendations(30);
+      if (mood !== activeChannel) return; // another tab was picked meanwhile
     } catch (error) {
+      if (mood !== activeChannel) return;
       showLoadError(listEl, { what: t("Could not load the recommendations"), error, context: 'recommendations.load', retry: () => void loadRecommendations() });
       return;
     }
@@ -87,7 +98,7 @@ function buildPanel(): HTMLElement {
     }
     recs.forEach((rec, i) => {
       const item = document.createElement('div');
-      item.className = 'gr-row-inline';
+      item.className = 'gr-row-inline rec-row';
       const displayName = rec.artist && rec.title
         ? `${rec.artist} · ${rec.title}`
         : rec.canonicalId.substring(0, 12);
@@ -96,6 +107,16 @@ function buildPanel(): HTMLElement {
         <span class="gr-grow" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(displayName)}</span>
         <span class="gr-lcd-dim">${Math.round(rec.score * 100)}%</span>
       `;
+      // The pick may come from another person's files, so it is looked up.
+      if (rec.artist && rec.title) {
+        const find = () => openSearch(`${rec.artist} ${rec.title}`);
+        item.style.cursor = 'pointer';
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.title = t('Find this track');
+        item.addEventListener('click', find);
+        item.addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
+      }
       listEl.appendChild(item);
     });
   }
@@ -103,7 +124,7 @@ function buildPanel(): HTMLElement {
   syncBtn.onclick = async () => {
     try {
       if (!(await getTasteSharing())) {
-        if (!askTasteSharing()) return;
+        if (!(await askTasteSharing())) return;
         await setTasteSharing(true);
       }
     } catch (e) {
@@ -122,8 +143,10 @@ function buildPanel(): HTMLElement {
     setTimeout(() => { syncBtn.disabled = false; }, 3000);
   };
 
-  loadChannels();
-  loadRecommendations();
+  refresh = () => {
+    void loadChannels().catch(() => {});
+    void loadRecommendations();
+  };
   survey.check();
   setInterval(() => survey.check(), 15 * 60 * 1000);
 

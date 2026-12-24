@@ -246,9 +246,11 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && menu) {
+      // Only the menu: the windows under it listen for Escape too.
+      e.stopImmediatePropagation();
       closeGoampMenu();
     }
-  });
+  }, true);
 }
 
 /**

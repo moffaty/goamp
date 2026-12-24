@@ -475,4 +475,8 @@ export const ru: Record<string, string> = {
   "Could not remove {tag}: {v}": "Не удалось убрать {tag}: {v}",
   "Could not open the link": "Не удалось открыть ссылку",
   "GOAMP cannot start yt-dlp, which gets music from YouTube. An antivirus may have blocked it; reinstalling GOAMP brings it back": "GOAMP не может запустить yt-dlp, который получает музыку с YouTube. Возможно, его заблокировал антивирус. Переустановка GOAMP вернёт его",
+  "Delete": "Удалить",
+  "Share": "Делиться",
+  "Enable": "Включить",
+  "Find this track": "Найти этот трек",
 }

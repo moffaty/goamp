@@ -338,6 +338,20 @@ export function ensureRetroStyles(): void {
 
 let topZ = 19000
 
+/** Face, bevel and type of the menus and questions, in the skin's colors. */
+export function dressPopup(el: HTMLElement): void {
+  ensureRetroStyles()
+  ensureSkinStyles()
+  el.classList.add('goamp-skin-colors')
+  applySkinColors(el)
+  el.style.cssText += `
+    background: var(--gr-face); border: 2px solid;
+    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
+    font-family: var(--gr-font); font-size: 12px; line-height: 16px;
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
+  `
+}
+
 /** Raises a floating window above every other GOAMP window. */
 export function bringToFront(el: HTMLElement): void {
   // A skin window is stacked by its positioned wrapper in Webamp's layer.

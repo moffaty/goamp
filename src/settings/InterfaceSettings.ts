@@ -14,6 +14,7 @@ import { isAnalyticsEnabled, setAnalyticsEnabled } from "../lib/analytics";
 import { toggleGenrePanel } from "./GenrePanel";
 import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
 import { isMobile } from "../lib/platform";
+import { askYes } from "../webamp/ask";
 
 /** Feature flags are a debugging tool: offered only in dev builds or with goamp_dev=1. */
 export function isDevMode(): boolean {
@@ -101,20 +102,22 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
   });
 
   const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
-  seed.addEventListener("change", () => {
+  seed.addEventListener("change", async () => {
     // Informed consent before sharing any downloaded audio with peers.
-    if (seed.checked && !confirm(t("Seeding shares your downloaded tracks with other GOAMP users over P2P. You are responsible for the content you share. Enable seeding?"))) {
+    if (seed.checked) {
       seed.checked = false;
-      return;
+      if (!(await askYes(t("Seeding shares your downloaded tracks with other GOAMP users over P2P. You are responsible for the content you share. Enable seeding?"), t("Enable")))) return;
+      seed.checked = true;
     }
     setSeedEnabled(seed.checked).catch(() => {});
   });
 
   const taste = root.querySelector<HTMLInputElement>("#if-taste")!;
-  taste.addEventListener("change", () => {
-    if (taste.checked && !askTasteSharing()) {
+  taste.addEventListener("change", async () => {
+    if (taste.checked) {
       taste.checked = false;
-      return;
+      if (!(await askTasteSharing())) return;
+      taste.checked = true;
     }
     const on = taste.checked;
     setTasteSharing(on).catch(() => { taste.checked = !on; });

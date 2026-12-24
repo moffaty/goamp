@@ -16,6 +16,7 @@ import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
+import { askFields, askText, askYes } from "../webamp/ask";
 import type Webamp from "webamp";
 import { t } from "../i18n";
 import { isMobile } from "../lib/platform";
@@ -177,11 +178,11 @@ async function exportFile(playlistId: string) {
 }
 
 async function promptNewPlaylist() {
-  const name = prompt(t("Playlist name"));
-  if (!name?.trim()) return;
+  const name = await askText(t("Playlist name"));
+  if (!name) return;
 
   try {
-    await createPlaylist(name.trim());
+    await createPlaylist(name);
     track("playlist_created");
     await renderPlaylists();
   } catch (e) {
@@ -230,7 +231,7 @@ async function renderPlaylists() {
 
       row.querySelector(".pl-row-del")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!confirm(t("Delete the playlist {name}?", { name: pl.name }))) return;
+        if (!(await askYes(t("Delete the playlist {name}?", { name: pl.name }), t("Delete")))) return;
         try {
           await deletePlaylist(pl.id);
           if (currentPlaylistId === pl.id) {
@@ -411,10 +412,12 @@ async function renderTracks(playlistId: string) {
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {
         e.stopPropagation();
-        const newTitle = prompt(tr("Track title"), t.title);
-        if (newTitle === null) return;
-        const newArtist = prompt(tr("Artist"), t.artist);
-        if (newArtist === null) return;
+        const names = await askFields([
+          { label: tr("Track title"), value: t.title },
+          { label: tr("Artist"), value: t.artist },
+        ]);
+        if (!names) return;
+        const [newTitle, newArtist] = names;
         try {
           await renameTrack(t.id, newTitle || undefined, newArtist || undefined);
           await renderTracks(playlistId);
