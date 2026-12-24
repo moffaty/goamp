@@ -70,6 +70,8 @@ func TestGossipSubProfileReceived(t *testing.T) {
 		Version:      1,
 		LikedHashes:  []string{"hash1", "hash2"},
 		TotalListens: 10,
+		ListenPairs:  []*proto.ListenPair{{TrackHashA: "a", TrackHashB: "b"}},
+		TopTracks:    []proto.TopTrack{{CanonicalID: "a", Artist: "Band", Title: "Song", PlayCount: 2}},
 	}
 
 	// Retry publish until B receives it — GossipSub may drop the first message
@@ -87,6 +89,21 @@ func TestGossipSubProfileReceived(t *testing.T) {
 
 	assert.NotEmpty(t, got.Hash, "stored profile must have a hash")
 	assert.Equal(t, profile.TotalListens, got.Profile.TotalListens)
+	assert.Equal(t, profile.TopTracks, got.Profile.TopTracks, "names for community charts must arrive")
+
+	// A newer profile of the same person replaces the last one.
+	profile.TotalListens = 11
+	var newer sdk.PeerProfile
+	require.Eventually(t, func() bool {
+		_ = a.PublishProfile(ctx, profile)
+		select {
+		case newer = <-agg.stored:
+			return newer.Profile.TotalListens == 11
+		case <-time.After(300 * time.Millisecond):
+			return false
+		}
+	}, 10*time.Second, 350*time.Millisecond)
+	assert.Equal(t, got.Hash, newer.Hash)
 }
 
 func TestGossipSubMalformedMessageDropped(t *testing.T) {

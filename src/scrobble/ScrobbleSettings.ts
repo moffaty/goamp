@@ -216,7 +216,7 @@ async function refreshLastfm() {
   try {
     const setup = await scrobble.lastfmSetup();
     const connected = setup.user !== null;
-    if (badge) setTone(badge, connected ? setup.user || t("Connected") : "Not connected", connected ? "ok" : "muted");
+    if (badge) setTone(badge, connected ? setup.user || t("Connected") : t("Not connected"), connected ? "ok" : "muted");
     if (logout) logout.style.display = connected ? "inline-flex" : "none";
     const canConnect = setup.builtin_key || setup.custom_key;
     if (connect) {

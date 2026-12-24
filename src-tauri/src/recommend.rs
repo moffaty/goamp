@@ -4,6 +4,13 @@ use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 use tauri::Manager;
 
+/// Leaves out listens that say nothing about taste: radio streams (kept by
+/// 0.1.3 test builds and older) and tracks that made no sound to speak of.
+pub const REAL_LISTENS: &str = "lh.canonical_id NOT IN (
+        SELECT canonical_id FROM track_identity
+        WHERE source_id LIKE 'http://127.0.0.1%' OR source_id LIKE 'blob:%')
+     AND lh.listened_secs >= 20";
+
 type RecEntry = (String, f64, String, String, String);
 
 /// Collaborative filtering: tracks liked by similar peers but not yet liked by user.
@@ -65,24 +72,27 @@ pub fn collaborative_recommend(
 /// Content-based: tracks with high completion rate not yet explicitly liked/disliked.
 pub fn content_recommend(conn: &Connection, limit: usize) -> Vec<(String, f64, String)> {
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT lh.canonical_id,
                 COUNT(*) as total,
                 SUM(CASE WHEN lh.completed = 1 THEN 1 ELSE 0 END) as completed,
                 AVG(CAST(lh.listened_secs AS REAL) / NULLIF(lh.duration_secs, 0)) as avg_completion
          FROM listen_history lh
          LEFT JOIN track_likes tl ON tl.canonical_id = lh.canonical_id
-         WHERE tl.canonical_id IS NULL
+         WHERE tl.canonical_id IS NULL AND {REAL_LISTENS}
          GROUP BY lh.canonical_id
-         HAVING total >= 2 AND avg_completion > 0.7
-         ORDER BY avg_completion DESC, total DESC
-         LIMIT ?1",
-        )
+         HAVING avg_completion > 0.7
+         ORDER BY total DESC, avg_completion DESC
+         LIMIT ?1"
+        ))
         .unwrap();
     stmt.query_map([limit as i64], |row| {
         let cid: String = row.get(0)?;
+        let total: f64 = row.get(1)?;
         let avg_completion: f64 = row.get(3)?;
-        Ok((cid, avg_completion.min(1.0), "content".to_string()))
+        // One listen to the end is a hint, many are a favourite.
+        let score = avg_completion.min(1.0) * total / (total + 1.0);
+        Ok((cid, score, "content".to_string()))
     })
     .unwrap()
     .filter_map(|r| r.ok())
@@ -423,6 +433,34 @@ mod tests {
         seed_rich_data(&conn);
         let recs = content_recommend(&conn, 10);
         assert!(recs.len() <= 10);
+    }
+
+    #[test]
+    fn one_full_listen_is_enough_and_radio_is_not_a_track() {
+        let db = test_db();
+        let conn = db.0.lock().unwrap();
+        for (src, sid, title, heard) in [
+            ("youtube", "v1", "Liked it", 200),
+            ("local", "http://127.0.0.1:5000/stream", "Radio Stream", 200),
+            ("local", "/broken.mp3", "Broken", 0),
+        ] {
+            resolve_or_create(&conn, src, sid, "A", title, 200.0);
+            record_listen(
+                &conn,
+                &canonical_hash("A", title),
+                src,
+                1000,
+                200,
+                heard,
+                heard > 0,
+                false,
+            );
+        }
+        let ids: Vec<String> = hybrid_recommend(&conn, 10)
+            .into_iter()
+            .map(|r| r.0)
+            .collect();
+        assert_eq!(ids, [canonical_hash("A", "Liked it")]);
     }
 
     #[test]

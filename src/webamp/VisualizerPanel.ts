@@ -3,9 +3,11 @@ import {
   removeCustomPreset,
   listCustomPresets,
 } from "./butterchurn";
-import { escapeHtml } from "../lib/ui-utils";
+import { escapeHtml, wireEscape } from "../lib/ui-utils";
 import { retroPanel, setTone, mountPanel } from "./retro-ui";
 import { retroIcon } from "./retro";
+import { isPresetSwitchOn, setPresetSwitch } from "./preset-switch";
+import { openMilkdrop, placeMilkdrop } from "./milkdrop-controller";
 import type Webamp from "webamp";
 import type { PlayerStore } from "../player/PlayerStore";
 import { t } from '../i18n'
@@ -14,17 +16,26 @@ let panel: HTMLDivElement | null = null;
 let webampInstance: Webamp | null = null;
 let storeInstance: PlayerStore | null = null;
 let currentFilter = "";
+let stopWatching: (() => void) | null = null;
 
 export function initVisualizerPanel(webamp: Webamp, store: PlayerStore) {
   webampInstance = webamp;
   storeInstance = store;
 }
 
+export function isVisualizerPanelOpen(): boolean {
+  return panel !== null;
+}
+
 export function toggleVisualizerPanel() {
   if (panel) {
+    stopWatching?.();
+    stopWatching = null;
     panel.remove();
     panel = null;
   } else {
+    // The picture beside the list is the preview of what is picked.
+    openMilkdrop();
     openPanel();
   }
 }
@@ -53,10 +64,11 @@ function openPanel() {
       <button id="viz-add-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("Add preset file")}</button>
       <span id="viz-add-status" class="gr-msg"></span>
     </div>
-    <div id="viz-preset-list" class="gr-list" style="height:360px;max-height:55vh"></div>
+    <div id="viz-preset-list" class="gr-list" tabindex="0" style="outline:none;height:360px;max-height:55vh"></div>
   `;
 
   mountPanel(panel);
+  wireEscape(panel, toggleVisualizerPanel);
   renderPresetList(allPresets, customNames);
 
   const searchInput = panel.querySelector("#viz-search") as HTMLInputElement;
@@ -65,6 +77,31 @@ function openPanel() {
     renderPresetList(storeInstance?.getMilkdropPresets() ?? [], customNames);
   });
   searchInput.focus();
+
+  // Up and Down go through the list, each step on screen at once.
+  panel.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    e.stopPropagation();
+    stepPreset(e.key === "ArrowDown" ? 1 : -1);
+  });
+
+  // Presets load a moment after the visualizer opens, and the music changes them.
+  let count = allPresets.length;
+  let shown = storeInstance?.getMilkdropPresetIndex();
+  stopWatching = storeInstance?.subscribe(() => {
+    const presets = storeInstance?.getMilkdropPresets() ?? [];
+    if (presets.length !== count) {
+      count = presets.length;
+      searchInput.placeholder = t("Search {n} presets", { n: count });
+      renderPresetList(presets, new Set(listCustomPresets()));
+    }
+    const now = storeInstance?.getMilkdropPresetIndex();
+    if (now !== shown) {
+      shown = now;
+      markShown();
+    }
+  }) ?? null;
 
   const fileInput = panel.querySelector("#viz-file-input") as HTMLInputElement;
   panel.querySelector("#viz-add-btn")!.addEventListener("click", () => fileInput.click());
@@ -133,13 +170,13 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
         <span class="gr-row-title" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
       </div>`);
 
-  if (customRows.length === 0 && builtinRows.length === 0) {
-    list.innerHTML = `<div class="gr-empty">No presets match ${escapeHtml(filter)}</div>`;
+  if (allPresets.length === 0) {
+    list.innerHTML = `<div class="gr-empty">${t("Loading presets…")}</div>`;
     return;
   }
 
-  if (allPresets.length === 0) {
-    list.innerHTML = `<div class="gr-empty">${t("Open the visualizer first to load its presets")}</div>`;
+  if (customRows.length === 0 && builtinRows.length === 0) {
+    list.innerHTML = `<div class="gr-empty">${escapeHtml(t("No presets match {q}", { q: currentFilter }))}</div>`;
     return;
   }
 
@@ -150,13 +187,17 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
       if ((e.target as HTMLElement).closest(".viz-del-btn")) return;
       const idx = parseInt(row.dataset.index ?? "-1", 10);
       if (idx >= 0 && storeInstance) {
+        // A picked preset stays: the automatic switch would take it away.
+        if (isPresetSwitchOn()) setPresetSwitch(false);
         storeInstance.selectMilkdropPreset(idx);
-        // The chosen preset stays marked, like the playing track in Webamp.
-        list.querySelectorAll(".viz-preset-row.is-active").forEach((r) => r.classList.remove("is-active"));
-        row.classList.add("is-active");
+        markShown();
+        // For Up and Down after a click.
+        (list as HTMLElement).focus({ preventScroll: true });
       }
     });
   });
+
+  markShown();
 
   list.querySelectorAll<HTMLElement>(".viz-del-btn").forEach((btn) => {
     btn.addEventListener("click", (e) => {
@@ -169,6 +210,30 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
   });
 }
 
+/** Marks the preset on screen, like the playing track in Webamp. */
+function markShown() {
+  const list = panel?.querySelector<HTMLElement>("#viz-preset-list");
+  if (!list) return;
+  const index = String(storeInstance?.getMilkdropPresetIndex() ?? "");
+  list.querySelectorAll<HTMLElement>(".viz-preset-row").forEach((row) => {
+    const active = row.dataset.index === index;
+    row.classList.toggle("is-active", active);
+    if (!active) return;
+    const [r, l] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (r.top < l.top || r.bottom > l.bottom) row.scrollIntoView({ block: "center" });
+  });
+}
+
+function stepPreset(step: 1 | -1) {
+  const rows = Array.from(panel?.querySelectorAll<HTMLElement>(".viz-preset-row") ?? [])
+    .filter((row) => Number(row.dataset.index) >= 0);
+  if (!rows.length) return;
+  const at = rows.findIndex((row) => row.classList.contains("is-active"));
+  const next = at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + step));
+  if (isPresetSwitchOn()) setPresetSwitch(false);
+  storeInstance?.selectMilkdropPreset(Number(rows[next]!.dataset.index));
+}
+
 function reloadVisualizer() {
   if (!webampInstance) return;
   const store = (webampInstance as any).store;
@@ -178,8 +243,8 @@ function reloadVisualizer() {
   store.dispatch({ type: "ENABLE_MILKDROP", open: false });
   setTimeout(() => {
     store.dispatch({ type: "ENABLE_MILKDROP", open: true });
-    // Restore correct position — ENABLE_MILKDROP resets it to {x:0,y:0}
-    store.dispatch({ type: "UPDATE_WINDOW_POSITIONS", positions: { milkdrop: { x: 275, y: 0 } }, absolute: true });
+    // ENABLE_MILKDROP puts it in the corner of the screen.
+    placeMilkdrop();
   }, 100);
 
   // Close panel — user needs to reopen Milkdrop

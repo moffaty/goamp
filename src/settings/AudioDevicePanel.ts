@@ -6,6 +6,7 @@ import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
 import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../audio/crossfade";
 import { getFinishTrack, setFinishTrack } from "../audio/sleep-timer";
 import { isAutoplayEnabled, setAutoplayEnabled } from "../features/autoplay/AutoplayFeature";
+import { logError } from "../lib/errors";
 import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
@@ -49,7 +50,7 @@ export function mountAudioDevices(root: HTMLElement): () => void {
       </label>
     </section>
     <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
-    <div id="ad-status" class="gr-msg">${t("Pick an output device")}</div>
+    <div id="ad-status" class="gr-msg"></div>
   `;
   const leveler = root.querySelector<HTMLInputElement>("#ad-leveler")!;
   leveler.checked = isLevelerEnabled();
@@ -68,19 +69,47 @@ export function mountAudioDevices(root: HTMLElement): () => void {
   };
 }
 
-async function renderDevices() {
+/**
+ * The browser names the outputs only to pages that may use the microphone.
+ * GOAMP does not listen, so it asks only when the user wants the list.
+ */
+async function mayNameDevices(): Promise<boolean> {
+  try {
+    return (await navigator.permissions.query({ name: "microphone" as PermissionName })).state === "granted";
+  } catch {
+    return false;
+  }
+}
+
+function offerDevices(container: HTMLElement, status: HTMLElement | null) {
+  container.innerHTML = `
+    <div class="gr-row-inline" style="padding:8px">
+      <button id="ad-list" class="gr-btn">${t("Choose an output device")}</button>
+    </div>
+  `;
+  setTone(status, t("The system will ask about the microphone: without that it does not name the devices. GOAMP does not record anything"), "muted");
+  container.querySelector("#ad-list")!.addEventListener("click", async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+    } catch (e) {
+      logError(e, "audio.ask_devices");
+      setTone(status, t("Without this permission sound goes to the device chosen in the system"), "muted");
+      return;
+    }
+    await renderDevices(true);
+  });
+}
+
+async function renderDevices(allowed = false) {
   const container = document.getElementById("ad-devices");
   const status = document.getElementById("ad-status");
   if (!container) return;
 
   try {
-    // Must request audio permission first — without it, enumerateDevices()
-    // returns only "default" with empty labels and obfuscated IDs
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
-    } catch {
-      // Permission denied or no mic — still try to enumerate (may get limited list)
+    if (!allowed && !(await mayNameDevices())) {
+      offerDevices(container, status);
+      return;
     }
 
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -110,7 +139,7 @@ async function renderDevices() {
         const success = await setAudioDevice(device.deviceId);
         if (success) {
           localStorage.setItem("goamp_audio_device_id", device.deviceId);
-          await renderDevices();
+          await renderDevices(true);
           setTone(status, t("Playing through {v}", { v: device.label || t("the default device") }), "ok");
         } else {
           setTone(status, t("Could not switch the device"), "error");
@@ -122,38 +151,19 @@ async function renderDevices() {
 
     setTone(status, t("Output devices: {n}", { n: outputs.length }), "muted");
   } catch (e) {
-    showLoadError(container, { what: t("Could not list the audio devices"), error: e, context: "audio.list_devices", retry: () => renderDevices() });
+    showLoadError(container, { what: t("Could not list the audio devices"), error: e, context: "audio.list_devices", retry: () => void renderDevices(allowed) });
   }
 }
 
+/** Webamp's sound goes through one audio graph, crossfade included: that is what moves. */
 async function setAudioDevice(deviceId: string): Promise<boolean> {
+  const context = (webampRef as any)?.media?._context as { setSinkId?: (id: string) => Promise<void> } | undefined;
+  if (!context?.setSinkId) return false;
   try {
-    // Find all audio/video elements and set their sink
-    const mediaElements = document.querySelectorAll("audio, video");
-    for (const el of mediaElements) {
-      const mediaEl = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
-      if (mediaEl.setSinkId) {
-        await mediaEl.setSinkId(deviceId);
-      }
-    }
-
-    // Also try to find Webamp's internal audio context
-    if (webampRef) {
-      const store = (webampRef as any).store;
-      if (store) {
-        const state = store.getState();
-        const media = state?.media;
-        // Webamp uses an audio element internally
-        const audioEl = (media as any)?._audio || document.querySelector("#webamp audio");
-        if (audioEl && (audioEl as any).setSinkId) {
-          await (audioEl as any).setSinkId(deviceId);
-        }
-      }
-    }
-
+    await context.setSinkId(deviceId === "default" ? "" : deviceId);
     return true;
   } catch (e) {
-    console.error("[GOAMP] Failed to set audio device:", e);
+    logError(e, "audio.set_device");
     return false;
   }
 }

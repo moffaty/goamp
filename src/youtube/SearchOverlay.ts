@@ -17,7 +17,6 @@ import {
   listPlaylists,
   createPlaylist,
   addTrackToPlaylist,
-  type TrackInput,
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
@@ -656,7 +655,7 @@ async function showPlaylistSubmenu(
     if (!name) return;
     try {
       const pl = await createPlaylist(name);
-      await downloadAndAddToPlaylist(item, pl.id);
+      await addToSavedPlaylist(item, pl.id);
     } catch (e) {
       setTone(document.getElementById("yt-search-status"), errorText(e), "error");
       trackError(e, { action: "ctx_new_playlist" });
@@ -681,7 +680,7 @@ async function showPlaylistSubmenu(
       for (const pl of playlists) {
         const plRow = createMenuItem(`${pl.name} (${pl.track_count})`, async () => {
           closeCtxMenu();
-          await downloadAndAddToPlaylist(item, pl.id);
+          await addToSavedPlaylist(item, pl.id);
         });
         sub.appendChild(plRow);
       }
@@ -705,26 +704,27 @@ async function showPlaylistSubmenu(
   sub.addEventListener("mouseleave", () => scheduleClose());
 }
 
-async function downloadAndAddToPlaylist(item: YoutubeResult, playlistId: string) {
-  const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
-
+async function addToSavedPlaylist(item: YoutubeResult, playlistId: string) {
+  // The status line is looked up each time: a new search may have replaced it.
+  const status = () => document.getElementById("yt-search-status");
   try {
-    const filePath = await extractForItem(item);
-    const trackInput: TrackInput = {
-      title: item.title,
-      artist: item.channel,
+    let sourceId = item.id;
+    // YouTube plays by its id. Other sites have to be downloaded first.
+    if (item.source !== "youtube") {
+      setDownloading(item);
+      sourceId = await extractForItem(item);
+    }
+    await addTrackToPlaylist(playlistId, {
+      ...trackNames(item.channel, item.title),
       duration: item.duration,
-      source: "youtube",
-      source_id: filePath,
+      source: item.source === "youtube" ? "youtube" : "local",
+      source_id: sourceId,
       genre: item.genre || "",
-    };
-    await addTrackToPlaylist(playlistId, trackInput);
-
-    if (status) status.textContent = t("Added to the playlist: {title}", { title: item.title });
+    });
+    setTone(status(), t("Added to the playlist: {title}", { title: item.title }), "ok");
     track("youtube_add_to_saved_playlist", { source: item.source });
   } catch (e) {
-    setTone(status, errorText(e), "error");
+    setTone(status(), errorText(e), "error");
     trackError(e, { action: "add_to_playlist", video_id: item.id });
   }
 }

@@ -14,7 +14,7 @@ import {
 import { extractAudioUrl } from "../youtube/youtube-service";
 import { savedTrackUrl } from "../playlists/track-url";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { escapeHtml, formatDuration } from "../lib/ui-utils";
+import { escapeHtml, formatDuration, wireEscape } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -48,6 +48,7 @@ function createPanel() {
   panel = win.panel;
   win.body.innerHTML = `<div id="genre-content" class="gr-section"></div>`;
   mountPanel(panel);
+  wireEscape(panel, () => toggleGenrePanel());
 }
 
 async function renderGenreList() {

@@ -94,7 +94,7 @@ pub fn apply_signal_multipliers(
 
 fn load_global_candidates(db: &Db) -> Vec<QueueTrack> {
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-    conn.prepare(
+    conn.prepare(&format!(
         "SELECT lh.canonical_id,
                 COALESCE(ti.artist, ''),
                 COALESCE(ti.title, ''),
@@ -102,11 +102,12 @@ fn load_global_candidates(db: &Db) -> Vec<QueueTrack> {
                 COALESCE(ti.source_id, '')
          FROM listen_history lh
          LEFT JOIN track_identity ti ON ti.canonical_id = lh.canonical_id
-         WHERE lh.canonical_id IS NOT NULL
+         WHERE {}
          GROUP BY lh.canonical_id
          ORDER BY COUNT(*) DESC
          LIMIT 200",
-    )
+        crate::recommend::REAL_LISTENS
+    ))
     .and_then(|mut stmt| {
         stmt.query_map([], |row| {
             Ok(QueueTrack {
@@ -116,6 +117,34 @@ fn load_global_candidates(db: &Db) -> Vec<QueueTrack> {
                 source: row.get(3)?,
                 source_id: row.get(4)?,
                 score: 0.5,
+                is_discovery: false,
+            })
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+    })
+    .unwrap_or_default()
+}
+
+/// Tracks the user said fit this mood, listened to or not.
+fn load_picked(db: &Db, mood_id: &str) -> Vec<QueueTrack> {
+    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    conn.prepare(
+        "SELECT s.canonical_id, ti.artist, ti.title, ti.source, ti.source_id
+         FROM track_signals s
+         JOIN track_identity ti ON ti.canonical_id = s.canonical_id
+         WHERE s.signal = 1 AND s.scope = ?1
+         GROUP BY s.canonical_id
+         ORDER BY MAX(s.rowid) DESC",
+    )
+    .and_then(|mut stmt| {
+        stmt.query_map([format!("mood:{mood_id}")], |row| {
+            Ok(QueueTrack {
+                canonical_id: row.get(0)?,
+                artist: row.get(1)?,
+                title: row.get(2)?,
+                source: row.get(3)?,
+                source_id: row.get(4)?,
+                score: 1.0,
                 is_discovery: false,
             })
         })
@@ -198,13 +227,29 @@ pub fn generate_mood_queue_internal(db: &Db, mood_id: &str, limit: usize) -> Vec
     let seed_vec = load_mood_seed_vec(db, mood_id);
     let centroid = load_mood_centroid(db, mood_id);
     let context_scores = load_context_scores(db, mood_id);
+    let picked = load_picked(db, mood_id);
+    let picked_ids: std::collections::HashSet<&str> =
+        picked.iter().map(|t| t.canonical_id.as_str()).collect();
+    let picked_artists: std::collections::HashSet<String> = picked
+        .iter()
+        .map(|t| t.artist.to_lowercase())
+        .filter(|a| !a.is_empty())
+        .collect();
     let mut candidates = load_global_candidates(db);
+    candidates.retain(|t| !picked_ids.contains(t.canonical_id.as_str()));
     let total = candidates.len();
 
     for (i, track) in candidates.iter_mut().enumerate() {
         let feature_vec = load_track_features_internal(db, &track.canonical_id)
             .ok()
             .flatten();
+        let known = context_scores.contains_key(&track.canonical_id) || feature_vec.is_some();
+        let same_artist = picked_artists.contains(&track.artist.to_lowercase());
+        // Nothing ties this track to the mood: every mood would show it.
+        if !known && !same_artist {
+            track.score = 0.0;
+            continue;
+        }
         let global_rank_norm = 1.0 - (i as f32 / total.max(1) as f32);
         let raw = score_track(
             &track.canonical_id,
@@ -215,8 +260,13 @@ pub fn generate_mood_queue_internal(db: &Db, mood_id: &str, limit: usize) -> Vec
             feature_vec.as_deref(),
             global_rank_norm,
         );
+        let raw = if same_artist { raw.max(0.6) } else { raw };
         track.score = apply_signal_multipliers(db, &track.canonical_id, mood_id, raw);
     }
+    candidates.extend(picked.into_iter().filter(|t| {
+        // Taken back since: "not for me" wins.
+        apply_signal_multipliers(db, &t.canonical_id, mood_id, 1.0) > 0.0
+    }));
 
     let mut scored: Vec<QueueTrack> = candidates.into_iter().filter(|t| t.score > 0.0).collect();
     scored.sort_by(|a, b| {
@@ -316,6 +366,29 @@ mod tests {
     use crate::commands::mood::record_mood_play_internal;
     use crate::db::test_db;
     use crate::track_features::store_track_features_internal;
+
+    #[test]
+    fn a_mood_holds_what_fits_it_and_moods_differ() {
+        use crate::track_id::{canonical_hash, resolve_or_create};
+        let db = test_db();
+        {
+            let conn = db.0.lock().unwrap();
+            for (artist, title) in [("Eno", "1/1"), ("Eno", "2/1"), ("Metallica", "One")] {
+                resolve_or_create(&conn, "local", title, artist, title, 200.0);
+                let id = canonical_hash(artist, title);
+                crate::history::record_listen(&conn, &id, "local", 1, 200, 200, true, false);
+            }
+        }
+        assert!(generate_mood_queue_internal(&db, "calm", 20).is_empty());
+        let pick = canonical_hash("Eno", "1/1");
+        crate::commands::mood::record_signal_internal(&db, &pick, 1, "mood:calm").unwrap();
+        let titles: Vec<String> = generate_mood_queue_internal(&db, "calm", 20)
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(titles, ["1/1", "2/1"]);
+        assert!(generate_mood_queue_internal(&db, "energetic", 20).is_empty());
+    }
 
     #[test]
     fn test_determine_stage_cold_start() {

@@ -9,6 +9,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type Webamp from 'webamp'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
+import { wireEscape } from '../lib/ui-utils'
 import { escapeHtml } from '../lib/ui-utils'
 import { parseLrc, lineAt, type LrcLine } from './lrc'
 import { t } from '../i18n'
@@ -104,6 +105,7 @@ function createPanel(): void {
     <span class="gr-hint">${t("Lyrics from lrclib.net")}</span>
   `
   mountPanel(panel)
+  wireEscape(panel, closeLyrics)
 }
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T | null {

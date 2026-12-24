@@ -28,6 +28,7 @@ pub enum Link {
     Spotify { kind: &'static str, id: String },
     YandexUser { owner: String, kind: String },
     YandexUuid(String),
+    YandexAlbum(String),
 }
 
 fn id_ok(s: &str) -> bool {
@@ -39,7 +40,7 @@ fn id_ok(s: &str) -> bool {
 
 /// What a link points to. Accepts open.spotify.com/{playlist,album}/<id>
 /// (with or without a locale part) and music.yandex.{ru,com,by,kz}
-/// /users/<owner>/playlists/<kind> or /playlists/<uuid>.
+/// /users/<owner>/playlists/<kind>, /playlists/<uuid> or /album/<id>.
 pub fn parse_link(url: &str) -> Option<Link> {
     let u = reqwest::Url::parse(url.trim()).ok()?;
     let host = u.host_str()?.trim_start_matches("www.");
@@ -71,6 +72,9 @@ pub fn parse_link(url: &str) -> Option<Link> {
                 })
             }
             ["playlists", uuid, ..] if id_ok(uuid) => Some(Link::YandexUuid(uuid.to_string())),
+            ["album", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+                Some(Link::YandexAlbum(id.to_string()))
+            }
             _ => None,
         };
     }
@@ -116,16 +120,28 @@ pub fn parse_spotify_embed(html: &str) -> Result<ImportedPlaylist, String> {
     })
 }
 
-/// The list in a Yandex Music playlist answer.
+/// The list in a Yandex Music answer about a playlist or an album.
 pub fn parse_yandex(json: &serde_json::Value) -> Result<ImportedPlaylist, String> {
     if let Some(err) = json["error"]["name"].as_str() {
         return Err(format!("Yandex Music: {err}"));
     }
     let r = &json["result"];
-    let tracks = r["tracks"]
-        .as_array()
-        .ok_or("Yandex Music: no tracks in the answer")?
-        .iter()
+    // An album keeps its tracks by disc.
+    let discs = r["volumes"].as_array();
+    let tracks = match discs {
+        Some(discs) => discs
+            .iter()
+            .filter_map(|d| d.as_array())
+            .flatten()
+            .collect::<Vec<_>>(),
+        None => r["tracks"]
+            .as_array()
+            .ok_or("Yandex Music: no tracks in the answer")?
+            .iter()
+            .collect(),
+    };
+    let tracks = tracks
+        .into_iter()
         .filter_map(|item| {
             let t = if item["track"].is_object() {
                 &item["track"]
@@ -164,7 +180,8 @@ async fn get_text(url: &str) -> Result<String, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+    // Yandex Music answers 400 for an album that does not exist.
+    if matches!(resp.status().as_u16(), 400 | 404) {
         return Err("The playlist was not found. Is it public?".into());
     }
     if !resp.status().is_success() {
@@ -192,6 +209,7 @@ pub async fn external_playlist(url: String) -> Result<ImportedPlaylist, String> 
             let path = match link {
                 Link::YandexUser { owner, kind } => format!("users/{owner}/playlists/{kind}"),
                 Link::YandexUuid(uuid) => format!("playlist/{uuid}"),
+                Link::YandexAlbum(id) => format!("albums/{id}/with-tracks"),
                 Link::Spotify { .. } => unreachable!(),
             };
             let text = get_text(&format!("{base}/{path}")).await?;
@@ -232,6 +250,14 @@ mod tests {
             parse_link("https://music.yandex.com/playlists/lk.1a2b-3c"),
             Some(Link::YandexUuid("lk.1a2b-3c".into()))
         );
+        assert_eq!(
+            parse_link("https://music.yandex.ru/album/3389007?utm=x"),
+            Some(Link::YandexAlbum("3389007".into()))
+        );
+        assert_eq!(
+            parse_link("https://music.yandex.ru/album/3389007/track/330817"),
+            None
+        );
         assert_eq!(parse_link("https://open.spotify.com/track/abc"), None);
         assert_eq!(parse_link("https://example.com/playlist/abc"), None);
         assert_eq!(parse_link("not a link"), None);
@@ -266,6 +292,11 @@ mod tests {
                 duration: 213.37
             }
         );
+        let album = json!({"result":{"title":"OK Computer","volumes":[[{"title":"Airbag","artists":[{"name":"Radiohead"}],"durationMs":287880}],[{"title":"Lull","artists":[]}]]}});
+        let p = parse_yandex(&album).unwrap();
+        assert_eq!(p.name, "OK Computer");
+        assert_eq!(p.tracks.len(), 2);
+        assert_eq!(p.tracks[0].artist, "Radiohead");
         assert!(
             parse_yandex(&json!({"error":{"name":"playlist-is-deleted"}}))
                 .unwrap_err()

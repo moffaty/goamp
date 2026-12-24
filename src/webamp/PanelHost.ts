@@ -26,7 +26,16 @@ export class PanelHost {
     const existing = this.mounted.get(id)
     if (existing) {
       const shown = existing.closest('[data-goamp-skin]') ? 'flex' : ''
-      existing.style.display = existing.style.display === 'none' ? shown : 'none'
+      const opening = existing.style.display === 'none'
+      // Built anew each time it opens: what it lists has changed since.
+      const body = opening ? existing.querySelector('.goamp-skin-body') : null
+      const render = this.registry.panels.get(id)
+      if (body && render) {
+        const content = render()
+        content.style.width = ''
+        body.replaceChildren(content)
+      }
+      existing.style.display = opening ? shown : 'none'
       return
     }
 

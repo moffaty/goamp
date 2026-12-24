@@ -1,4 +1,4 @@
-import { recommendations } from '../services/index';
+import { history, recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
 import { escapeHtml, wireDismiss } from '../lib/ui-utils';
 import { openSearch } from '../youtube/SearchOverlay';
@@ -6,6 +6,9 @@ import { moodService } from './mood-service';
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from '../webamp/retro-ui';
 import { askTasteSharing, getTasteSharing, setTasteSharing } from './taste-sharing';
 import { retroIcon } from '../webamp/retro';
+import { HINT_URL } from '../player/hint-track';
+import { isLiveStream } from '../player/live';
+import { videoIdFromUrl } from '../sponsorblock/skip';
 import type Webamp from 'webamp';
 import { t } from '../i18n'
 import { moodName } from '../i18n/moods'
@@ -15,8 +18,26 @@ let visible = false;
 /** Loads the list again; set once the window is built. */
 let refresh: () => void = () => {};
 
-export function initRecommendationPanel(_webamp: Webamp) {
-  // Panel is lazily created on first toggle
+let webampRef: Webamp | null = null;
+
+export function initRecommendationPanel(webamp: Webamp) {
+  webampRef = webamp;
+}
+
+/** The track in the player, or null when it is a radio stream or nothing. */
+function playingTrack(): { artist: string; title: string; duration: number; source: string; sourceId: string } | null {
+  const state = (webampRef as any)?.store?.getState();
+  const tr = state?.tracks?.[state?.playlist?.currentTrack];
+  const url = String(tr?.url ?? '');
+  if (!tr?.title || !tr.artist || url === HINT_URL || isLiveStream(url, tr.duration)) return null;
+  const video = videoIdFromUrl(url);
+  return {
+    artist: tr.artist,
+    title: tr.title,
+    duration: Number(tr.duration) || 0,
+    source: video ? 'youtube' : 'local',
+    sourceId: video ?? url,
+  };
 }
 
 export function toggleRecommendationPanel() {
@@ -49,6 +70,9 @@ function buildPanel(): HTMLElement {
       <button class="gr-btn gr-btn--icon rec-sync" title="${t("Sync with the network")}" aria-label="${t("Sync with the network")}"><span class="gr-icon">${retroIcon('refresh')}</span></button>
     </div>
     <div class="rec-list gr-lcd" style="max-height:320px;overflow-y:auto"></div>
+    <div class="gr-row-inline rec-fit-row" style="display:none">
+      <button class="gr-btn gr-btn--sm rec-fit">${t("The playing track fits")}</button>
+    </div>
     <div class="rec-sync-msg gr-msg"></div>
     <div class="rec-survey-area"></div>
   `;
@@ -58,6 +82,26 @@ function buildPanel(): HTMLElement {
   const syncBtn = panel.querySelector('.rec-sync') as HTMLButtonElement;
   const syncMsg = panel.querySelector('.rec-sync-msg') as HTMLElement;
   const surveyArea = panel.querySelector('.rec-survey-area') as HTMLElement;
+
+  const fitRow = panel.querySelector('.rec-fit-row') as HTMLElement;
+
+  panel.querySelector<HTMLButtonElement>('.rec-fit')!.onclick = async () => {
+    const mood = activeChannel;
+    const playing = playingTrack();
+    if (!mood) return;
+    if (!playing) {
+      setTone(syncMsg, t("Play a track first"), 'muted');
+      return;
+    }
+    try {
+      const id = await history.resolveTrackId(playing.source, playing.sourceId, playing.artist, playing.title, playing.duration);
+      await moodService.recordSignal(id, 1, `mood:${mood}`);
+      setTone(syncMsg, t("Added: {name}", { name: `${playing.artist} - ${playing.title}` }), 'ok');
+      await loadRecommendations();
+    } catch (e) {
+      setTone(syncMsg, errorText(e), 'error');
+    }
+  };
 
   const survey = createSurveyWidget(surveyArea);
   let activeChannel: string | null = null;
@@ -80,6 +124,7 @@ function buildPanel(): HTMLElement {
   async function loadRecommendations() {
     listEl.innerHTML = `<div class="gr-lcd-dim">${t("Loading")}</div>`;
     const mood = activeChannel;
+    fitRow.style.display = mood ? '' : 'none';
     let recs: { canonicalId: string; artist: string; title: string; score: number }[];
     try {
       recs = mood
@@ -93,7 +138,7 @@ function buildPanel(): HTMLElement {
     }
     listEl.innerHTML = '';
     if (recs.length === 0) {
-      listEl.innerHTML = `<div class="gr-lcd-dim">${t("Nothing yet. Picks show up after a few listens")}</div>`;
+      listEl.innerHTML = `<div class="gr-lcd-dim">${mood ? t("Nothing yet. Play a track that suits this mood and press the button below: it and more of its artist will be here") : t("Nothing yet. Picks show up after a few listens")}</div>`;
       return;
     }
     recs.forEach((rec, i) => {
@@ -105,7 +150,6 @@ function buildPanel(): HTMLElement {
       item.innerHTML = `
         <span class="gr-lcd-dim" style="width:20px;text-align:right">${i + 1}.</span>
         <span class="gr-grow" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(displayName)}</span>
-        <span class="gr-lcd-dim">${Math.round(rec.score * 100)}%</span>
       `;
       // The pick may come from another person's files, so it is looked up.
       if (rec.artist && rec.title) {

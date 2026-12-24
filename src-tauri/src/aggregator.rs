@@ -138,6 +138,14 @@ pub fn set_taste_sharing<R: tauri::Runtime>(
 ) -> Result<(), String> {
     app.state::<crate::db::Db>()
         .set_setting(TASTE_SHARING_SETTING, if enabled { "1" } else { "0" });
+    if enabled {
+        // Now, not after the next track.
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = sync_profile(app).await {
+                eprintln!("[GOAMP] Profile not shared yet: {e}");
+            }
+        });
+    }
     Ok(())
 }
 

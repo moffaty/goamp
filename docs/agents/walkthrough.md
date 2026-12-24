@@ -69,6 +69,11 @@ from the walk. In a build, or ask a person to:
 - [ ] the player opens where it was left
 - [ ] title and cover in the system media panel; media keys
 - [ ] no internet: search and radio say so
+- [ ] a radio station sounds within a few seconds, still sounds after two minutes,
+      and goes on live after a pause; the next station does not mix with it
+- [ ] with sharing off, a second `goamp-node` gets no file and no catalog, and
+      nothing outside this computer reaches the node's port
+- [ ] songs of a long video are still separate after a restart
 - [ ] an update from the previous version installs
 
 Use a clean profile, not the user's: their queue and history are real data.

@@ -80,10 +80,25 @@ function browserMeasure(): Measure | null {
   return canvasMeasure
 }
 
+const MONO_KEY = 'goamp:mono-font'
+/** The face of the message line; each of these fonts has Cyrillic. */
+const MONO_STACK = "'Lucida Console', Consolas, Menlo, 'DejaVu Sans Mono', monospace"
+
+/** Terminal look, unless the user prefers the skin's font. */
+export function isMonoFont(): boolean {
+  return localStorage.getItem(MONO_KEY) !== '0'
+}
+
+/** Windows on screen follow through `setMonoFont()` in skin-window.ts. */
+export function storeMonoFont(on: boolean): void {
+  localStorage.setItem(MONO_KEY, on ? '1' : '0')
+}
+
 const stacks = new Map<string, string>()
 
 /** The CSS font-family for the skin's font, with a Cyrillic partner when it needs one. */
 export function skinFontStack(font: string, measure: Measure | null = browserMeasure()): string {
+  if (isMonoFont()) return MONO_STACK
   const cached = stacks.get(font)
   if (cached) return cached
   const partner = measure ? cyrillicPartner(font, measure) : null

@@ -87,9 +87,35 @@ export class PlayerStore {
       ?.map((p) => p.name) ?? []
   }
 
-  selectMilkdropPreset(index: number): void {
-    // TransitionType.IMMEDIATE = 0 — instant switch, no slow blend
-    this.dispatch({ type: 'SELECT_PRESET_AT_INDEX', index, transitionType: 0 })
+  getMilkdropPresetIndex(): number | null {
+    return this.state?.milkdrop?.currentPresetIndex ?? null
+  }
+
+  /** `blend` melts one preset into the other; without it the change is instant. */
+  selectMilkdropPreset(index: number, blend = false): void {
+    // Webamp's TransitionType: 0 is immediate, 1 the 2.7 s blend.
+    this.dispatch({ type: 'SELECT_PRESET_AT_INDEX', index, transitionType: blend ? 1 : 0 })
+  }
+
+  /** Webamp's own 15 s timer, replaced by preset-switch.ts. */
+  isWebampCycling(): boolean {
+    return this.state?.milkdrop?.cycling ?? false
+  }
+
+  stopWebampCycling(): void {
+    if (this.isWebampCycling()) this.dispatch({ type: 'TOGGLE_PRESET_CYCLING' })
+  }
+
+  isMilkdropFullscreen(): boolean {
+    return this.state?.milkdrop?.display === 'FULLSCREEN'
+  }
+
+  setMilkdropFullscreen(enabled: boolean): void {
+    this.dispatch({ type: 'SET_MILKDROP_FULLSCREEN', enabled })
+  }
+
+  subscribe(cb: () => void): () => void {
+    return this.store?.subscribe(cb) ?? (() => {})
   }
 
   onMilkdropChange(cb: (open: boolean) => void): () => void {

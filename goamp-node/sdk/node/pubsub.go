@@ -9,7 +9,7 @@ import (
 	goamppb "github.com/goamp/sdk/proto"
 	"github.com/goamp/sdk/sdk"
 	pubsub "github.com/libp2p/go-libp2p-pubsub"
-	"google.golang.org/protobuf/proto"
+	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 // TopicProfiles is the GossipSub topic for taste profile exchange.
@@ -40,19 +40,21 @@ func (n *P2PNode) runSubscription(ctx context.Context) {
 			return // context cancelled or subscription closed
 		}
 		// Ignore our own messages.
-		if msg.ReceivedFrom == n.host.ID() {
+		if msg.ReceivedFrom == n.host.ID() || msg.GetFrom() == n.host.ID() {
 			continue
 		}
-		n.handleProfileMessage(ctx, msg.Data)
+		n.handleProfileMessage(ctx, msg.GetFrom(), msg.Data)
 	}
 }
 
-func (n *P2PNode) handleProfileMessage(ctx context.Context, data []byte) {
+func (n *P2PNode) handleProfileMessage(ctx context.Context, from peer.ID, data []byte) {
 	var profile goamppb.TasteProfile
-	if err := proto.Unmarshal(data, &profile); err != nil {
+	if err := json.Unmarshal(data, &profile); err != nil {
 		return // silently drop malformed messages
 	}
-	sum := sha256.Sum256(data)
+	// One profile per person: a newer one replaces the last, or the same
+	// listens would count again with every sync.
+	sum := sha256.Sum256([]byte(from))
 	hash := hex.EncodeToString(sum[:])
 
 	if n.cfg.Profiles != nil {
@@ -72,7 +74,7 @@ func (n *P2PNode) handleProfileMessage(ctx context.Context, data []byte) {
 
 // PublishProfile serialises profile and publishes it to the profiles topic.
 func (n *P2PNode) PublishProfile(ctx context.Context, profile *goamppb.TasteProfile) error {
-	data, err := proto.Marshal(profile)
+	data, err := json.Marshal(profile)
 	if err != nil {
 		return err
 	}

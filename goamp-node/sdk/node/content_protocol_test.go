@@ -66,6 +66,17 @@ func TestContentProtocolFetch(t *testing.T) {
 	miss, err := client.FetchContent(ctx, server.ID(), "not-held")
 	require.NoError(t, err)
 	assert.Empty(t, miss)
+
+	// Sharing off: nothing is served, though the track is still held.
+	server.SetSharing(false)
+	off, err := client.FetchContent(ctx, server.ID(), id)
+	require.NoError(t, err)
+	assert.Empty(t, off)
+
+	server.SetSharing(true)
+	again, err := client.FetchContent(ctx, server.ID(), id)
+	require.NoError(t, err)
+	assert.Equal(t, data, again)
 }
 
 func TestGetContentLocalHitSkipsNetwork(t *testing.T) {

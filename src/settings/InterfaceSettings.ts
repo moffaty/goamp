@@ -14,6 +14,9 @@ import { isAnalyticsEnabled, setAnalyticsEnabled } from "../lib/analytics";
 import { toggleGenrePanel } from "./GenrePanel";
 import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
 import { isMobile } from "../lib/platform";
+import { PRESET_INTERVALS, getPresetSeconds, isPresetSwitchOn, setPresetSeconds, setPresetSwitch } from "../webamp/preset-switch";
+import { isMonoFont } from "../webamp/skin-font";
+import { setMonoFont } from "../webamp/skin-window";
 import { askYes } from "../webamp/ask";
 
 /** Feature flags are a debugging tool: offered only in dev builds or with goamp_dev=1. */
@@ -30,6 +33,10 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         <span class="gr-label" style="white-space:nowrap">${t("Interface language")}</span>
         <select id="settings-lang" class="gr-select" style="width:auto;flex:none"></select>
       </label>
+      <label class="gr-row gr-check">
+        <input id="if-mono" type="checkbox" ${isMonoFont() ? "checked" : ""} />
+        <span class="gr-check-text">${t("Monospaced font")}</span>
+      </label>
     </section>
     ${desktop ? `
     <section class="gr-section">
@@ -41,6 +48,15 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         <button id="if-toback" class="gr-btn">${t("Send behind other windows")}</button>
       </div>
     </section>` : ""}
+    <section class="gr-section">
+      <label class="gr-row-inline" style="gap:8px">
+        <span class="gr-label">${t("Switch visualizer presets")}</span>
+        <select id="if-presets" class="gr-select" style="width:auto;flex:none">
+          <option value="0">${t("Never")}</option>
+          ${PRESET_INTERVALS.map((s) => `<option value="${s}">${s < 60 ? t("Every {n} s", { n: s }) : t("Every {n} min", { n: s / 60 })}</option>`).join("")}
+        </select>
+      </label>
+    </section>
     <section class="gr-section">
       <label class="gr-row gr-check">
         <input id="if-seed" type="checkbox" />
@@ -94,11 +110,23 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
     location.reload();
   });
 
+  const mono = root.querySelector<HTMLInputElement>("#if-mono")!;
+  mono.addEventListener("change", () => setMonoFont(mono.checked));
+
   const onTop = root.querySelector<HTMLInputElement>("#if-ontop");
   onTop?.addEventListener("change", () => setOnTop(onTop.checked));
   root.querySelector("#if-toback")?.addEventListener("click", () => {
     void sendToBack();
     if (onTop) onTop.checked = false;
+  });
+
+  const presets = root.querySelector<HTMLSelectElement>("#if-presets")!;
+  const showPresets = () => { presets.value = isPresetSwitchOn() ? String(getPresetSeconds()) : "0"; };
+  showPresets();
+  presets.addEventListener("change", () => {
+    const seconds = Number(presets.value);
+    if (seconds) setPresetSeconds(seconds);
+    setPresetSwitch(seconds > 0);
   });
 
   const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
@@ -146,6 +174,8 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
 
   return () => {
     if (onTop) onTop.checked = isOnTop();
+    // The visualizer's menu switches it too.
+    showPresets();
     getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
     getTasteSharing().then((v) => { taste.checked = v; }).catch(() => {});
   };

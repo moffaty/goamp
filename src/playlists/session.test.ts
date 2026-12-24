@@ -6,6 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { initSession, queueOf, saveSessionNow } from './session'
+import { _resetChaptersForTests, chapterOfEntry, restoreChapter } from '../youtube/chapters'
 
 const url = (n: string) => `http://asset.localhost/${n}.mp3`
 
@@ -49,7 +50,7 @@ const row = (source_id: string, title: string, source = 'local') => ({ source_id
 
 describe('session', () => {
   let stop: () => void = () => {}
-  beforeEach(() => { localStorage.clear(); vi.useFakeTimers() })
+  beforeEach(() => { localStorage.clear(); _resetChaptersForTests(); vi.useFakeTimers() })
   afterEach(() => { stop(); vi.useRealTimers() })
 
   it('brings the whole queue back on the last track, without playing', async () => {
@@ -111,5 +112,24 @@ describe('session', () => {
     // Switched off, autoplay restores nothing: its old list must not cost a track.
     localStorage.setItem('goamp:autoplay', JSON.stringify('0'))
     expect(queueOf(p.state).tracks).toHaveLength(2)
+  })
+
+  it('keeps the songs of a long video apart, whatever stands between them', async () => {
+    const video = 'http://goampaudio.localhost/84JTYVNoBKw'
+    const p = makePlayer([video, url('a'), video], 2)
+    restoreChapter(0, { start: 0, end: 387, title: 'One' })
+    restoreChapter(2, { start: 387, end: 717, title: 'Two' })
+    const { tracks, index } = queueOf(p.state)
+    expect(tracks.map((x) => x.title)).toEqual(['t0', 't1', 't2'])
+    expect(index).toBe(2)
+
+    localStorage.setItem('goamp:session-index', '2')
+    const next = makePlayer()
+    stop = await initSession(next.webamp, service(tracks))
+    const order = next.state.playlist.trackOrder
+    expect(order.map((id: number) => next.state.tracks[id].url)).toEqual([video, url('a'), video])
+    expect(chapterOfEntry(order[1])).toBeUndefined()
+    expect(chapterOfEntry(order[2])).toMatchObject({ start: 387, end: 717 })
+    expect(next.state.playlist.currentTrack).toBe(order[2])
   })
 })

@@ -34,6 +34,8 @@ type Node interface {
 	// GetContent returns a track's bytes from the local archive or a peer.
 	// Returns an error on the LocalNode stub (no content layer).
 	GetContent(ctx context.Context, trackID string) ([]byte, error)
+	// SetSharing turns serving tracks and the catalog to peers on or off.
+	SetSharing(on bool)
 }
 
 // Protocol is a libp2p stream handler with an ID.

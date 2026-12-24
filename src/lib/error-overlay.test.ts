@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { showErrorOverlay, installGlobalErrorHandlers } from './error-overlay'
+import { appStarted, showErrorOverlay, installGlobalErrorHandlers } from './error-overlay'
 
 beforeEach(() => {
   document.body.innerHTML = ''
@@ -45,14 +45,29 @@ describe('showErrorOverlay', () => {
 })
 
 describe('installGlobalErrorHandlers', () => {
-  it('shows overlay on goamp:module-error custom event', () => {
-    installGlobalErrorHandlers()
+  const overlay = () => document.getElementById('goamp-error-overlay')
+  const uncaught = (message: string) => window.dispatchEvent(new ErrorEvent('error', { message, error: new Error(message) }))
+  installGlobalErrorHandlers()
+
+  it('shows errors in full before the player is on screen', () => {
+    uncaught('boom')
+    expect(overlay()?.textContent).toContain('boom')
+  })
+
+  it('says a feature did not start without covering the player', () => {
     window.dispatchEvent(new CustomEvent('goamp:module-error', {
       detail: { module: 'feature "p2p"', error: new Error('node unreachable') },
     }))
-    const overlay = document.getElementById('goamp-error-overlay')
-    expect(overlay?.textContent).toContain('Module init failed')
-    expect(overlay?.textContent).toContain('p2p')
-    expect(overlay?.textContent).toContain('node unreachable')
+    expect(overlay()).toBeNull()
+    expect(document.body.textContent).toContain('Something went wrong')
+  })
+
+  it('ignores the resize note, and shows one line once the player runs', () => {
+    uncaught('ResizeObserver loop completed with undelivered notifications.')
+    expect(document.body.textContent).toBe('')
+    appStarted()
+    uncaught('boom')
+    expect(overlay()).toBeNull()
+    expect(document.body.textContent).toContain('Something went wrong')
   })
 })

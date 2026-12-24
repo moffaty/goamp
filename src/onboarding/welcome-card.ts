@@ -12,7 +12,7 @@
  */
 import { isMobile } from '../lib/platform'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
-import { escapeHtml } from '../lib/ui-utils'
+import { escapeHtml, wireEscape } from '../lib/ui-utils'
 import { t } from '../i18n'
 
 export const WELCOME_KEY = 'goamp:welcomed'
@@ -76,6 +76,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     closeLabel: t("Close welcome"),
   })
   panel.setAttribute('role', 'dialog')
+  wireEscape(panel, dismissWelcome)
   panel.setAttribute('aria-label', t("Welcome to GOAMP"))
 
   body.innerHTML = `
@@ -93,7 +94,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
         ${STARTER_GENRES.map((g) => `<button type="button" class="gr-btn gr-btn--sm" data-genre="${escapeHtml(g)}" aria-pressed="false">${escapeHtml(g)}</button>`).join('')}
       </div>
       <button id="${WELCOME_ID}-radio" type="button" class="gr-btn gr-btn--primary gr-btn--block">${t("Start radio for my taste")}</button>
-      <span class="gr-hint">${t("While it plays, rate tracks with L (like), D (dislike) or N (no opinion) and the radio learns.")}</span>
+      <span class="gr-hint">${t("The radio learns from L (like), D (dislike) and N (no opinion)")}</span>
       <div id="${WELCOME_ID}-msg" class="gr-msg" role="status"></div>
     </section>
     <div class="gr-row-inline">

@@ -28,12 +28,12 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		profile.MoodCentroids = filtered
 	}
 
-	if err := s.profiles.Submit(r.Context(), &profile); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	// Only sent out: kept here it would come back as another person's.
 	if s.node != nil {
-		_ = s.node.PublishProfile(r.Context(), &profile)
+		if err := s.node.PublishProfile(r.Context(), &profile); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

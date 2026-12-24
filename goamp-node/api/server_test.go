@@ -120,31 +120,32 @@ func TestGetPeerProfilesEmpty(t *testing.T) {
 	assert.Contains(t, body, "profiles")
 }
 
-func TestGetPeerProfilesReturnsStored(t *testing.T) {
+// The user's own profile is sent out, not listed as another person's: it would
+// count their listens twice in the community charts.
+func TestOwnProfileIsNotAPeer(t *testing.T) {
 	srv := newTestServer(t)
 
-	p := `{"version":1,"liked_hashes":["hash1"],"total_listens":3}`
-	req := httptest.NewRequest(http.MethodPost, "/profiles/sync", strings.NewReader(p))
-	req.Header.Set("Content-Type", "application/json")
+	// The exact shape the app sends.
+	p := `{"version":1,"liked_hashes":["hash1"],"listen_pairs":[["a","b"]],"genre_weights":{},"total_listens":3,
+		"generated_at":1766600000,"top_tracks":[{"canonical_id":"a","artist":"Band","title":"Song","play_count":2}]}`
 	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNoContent, w.Code)
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/profiles/sync", strings.NewReader(p)))
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
-	req2 := httptest.NewRequest(http.MethodGet, "/profiles/peers?limit=10", nil)
 	w2 := httptest.NewRecorder()
-	srv.ServeHTTP(w2, req2)
-	assert.Equal(t, http.StatusOK, w2.Code)
-
+	srv.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/profiles/peers?limit=10", nil))
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(w2.Body).Decode(&body))
-	profiles, ok := body["profiles"].([]any)
-	require.True(t, ok)
-	assert.Len(t, profiles, 1)
+	assert.Empty(t, body["profiles"])
+}
 
-	first := profiles[0].(map[string]any)
-	assert.NotEmpty(t, first["hash"])
-	assert.NotNil(t, first["data"])
-	assert.NotZero(t, first["received_at"])
+func TestContentSharingNeedsAValue(t *testing.T) {
+	srv := newTestServer(t)
+	for body, want := range map[string]int{`{"enabled":false}`: http.StatusNoContent, `{}`: http.StatusBadRequest} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/content/sharing", strings.NewReader(body)))
+		assert.Equal(t, want, w.Code, body)
+	}
 }
 
 func TestPeersEndpoint(t *testing.T) {

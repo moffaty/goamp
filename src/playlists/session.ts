@@ -7,7 +7,7 @@ import type { PlaylistService } from '../services/PlaylistService'
 import type { TrackInput } from '../services/interfaces'
 import { logEvent } from '../lib/event-log'
 import { videoIdFromUrl } from '../sponsorblock/skip'
-import { wholeVideoOfEntry } from '../youtube/chapters'
+import { chapterOfEntry, restoreChapter, type Chapter } from '../youtube/chapters'
 import { savedTrackUrl } from './track-url'
 
 const INDEX_KEY = 'goamp:session-index'
@@ -36,29 +36,32 @@ function autoplayVideos(): Set<string> {
   }
 }
 
+/** A song of a long video is saved as the video's address and its place in it. */
+const PART = /#goamp-part=([\d.]+)-([\d.]+)$/
+
+const partOf = (address: string): Chapter | null => {
+  const m = PART.exec(address)
+  return m ? { start: Number(m[1]), end: Number(m[2]), title: '' } : null
+}
+
 /** The queue as it is saved, and the place of the current track in it. */
 export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInput[]; index: number } {
   const tracks: TrackInput[] = []
   let index = -1
-  let lastWhole: object | null = null
   for (const id of state?.playlist?.trackOrder ?? []) {
     const track = state.tracks?.[id]
     const url = String(track?.url ?? '')
     if (!survivesRestart(url)) continue
     const video = videoIdFromUrl(url)
     if (video && skip.has(video)) continue
-    // A video split into songs is saved whole: it is split again when played.
-    const whole = wholeVideoOfEntry(id)
-    if (!whole || whole !== lastWhole) {
-      tracks.push({
-        title: whole?.title ?? track.title ?? track.defaultName ?? '',
-        artist: whole?.artist ?? track.artist ?? '',
-        duration: whole?.duration ?? (Number(track.duration) || 0),
-        source: video ? 'youtube' : 'local',
-        source_id: url,
-      })
-    }
-    lastWhole = whole ?? null
+    const part = chapterOfEntry(id)
+    tracks.push({
+      title: track.title ?? track.defaultName ?? '',
+      artist: track.artist ?? '',
+      duration: Number(track.duration) || 0,
+      source: video ? 'youtube' : 'local',
+      source_id: part ? `${url}#goamp-part=${part.start}-${part.end}` : url,
+    })
     if (id === state.playlist.currentTrack) index = tracks.length - 1
   }
   return { tracks, index }
@@ -78,13 +81,17 @@ async function restore(webamp: Webamp, store: Store, playlists: PlaylistService)
   store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
   webamp.appendTracks(
     saved.map((s) => ({
-      url: savedTrackUrl(s.source, s.source_id),
+      url: savedTrackUrl(s.source, s.source_id.replace(PART, '')),
       duration: s.duration,
       metaData: { artist: s.artist, title: s.title },
     })) as any,
   )
   // Loads the track without playing it, so Play goes on from there.
   const order: number[] = store.getState().playlist.trackOrder
+  saved.forEach((s, i) => {
+    const part = partOf(s.source_id)
+    if (part && order[i] != null) restoreChapter(order[i], { ...part, title: s.title })
+  })
   const index = Number(localStorage.getItem(INDEX_KEY) ?? 0)
   store.dispatch({ type: 'BUFFER_TRACK', id: order[index] ?? order[0] })
 }

@@ -48,3 +48,16 @@ func (s *Server) handleContentGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(data)
 }
+
+// handleContentSharing turns serving to peers on or off: {"enabled":true}.
+func (s *Server) handleContentSharing(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil {
+		http.Error(w, "enabled required", http.StatusBadRequest)
+		return
+	}
+	s.node.SetSharing(*body.Enabled)
+	w.WriteHeader(http.StatusNoContent)
+}

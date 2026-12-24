@@ -374,6 +374,8 @@ type TasteProfile struct {
 	TotalListens   uint32                 `protobuf:"varint,5,opt,name=total_listens,json=totalListens,proto3" json:"total_listens,omitempty"`
 	Proofs         []*ListeningProof      `protobuf:"bytes,6,rep,name=proofs,proto3" json:"proofs,omitempty"`
 	MoodCentroids  map[string]*MoodCentroid `json:"mood_centroids,omitempty"`
+	TopTracks      []TopTrack               `json:"top_tracks,omitempty"`
+	GeneratedAt    int64                    `json:"generated_at,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }

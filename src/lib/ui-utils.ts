@@ -106,16 +106,22 @@ export function isFrontWindow(panel: HTMLElement): boolean {
   );
 }
 
-export function wireDismiss(panel: HTMLElement, close: () => void): void {
-  const isOpen = () => panel.isConnected && panel.style.display !== "none";
+const isOpen = (panel: HTMLElement) => panel.isConnected && panel.style.display !== "none";
+
+/** Closes the window on Escape when it is in front; clicks outside leave it open. */
+export function wireEscape(panel: HTMLElement, close: () => void): void {
   closesOnEscape(panel);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !isOpen() || !isFrontWindow(panel)) return;
+    if (e.key !== "Escape" || !isOpen(panel) || !isFrontWindow(panel)) return;
     e.stopImmediatePropagation();
     close();
   });
+}
+
+export function wireDismiss(panel: HTMLElement, close: () => void): void {
+  wireEscape(panel, close);
   document.addEventListener("mousedown", (e) => {
-    if (!isOpen() || e.button !== 0) return;
+    if (!isOpen(panel) || e.button !== 0) return;
     const target = e.target as Node;
     if (panel.contains(target)) return;
     if (target instanceof Element && DISMISS_IGNORED.some((sel) => target.closest(sel))) return;

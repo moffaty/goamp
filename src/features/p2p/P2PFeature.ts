@@ -61,6 +61,7 @@ export class P2PFeature implements IFeature {
     this.svc.peers()
       .then((peers) => {
         list.textContent = ''
+        header.textContent = t("Connected peers: {peerCount}", { peerCount: peers.length })
         if (peers.length === 0) {
           list.textContent = t("No peers connected")
           return

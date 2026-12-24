@@ -1,10 +1,11 @@
+import { watchVisualizer } from "./visualizer-idle";
 import type { butterchurnPreset } from "./custom-presets";
 
 export function getButterchurnOptions() {
   return {
     importButterchurn: async () => {
       const mod = await import("butterchurn");
-      return mod;
+      return { default: watchVisualizer((mod as any).default ?? mod) };
     },
     getPresets: async () => {
       const packPaths = [

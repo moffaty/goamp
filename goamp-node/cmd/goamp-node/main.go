@@ -106,6 +106,9 @@ func main() {
 		log.Fatalf("node: %v", err)
 	}
 
+	// Nothing is served to peers until the app says the user shares.
+	n.SetSharing(false)
+
 	// 8. Build HTTP server
 	srv = api.New(n, cat, prof, loader)
 
@@ -127,7 +130,9 @@ func main() {
 		os.Exit(0)
 	}()
 
-	addr := fmt.Sprintf(":%d", cfg.Node.APIPort)
+	// This computer only: the API reads files and changes what is shared, so
+	// nobody else on the network may reach it.
+	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Node.APIPort)
 
 	// Print ready signal to stdout so Tauri knows the port
 	fmt.Printf("ready:%d\n", cfg.Node.APIPort)
