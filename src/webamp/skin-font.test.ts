@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import { cyrillicPartner, draws, skinFontStack, applyPlaylistFont, type Measure } from './skin-font'
+import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { cyrillicPartner, draws, skinFontStack, applyPlaylistFont, storeMonoFont, type Measure } from './skin-font'
 
 /** A fake font: which scripts it has and how wide its narrow, wide and other letters are. */
 interface Face { latin: boolean; cyrillic: boolean; narrow: number; wide: number; other: number }
@@ -30,7 +30,8 @@ const measure: Measure = (family, text) => {
 }
 
 describe('skin font', () => {
-  afterEach(() => document.getElementById('goamp-skin-font')?.remove())
+  beforeEach(() => storeMonoFont(false))
+  afterEach(() => { document.getElementById('goamp-skin-font')?.remove(); localStorage.clear() })
 
   it('tells whether a font draws a script itself', () => {
     expect(draws('Hand', 'abc', measure)).toBe(true)
@@ -57,5 +58,16 @@ describe('skin font', () => {
     expect(document.getElementById('goamp-skin-font')).toBeNull()
     applyPlaylistFont('Hand', measure)
     expect(document.getElementById('goamp-skin-font')?.textContent).toContain('#playlist-window')
+  })
+
+  it('gives way to the monospaced font by default, in the playlist too', () => {
+    localStorage.clear()
+    expect(skinFontStack('Arial', measure)).toMatch(/^'Lucida Console'.*monospace$/)
+    applyPlaylistFont('Arial', measure)
+    expect(document.getElementById('goamp-skin-font')?.textContent).toContain('Lucida Console')
+    storeMonoFont(false)
+    applyPlaylistFont('Arial', measure)
+    expect(document.getElementById('goamp-skin-font')).toBeNull()
+    expect(skinFontStack('Arial', measure)).toBe('"Arial", sans-serif')
   })
 })

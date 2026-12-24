@@ -6,7 +6,7 @@
  * Webamp windows snap to each other, and open in free space beside them.
  */
 import { isDrawnCyrillic, genClass } from './marquee-text'
-import { skinFontStack, applyPlaylistFont } from './skin-font'
+import { skinFontStack, applyPlaylistFont, storeMonoFont } from './skin-font'
 import { readable } from './contrast'
 import type Webamp from 'webamp'
 
@@ -349,9 +349,20 @@ export function registerSkinSource(webamp: Webamp): void {
     const now = store.getState()?.display?.skinPlaylistStyle
     if (now === last) return
     last = now
-    applyPlaylistFont(skinStyle().font)
-    document.querySelectorAll<HTMLElement>('.gr-skin').forEach(applySkinColors)
+    refreshSkinColors()
   })
+}
+
+/** Puts the skin's colors and font on everything on screen again. */
+function refreshSkinColors(): void {
+  applyPlaylistFont(skinStyle().font)
+  document.querySelectorAll<HTMLElement>('.gr-skin').forEach(applySkinColors)
+}
+
+/** Monospaced text in the playlist and every GOAMP window, or the skin's font. */
+export function setMonoFont(on: boolean): void {
+  storeMonoFont(on)
+  refreshSkinColors()
 }
 
 /** The skin's title font has letters and a space; anything else is skipped. */

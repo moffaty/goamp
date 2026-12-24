@@ -15,6 +15,8 @@ import { toggleGenrePanel } from "./GenrePanel";
 import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
 import { isMobile } from "../lib/platform";
 import { PRESET_INTERVALS, getPresetSeconds, isPresetSwitchOn, setPresetSeconds, setPresetSwitch } from "../webamp/preset-switch";
+import { isMonoFont } from "../webamp/skin-font";
+import { setMonoFont } from "../webamp/skin-window";
 import { askYes } from "../webamp/ask";
 
 /** Feature flags are a debugging tool: offered only in dev builds or with goamp_dev=1. */
@@ -30,6 +32,10 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
       <label class="gr-row-inline" style="gap:8px">
         <span class="gr-label" style="white-space:nowrap">${t("Interface language")}</span>
         <select id="settings-lang" class="gr-select" style="width:auto;flex:none"></select>
+      </label>
+      <label class="gr-row gr-check">
+        <input id="if-mono" type="checkbox" ${isMonoFont() ? "checked" : ""} />
+        <span class="gr-check-text">${t("Monospaced font")}</span>
       </label>
     </section>
     ${desktop ? `
@@ -103,6 +109,9 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
     setLang(lang.value as Lang);
     location.reload();
   });
+
+  const mono = root.querySelector<HTMLInputElement>("#if-mono")!;
+  mono.addEventListener("change", () => setMonoFont(mono.checked));
 
   const onTop = root.querySelector<HTMLInputElement>("#if-ontop");
   onTop?.addEventListener("change", () => setOnTop(onTop.checked));

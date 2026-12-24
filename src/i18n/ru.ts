@@ -181,6 +181,7 @@ export const ru: Record<string, string> = {
   'No presets match {q}': 'Нет пресетов по запросу «{q}»',
   'Choose a preset…': 'Выбрать пресет…',
   'Random preset': 'Случайный пресет',
+  'Monospaced font': 'Моноширинный шрифт',
   'Full screen did not open': 'Полный экран не открылся',
   'Full screen': 'Во весь экран',
   'Close the visualizer': 'Закрыть визуализатор',
@@ -195,8 +196,7 @@ export const ru: Record<string, string> = {
   'Weak': 'Слабо',
   'Welcome to GOAMP': 'Добро пожаловать в GOAMP',
   'Which two are most alike?': 'Какие два похожи больше всего?',
-  'While it plays, rate tracks with L (like), D (dislike) or N (no opinion) and the radio learns.':
-    'Пока играет, оценивайте треки клавишами L (нравится), D (не нравится) или N (без мнения), и радио учится.',
+  'The radio learns from L (like), D (dislike) and N (no opinion)': 'Радио учится по клавишам L (нравится), D (не нравится) и N (без мнения)',
   'YouTube Settings': 'Настройки YouTube',
   'YouTube': 'YouTube',
   'Your preset': 'Ваш пресет',
