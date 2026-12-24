@@ -4,11 +4,14 @@ import type { IFeature } from '../../core/IFeature'
 import type { ModuleContext } from '../../core/ModuleContext'
 import type { IKVStorage } from '../../core/KVStorage'
 import type { ITransport } from '../../services/transport'
-import type { Track, PlaybackState } from '../../core/types'
-import { EVENTS } from '../../core/events'
+import type { Track } from '../../core/types'
+import { EVENTS, type EventMap } from '../../core/events'
 import { RecommendationService } from '../../services/RecommendationService'
 import { YouTubeSource } from '../../sources/youtube/YouTubeSource'
-import { showAutoplayStatus } from './autoplay-status'
+import { getSleepTimer } from '../../audio/sleep-timer'
+import { chapterOfEntry } from '../../youtube/chapters'
+import { t } from '../../i18n'
+import { hideAutoplayStatus, showAutoplayStatus } from './autoplay-status'
 import {
   blockTrack, isBlocked, isRated, likeTrack, markNormal, recordTrackSignal,
 } from './autoplay-feedback'
@@ -16,22 +19,20 @@ import { dismissOnboarding, showOnboardingOnce } from './autoplay-onboarding'
 import { hideRateNudge, showRateNudge, type RateKey } from './autoplay-nudge'
 
 /**
- * Infinite playlist. When enabled, the moment a track plays the queue is
- * filled with ~QUEUE_SIZE similar tracks — INSTANTLY, metadata only.
+ * Similar music after the queue. The user's album or playlist plays to its
+ * end untouched; when its last entry starts, similar tracks are looked up and
+ * appended after it, and from then on the queue is kept filled.
  *
- * No audio is downloaded at append time. Each track's URL points at the
- * custom `goamp-audio://` scheme; the audio is streamed lazily (and cached in
- * the background) by the Rust protocol handler when the track is played.
- * See src-tauri/src/audio_protocol.rs.
+ * The queue is read from Webamp's store, and the entries added here are known
+ * by their ids, so they are never confused with the user's own YouTube tracks.
  *
- * Recommendations:
- *  - GOAMP's own recommender (hybrid) is preferred.
- *  - The YouTube Mix (RD<id> radio, no API key) bridges the cold-start gap.
- *  - Variety is enforced: at most MAX_PER_ARTIST tracks of one artist per
- *    batch, so the queue is not flooded with the seed band.
+ * "Similar" means similar to the album: the YouTube Mix of several of its
+ * tracks. The listener's general taste (GOAMP's hybrid recommender) steps in
+ * only when YouTube has nothing. At most MAX_PER_ARTIST tracks of one artist
+ * go into a batch.
  *
- * Queue accounting uses an internal counter (queuedAhead), not the Webamp
- * store — the store's playlist shape is not reliable to read.
+ * No audio is downloaded at append time: the URLs point at the
+ * `goampaudio://` scheme and stream when played (src-tauri/src/audio_protocol.rs).
  */
 
 // Module-level singleton so the Webamp menu can toggle the feature without
@@ -46,12 +47,23 @@ export function toggleAutoplay(): void {
   _instance?.toggle()
 }
 
+export function setAutoplayEnabled(on: boolean): void {
+  if (_instance && _instance.enabled !== on) _instance.setEnabled(on)
+}
+
 interface RecSeed {
   /** Present for YouTube Mix entries — lets us skip the lookup search. */
   videoId?: string
   artist: string
   title: string
   duration?: number
+}
+
+/** One of the user's tracks, to look for similar music from. */
+interface SeedInfo {
+  artist: string
+  title: string
+  videoId?: string
 }
 
 type ResolvedSeed = RecSeed & { videoId: string }
@@ -64,11 +76,36 @@ interface SavedTrack {
   duration?: number
 }
 
+/** The parts of Webamp's state the queue is read from. */
+interface PlayerState {
+  playlist: { trackOrder: number[]; currentTrack: number | null }
+  tracks: Record<number, QueueEntry | undefined>
+  media: { status: string; repeat?: boolean; shuffle?: boolean; timeElapsed?: number }
+}
+
+interface QueueEntry {
+  url?: string
+  artist?: string | null
+  title?: string | null
+  defaultName?: string | null
+  duration?: number | null
+}
+
+interface Player {
+  appendTracks(tracks: unknown[]): void
+  store?: {
+    getState(): PlayerState
+    dispatch(action: { type: string; [k: string]: unknown }): void
+    subscribe(cb: () => void): () => void
+  }
+}
+
 const QUEUE_STORAGE_KEY = 'autoplay:queue'
 
 export class AutoplayFeature implements IFeature {
   readonly id = 'autoplay'
 
+  private readonly player: Player
   private readonly recs: RecommendationService
   private readonly youtube: YouTubeSource
   private storage: IKVStorage | null = null
@@ -85,22 +122,32 @@ export class AutoplayFeature implements IFeature {
   /** Recent TRACK_START timestamps, for the rapid-skip circuit breaker. */
   private recentStarts: number[] = []
   /** The track currently playing — from the TRACK_START event (reliable
-   *  metadata), used as the recommendation seed. */
+   *  metadata); this is what the rating keys apply to. */
   private currentTrack: Track | null = null
-  /** Our own estimate of how many autoplay tracks are still queued ahead. */
-  private queuedAhead = 0
+  /** Playlist entries added here, by Webamp's entry id. */
+  private readonly ours = new Map<number, SavedTrack>()
+  /** The entry playing now was added here (kept until its TRACK_END). */
+  private playingOurs = false
+  /** The queue ran out while the lookup was still going: play once it lands. */
+  private waiting = false
+  /** Which of the user's tracks the pool was built from. */
+  private poolFor = ''
+  /** Next of the user's tracks to look for similar music from. */
+  private seedCursor = 0
+  /** Last seen queue state, to react only when it changes. */
+  private last: Partial<PlayerState['playlist'] & PlayerState['media']> = {}
+  /** Position of the current entry while it played. */
+  private lastPos = 0
   /** "artist|title" keys already queued — avoids recommending the same track twice. */
   private readonly seen = new Set<string>()
   /** Un-resolved recommendation metadata, fetched in bulk, drained per batch. */
   private pool: RecSeed[] = []
-  /** Mirror of tracks we've appended that are still ahead — persisted to
-   *  storage so the queue survives an app restart. */
-  private appended: SavedTrack[] = []
-
-  /** Refill once fewer than this many autoplay tracks remain queued. */
+  /** Similar tracks playing: refill once fewer than this many are left. */
   private readonly LOW_WATERMARK = 3
-  /** Target number of similar tracks to keep queued ahead. */
+  /** How many similar tracks are added at a time. */
   private readonly QUEUE_SIZE = 20
+  /** How many of the user's tracks similar music is looked up from. */
+  private readonly SEEDS = 3
   /** Refetch recommendation metadata when the pool drops below this. */
   private readonly POOL_MIN = 20
   /** Max tracks of one artist per batch — keeps the queue varied. */
@@ -111,9 +158,10 @@ export class AutoplayFeature implements IFeature {
   private nudgeCounter = 0
 
   constructor(
-    private readonly webamp: Webamp,
+    webamp: Webamp,
     transport: ITransport,
   ) {
+    this.player = webamp as unknown as Player
     this.recs = new RecommendationService(transport)
     this.youtube = new YouTubeSource(transport)
   }
@@ -123,8 +171,8 @@ export class AutoplayFeature implements IFeature {
     this.storage = ctx.storage
     this.enabled = ctx.storage.get<string>('autoplay') === '1'
 
-    // Restore the autoplay queue from the previous session, if any.
-    this.restoreSavedQueue()
+    // Restore the similar tracks left over from the previous session.
+    if (this.enabled) this.restoreSavedQueue()
 
     // If autoplay is already on (carried from a previous session), still show
     // the onboarding once so old users get the rating-hotkey explainer.
@@ -137,15 +185,27 @@ export class AutoplayFeature implements IFeature {
           // track's metadata — the Webamp store is not.
           this.currentTrack = track
           this.seen.add(seedKey(track.artist, track.title))
+          const wasOurs = this.playingOurs
+          this.playingOurs = this.isOurs(this.state()?.playlist.currentTrack ?? null)
+          this.waiting = false
+          this.persistQueue()
 
-          if (isAutoplayUrl(track.sourceId) || isAutoplayUrl(track.streamUrl)) {
-            // An autoplay-queued track advanced — one fewer ahead.
-            this.queuedAhead = Math.max(0, this.queuedAhead - 1)
-            // …and one fewer in the persisted mirror.
-            this.appended.shift()
-            this.persistQueue()
+          if (this.playingOurs) {
+            if (!wasOurs) showAutoplayStatus(t('the queue is over, similar music from here'))
 
-            // Periodic rating nudge: every NUDGE_EVERY autoplay tracks, if
+            // Rapid-skip circuit breaker: if added tracks fly by, playback is
+            // failing and refilling only makes it worse. The user's own tracks
+            // do not count: skipping through an album is normal.
+            const now = Date.now()
+            this.recentStarts = this.recentStarts.filter((at) => now - at < 10_000)
+            this.recentStarts.push(now)
+            if (this.recentStarts.length > 8 && !this.circuitBroken) {
+              this.circuitBroken = true
+              showAutoplayStatus(t('stopped, tracks keep skipping'), true)
+              return
+            }
+
+            // Periodic rating nudge: every NUDGE_EVERY similar tracks, if
             // the current one isn't rated yet, ask the user to rate it.
             this.nudgeCounter += 1
             if (this.nudgeCounter >= this.NUDGE_EVERY && !isRated(track.artist, track.title)) {
@@ -156,56 +216,40 @@ export class AutoplayFeature implements IFeature {
               hideRateNudge()
             }
           } else {
-            // A freshly user-picked track — the queue was replaced; reset.
-            this.queuedAhead = 0
-            this.appended = []
-            this.persistQueue()
             this.nudgeCounter = 0
+            hideRateNudge()
           }
-        }
-
-        // Rapid-skip circuit breaker: if tracks fly by, playback is failing
-        // and refilling only makes it worse — stop.
-        const now = Date.now()
-        this.recentStarts = this.recentStarts.filter((t) => now - t < 10_000)
-        this.recentStarts.push(now)
-        if (this.recentStarts.length > 8 && !this.circuitBroken) {
-          this.circuitBroken = true
-          showAutoplayStatus('STOPPED — tracks keep skipping (playback is failing)', true)
-          return
         }
 
         void this.maybeRefill()
       }),
     )
 
-    // Catch the queue-ended case: Webamp does NOT fire TRACK_START when the
-    // last track finishes (there is no next track). Listening to PLAYBACK_CHANGE
-    // → STOPPED lets us attempt one more refill so the music continues.
-    this.cleanups.push(
-      ctx.events.on<PlaybackState>(EVENTS.PLAYBACK_CHANGE, (state) => {
-        if (state.status === 'STOPPED' && this.enabled && !this.circuitBroken) {
-          void this.maybeRefill()
-        }
-      }),
-    )
+    // The queue also changes without a new track: entries added or removed,
+    // a long video split into songs, repeat or shuffle switched.
+    const unsubscribe = this.player.store?.subscribe(() => this.onPlayerChange())
+    if (unsubscribe) this.cleanups.push(unsubscribe)
 
     // Auto-feedback: when an autoplay track ENDS, infer the user's opinion
     // from how they listened. Skipped very early → dislike (track did not
     // catch them). Listened through → like. Manual L/D/N always wins —
     // never overwrite an explicit rating.
     this.cleanups.push(
-      ctx.events.on<{ track: Track; timeElapsed: number }>(
+      ctx.events.on<EventMap[typeof EVENTS.TRACK_END]>(
         EVENTS.TRACK_END,
-        ({ track, timeElapsed }) => {
+        ({ track, timeElapsed, heard }) => {
           if (!track || (!track.artist && !track.title)) return
-          if (!isAutoplayUrl(track.sourceId) && !isAutoplayUrl(track.streamUrl)) return
+          // Only what was added here is judged by how it was listened to:
+          // skipping through your own album is not a dislike.
+          if (!this.playingOurs) return
+          // By now the position may be the next track's; `heard` is not.
+          const listened = heard?.seconds ?? timeElapsed
           if (isRated(track.artist, track.title)) return
           const duration = track.duration ?? 0
-          if (timeElapsed < 10 && duration > 15) {
+          if (listened < 10 && duration > 15) {
             blockTrack(track.artist, track.title)
             void recordTrackSignal(track, -1)
-          } else if (duration > 0 && timeElapsed >= duration * 0.8) {
+          } else if (duration > 0 && listened >= duration * 0.8) {
             likeTrack(track.artist, track.title)
             void recordTrackSignal(track, +1)
           }
@@ -235,23 +279,23 @@ export class AutoplayFeature implements IFeature {
    * nothing is playing.
    */
   private rate(k: RateKey): boolean {
-    const t = this.currentTrack
-    if (!t || (!t.artist && !t.title)) return false
+    const cur = this.currentTrack
+    if (!cur || (!cur.artist && !cur.title)) return false
     dismissOnboarding()
     hideRateNudge()
-    const name = [t.artist, t.title].filter(Boolean).join(' · ')
+    const name = [cur.artist, cur.title].filter(Boolean).join(' · ')
     if (k === 'l') {
-      likeTrack(t.artist, t.title)
-      void recordTrackSignal(t, +1)
-      showAutoplayStatus(`liked ${name}`)
+      likeTrack(cur.artist, cur.title)
+      void recordTrackSignal(cur, +1)
+      showAutoplayStatus(t('liked {name}', { name }))
     } else if (k === 'd') {
-      blockTrack(t.artist, t.title)
-      void recordTrackSignal(t, -1)
-      showAutoplayStatus(`blocked ${name}`)
+      blockTrack(cur.artist, cur.title)
+      void recordTrackSignal(cur, -1)
+      showAutoplayStatus(t('{name} will not come back', { name }))
     } else {
       // "Normal" is a local-only state — no backend signal sent.
-      markNormal(t.artist, t.title)
-      showAutoplayStatus(`no opinion on ${name}`)
+      markNormal(cur.artist, cur.title)
+      showAutoplayStatus(t('no opinion on {name}', { name }))
     }
     return true
   }
@@ -276,41 +320,153 @@ export class AutoplayFeature implements IFeature {
       // First enable → show the rating-hotkey onboarding.
       showOnboardingOnce()
     }
-    showAutoplayStatus(on ? 'ON — keeping the queue filled' : 'OFF')
-    if (on) void this.maybeRefill()
+    if (!on) {
+      // Off means the music stops after the user's own tracks.
+      this.waiting = false
+      this.dropUpcoming()
+      this.persistQueue()
+      showAutoplayStatus(t('off, music stops when the queue ends'))
+      return
+    }
+    showAutoplayStatus(
+      this.endless()
+        ? t('on, but the queue never ends while repeat or shuffle is on')
+        : t('on, similar music plays when the queue ends'),
+    )
+    void this.maybeRefill()
+  }
+
+  // ── The queue ──────────────────────────────────────────────────────────
+
+  private state(): PlayerState | undefined {
+    return this.player.store?.getState()
+  }
+
+  /** Added here. The songs of a long video added here count as well. */
+  private isOurs(id: number | null): boolean {
+    if (id === null) return false
+    if (this.ours.has(id)) return true
+    if (!chapterOfEntry(id)) return false
+    const tracks = this.state()?.tracks
+    const url = tracks?.[id]?.url
+    return [...this.ours.keys()].some((o) => tracks?.[o]?.url === url)
+  }
+
+  /** Entry ids after the current one; null when nothing is loaded. */
+  private upcoming(): number[] | null {
+    const p = this.state()?.playlist
+    if (!p || p.currentTrack === null) return null
+    const at = p.trackOrder.indexOf(p.currentTrack)
+    return at < 0 ? null : p.trackOrder.slice(at + 1)
+  }
+
+  /** With repeat or shuffle on, Webamp never reaches the end. */
+  private endless(): boolean {
+    const m = this.state()?.media
+    return Boolean(m?.repeat || m?.shuffle)
+  }
+
+  /** Whether similar tracks should be added now. */
+  private needsMore(): boolean {
+    if (!this.enabled || this.circuitBroken || this.endless()) return false
+    const state = this.state()
+    const ahead = this.upcoming()
+    if (!state || !ahead) return false
+    if (state.media.status === 'STOPPED' && !this.waiting) return false
+    const current = state.playlist.currentTrack
+    if (isStream(state.tracks[current!])) return false
+    // The user's own tracks play to the last one before anything is added.
+    return ahead.length < (this.isOurs(current) ? this.LOW_WATERMARK : 1)
+  }
+
+  /** The user's latest album or playlist: the last run of entries not added here. */
+  private userRun(): number[] {
+    const order = this.state()?.playlist.trackOrder ?? []
+    let end = order.length
+    while (end > 0 && this.isOurs(order[end - 1]!)) end--
+    let start = end
+    while (start > 0 && !this.isOurs(order[start - 1]!)) start--
+    return order.slice(start, end)
+  }
+
+  /** Remove the similar tracks that have not played yet. */
+  private dropUpcoming(): void {
+    const ids = (this.upcoming() ?? []).filter((id) => this.isOurs(id))
+    if (ids.length > 0) this.player.store?.dispatch({ type: 'REMOVE_TRACKS', ids })
+  }
+
+  private onPlayerChange(): void {
+    const state = this.state()
+    if (!state) return
+    const { status, repeat, shuffle, timeElapsed } = state.media
+    const { currentTrack, trackOrder } = state.playlist
+    const last = this.last
+    if (
+      last.currentTrack === currentTrack && last.trackOrder === trackOrder &&
+      last.status === status && last.repeat === repeat && last.shuffle === shuffle
+    ) {
+      if (status === 'PLAYING') this.lastPos = Number(timeElapsed ?? 0)
+      return
+    }
+    const wasPlaying = last.currentTrack === currentTrack && last.status === 'PLAYING'
+    this.last = { currentTrack, trackOrder, status, repeat, shuffle }
+    if (status === 'PLAYING') this.waiting = false
+    // Played to the end with nothing after it, unlike a press on Stop. The
+    // sleep timer asked for silence after this track.
+    if (
+      status === 'STOPPED' && wasPlaying && this.filling &&
+      this.upcoming()?.length === 0 && this.atEnd(currentTrack!) &&
+      getSleepTimer().mode !== 'track'
+    ) {
+      this.waiting = true
+    }
+    // Webamp loads an album entry by entry: look once it is complete.
+    queueMicrotask(() => {
+      if (!this.enabled) return
+      // The user added tracks behind the similar ones: theirs come first.
+      const ahead = this.upcoming() ?? []
+      const firstOurs = ahead.findIndex((id) => this.isOurs(id))
+      if (firstOurs >= 0 && ahead.slice(firstOurs).some((id) => !this.isOurs(id))) this.dropUpcoming()
+      void this.maybeRefill()
+    })
+  }
+
+  private atEnd(id: number): boolean {
+    const end = chapterOfEntry(id)?.end ?? Number(this.state()?.tracks[id]?.duration ?? 0)
+    return end > 0 && this.lastPos >= end - 3
   }
 
   private async maybeRefill(): Promise<void> {
-    if (!this.enabled || this.filling || this.circuitBroken) return
-    // Enough already queued — nothing to do (this is what stops the flood).
-    if (this.queuedAhead >= this.LOW_WATERMARK) return
-
+    if (this.filling) return
     this.filling = true
     try {
-      showAutoplayStatus(
-        this.currentTrack?.artist
-          ? `finding tracks like ${this.currentTrack.artist}…`
-          : 'finding recommendations…',
-        true,
-      )
-      await this.ensurePool()
+      // Webamp loads an album entry by entry: look once it is complete.
+      await Promise.resolve()
+      if (!this.needsMore()) return
 
-      const batch = this.takeBatch(this.QUEUE_SIZE - this.queuedAhead)
+      const current = this.state()!.playlist.currentTrack!
+      // Topping up while similar tracks still play is nobody's concern.
+      const quiet = this.isOurs(current) && this.upcoming()!.length > 0
+      const say = (text: string, sticky = false) => { if (!quiet) showAutoplayStatus(text, sticky) }
+      say(t('looking for similar music…'), true)
+      await this.ensurePool(current)
+
+      const batch = this.takeBatch(this.QUEUE_SIZE)
       if (batch.length === 0) {
-        showAutoplayStatus('no recommendations found (check internet connection)')
+        say(t('nothing similar found, check the internet connection'))
         return
       }
 
       const ready = await this.resolveVideoIds(batch)
       if (ready.length === 0) {
-        showAutoplayStatus('found recommendations but could not resolve them')
+        say(t('nothing similar found, check the internet connection'))
         return
       }
 
       // GATE: probe the streaming protocol ONCE before ever appending tracks.
       // If it is broken, do NOT flood the queue with un-playable tracks (that
       // is what caused the endless skipping).
-      if (!this.selfTestDone) {
+      if (!this.selfTestDone && this.needsMore()) {
         this.selfTestDone = true
         const ok = await this.selfTestPlayback(ready[0].videoId)
         if (!ok) {
@@ -319,22 +475,76 @@ export class AutoplayFeature implements IFeature {
         }
       }
 
-      this.appendAll(ready)
-      this.queuedAhead += ready.length
-      showAutoplayStatus(`added ${ready.length} similar tracks — audio streams when played`)
+      // The lookup takes a while: the user may have picked something else,
+      // added tracks or switched this off meanwhile.
+      if (!this.needsMore() || this.poolFor !== this.userRun().join()) {
+        for (const s of batch) this.seen.delete(seedKey(s.artist, s.title))
+        if (!quiet) hideAutoplayStatus()
+        return
+      }
+
+      const added = this.appendAll(ready)
+      if (this.waiting && added.length > 0) {
+        this.waiting = false
+        this.player.store?.dispatch({ type: 'PLAY_TRACK', id: added[0] })
+      } else if (!this.isOurs(current)) {
+        showAutoplayStatus(t('similar music plays after this track'))
+      } else if (!quiet) {
+        hideAutoplayStatus()
+      }
     } catch (e) {
-      showAutoplayStatus(`failed — ${e instanceof Error ? e.message : String(e)}`)
+      showAutoplayStatus(t('could not find similar music: {v}', { v: e instanceof Error ? e.message : String(e) }))
     } finally {
       this.filling = false
+      // The queue changed during the lookup and nobody looked at it since.
+      if (this.retry()) void this.maybeRefill()
+      else this.waiting = false
     }
   }
 
+  /** The user's queue is another one than the lookup was for, and it needs tracks. */
+  private retry(): boolean {
+    return this.needsMore() && this.poolFor !== '' && this.poolFor !== this.userRun().join()
+  }
+
   /**
-   * Top up the metadata pool — cheap, no downloads. GOAMP's own recommender
-   * (hybrid) is preferred; the YouTube Mix bridges the cold-start gap.
+   * Top up the metadata pool — cheap, no downloads. Similar music comes from
+   * the YouTube Mix of a few of the user's tracks, taken in turns so that no
+   * single one sets the mood.
    */
-  private async ensurePool(): Promise<void> {
+  private async ensurePool(current: number): Promise<void> {
+    const run = this.userRun()
+    if (this.poolFor !== run.join()) {
+      this.poolFor = run.join()
+      this.pool = []
+      this.seedCursor = 0
+    }
     if (this.pool.length >= this.POOL_MIN) return
+
+    const own = run.map((id) => this.entryInfo(id)).filter((e) => e.artist || e.title)
+    // What the user picked themselves is not a recommendation.
+    for (const e of own) this.seen.add(seedKey(e.artist, e.title))
+
+    const step = Math.max(1, Math.floor(own.length / this.SEEDS))
+    const seeds: SeedInfo[] = []
+    for (let i = 0; i < Math.min(this.SEEDS, own.length); i++) {
+      seeds.push(own[(this.seedCursor + i * step) % own.length]!)
+    }
+    this.seedCursor += 1
+    // Further on, the track playing now leads too, or the mixes run dry.
+    if (this.isOurs(current)) seeds.unshift(this.entryInfo(current))
+
+    const mixes = await Promise.all(seeds.map((s) => this.youtubeMix(s).catch(() => [])))
+    const longest = Math.max(0, ...mixes.map((m) => m.length))
+    const fresh: RecSeed[] = []
+    for (let i = 0; i < longest; i++) {
+      for (const mix of mixes) {
+        const s = mix[i]
+        if (s && !this.seen.has(seedKey(s.artist, s.title)) && !isOwnTrack(s, own)) fresh.push(s)
+      }
+    }
+    this.pool.push(...fresh)
+    if (this.pool.length > 0) return
 
     const hybrid = await this.recs.getRecommendations(30).catch(() => [])
     for (const r of hybrid) {
@@ -342,15 +552,15 @@ export class AutoplayFeature implements IFeature {
         this.pool.push({ artist: r.artist, title: r.title })
       }
     }
+  }
 
-    if (this.pool.length < this.POOL_MIN) {
-      const cur = this.currentTrack
-      if (cur && (cur.artist || cur.title)) {
-        const mix = await this.youtubeMix({ artist: cur.artist, title: cur.title }).catch(() => [])
-        for (const s of mix) {
-          if (!this.seen.has(seedKey(s.artist, s.title))) this.pool.push(s)
-        }
-      }
+  private entryInfo(id: number): SeedInfo {
+    const e = this.state()?.tracks[id]
+    return {
+      artist: String(e?.artist ?? '').trim(),
+      title: String(e?.title || (e?.defaultName ?? '')).replace(/\.(mp3|flac|ogg|opus|m4a|aac|wav)$/i, '').trim(),
+      // A song inside a long video: the video's mix is about the whole video.
+      videoId: chapterOfEntry(id) ? undefined : videoIdOf(e?.url),
     }
   }
 
@@ -388,21 +598,23 @@ export class AutoplayFeature implements IFeature {
   }
 
   /**
-   * Cold-start recommendations from YouTube for the current track. Tries the
-   * YouTube Mix radio for varied artists; falls back to a same-artist search.
+   * YouTube's own radio for one track, with varied artists; a same-artist
+   * search when there is none.
    */
-  private async youtubeMix(current: { artist: string; title: string }): Promise<RecSeed[]> {
-    const query = `${current.artist} ${current.title}`.trim()
-
-    const found = await this.youtube.search(query).catch(() => [])
-    const seedId = found[0]?.track.sourceId
+  private async youtubeMix(seed: SeedInfo): Promise<RecSeed[]> {
+    let seedId = seed.videoId
+    if (!seedId) {
+      const found = await this.youtube.search(`${seed.artist} ${seed.title}`.trim()).catch(() => [])
+      seedId = found[0]?.track.sourceId
+    }
 
     if (seedId) {
       const mix = await this.youtube.relatedMix(seedId).catch(() => [])
       if (mix.length > 0) return mix.map(trackToSeed)
     }
 
-    const byArtist = await this.youtube.search(current.artist).catch(() => [])
+    if (!seed.artist) return []
+    const byArtist = await this.youtube.search(seed.artist).catch(() => [])
     return byArtist.map((r) => trackToSeed(r.track))
   }
 
@@ -428,40 +640,37 @@ export class AutoplayFeature implements IFeature {
    * The URL uses the goampaudio:// scheme; audio is streamed lazily by the
    * Rust protocol handler when the track is played.
    */
-  private appendAll(seeds: ResolvedSeed[]): void {
-    const tracks = seeds.map((s) => ({
-      url: convertFileSrc(s.videoId, 'goampaudio'),
-      duration: s.duration,
-      metaData: { artist: s.artist, title: s.title },
-    }))
-    ;(this.webamp as { appendTracks: (t: unknown[]) => void }).appendTracks(tracks)
-
-    for (const s of seeds) {
-      this.appended.push({
-        videoId: s.videoId, artist: s.artist, title: s.title, duration: s.duration,
-      })
-    }
+  private appendAll(seeds: SavedTrack[]): number[] {
+    const before = new Set(this.state()?.playlist.trackOrder)
+    this.player.appendTracks(
+      seeds.map((s) => ({
+        url: convertFileSrc(s.videoId, 'goampaudio'),
+        duration: s.duration,
+        metaData: { artist: s.artist, title: s.title },
+      })),
+    )
+    const added = (this.state()?.playlist.trackOrder ?? []).filter((id) => !before.has(id))
+    added.forEach((id, i) => {
+      const s = seeds[i]
+      if (s) this.ours.set(id, { videoId: s.videoId, artist: s.artist, title: s.title, duration: s.duration })
+    })
     this.persistQueue()
+    return added
   }
 
-  /** Restore the autoplay queue saved during the previous session. */
+  /** Restore the similar tracks saved during the previous session. */
   private restoreSavedQueue(): void {
     const saved = this.storage?.get<SavedTrack[]>(QUEUE_STORAGE_KEY)
     if (!Array.isArray(saved) || saved.length === 0) return
-    const tracks = saved.map((s) => ({
-      url: convertFileSrc(s.videoId, 'goampaudio'),
-      duration: s.duration,
-      metaData: { artist: s.artist, title: s.title },
-    }))
-    ;(this.webamp as { appendTracks: (t: unknown[]) => void }).appendTracks(tracks)
-    this.appended = [...saved]
-    this.queuedAhead = saved.length
+    this.appendAll(saved)
     // Mark them seen so the next refill does not re-recommend them.
     for (const s of saved) this.seen.add(seedKey(s.artist, s.title))
   }
 
+  /** Keep the similar tracks still to come for the next start of the app. */
   private persistQueue(): void {
-    this.storage?.set(QUEUE_STORAGE_KEY, this.appended)
+    const ids = this.upcoming() ?? this.state()?.playlist.trackOrder ?? []
+    this.storage?.set(QUEUE_STORAGE_KEY, ids.flatMap((id) => this.ours.get(id) ?? []))
   }
 
   /**
@@ -470,22 +679,17 @@ export class AutoplayFeature implements IFeature {
    * that stops a broken pipeline from flooding the queue with dead tracks.
    */
   private async selfTestPlayback(videoId: string): Promise<boolean> {
-    showAutoplayStatus('testing playback protocol…', true)
     const url = convertFileSrc(videoId, 'goampaudio')
     try {
       const resp = await fetch(url, { headers: { Range: 'bytes=0-1' } })
       if (resp.ok || resp.status === 206) {
-        showAutoplayStatus('playback protocol OK ✓', true)
         return true
       }
       const body = await resp.text().catch(() => '')
-      showAutoplayStatus(`playback BROKEN — HTTP ${resp.status}: ${body.slice(0, 140)}`, true)
+      showAutoplayStatus(t('YouTube playback is not working: {v}', { v: `HTTP ${resp.status} ${body.slice(0, 140)}` }), true)
       return false
     } catch (e) {
-      showAutoplayStatus(
-        `playback BROKEN — protocol unreachable: ${e instanceof Error ? e.message : String(e)}`,
-        true,
-      )
+      showAutoplayStatus(t('YouTube playback is not working: {v}', { v: e instanceof Error ? e.message : String(e) }), true)
       return false
     }
   }
@@ -499,7 +703,28 @@ function trackToSeed(t: Track): RecSeed {
   return { videoId: t.sourceId, artist: t.artist, title: t.title, duration: t.duration }
 }
 
-/** True if a track URL was produced by autoplay (the goampaudio:// scheme). */
-function isAutoplayUrl(url?: string): boolean {
-  return (url ?? '').includes('goampaudio')
+/** The YouTube video id in a `goampaudio` URL, if that is what it holds. */
+function videoIdOf(url?: string): string | undefined {
+  if (!url?.includes('goampaudio')) return undefined
+  const last = url.split(/[?#]/)[0]!.split('/').pop() ?? ''
+  return /^[\w-]{11}$/.test(last) ? last : undefined
+}
+
+/** A live stream has no end, so nothing can come after it. */
+function isStream(e?: QueueEntry): boolean {
+  const url = e?.url ?? ''
+  if (!/^https?:/.test(url) || Number(e?.duration ?? 0) > 0) return false
+  try {
+    return !/(^|\.)localhost$/.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/** The same song under another title, like "Artist - Song (Official Video)". */
+function isOwnTrack(s: RecSeed, own: SeedInfo[]): boolean {
+  const text = `${s.artist} ${s.title}`.toLowerCase()
+  return own.some((o) =>
+    o.artist && o.title.length > 3 && text.includes(o.artist.toLowerCase()) &&
+    s.title.toLowerCase().includes(o.title.toLowerCase()))
 }

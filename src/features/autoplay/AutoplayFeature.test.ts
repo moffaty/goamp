@@ -5,15 +5,98 @@ import { MockTransport } from '../../services/transport'
 import { EventBus } from '../../core/EventBus'
 import { LocalKVStorage } from '../../core/KVStorage'
 import type { ModuleContext } from '../../core/ModuleContext'
-import type { Track, PlaybackState } from '../../core/types'
+import type { Track } from '../../core/types'
 import { EVENTS } from '../../core/events'
 import { blockTrack, markNormal, __resetFeedback } from './autoplay-feedback'
+import { setSleepTimer } from '../../audio/sleep-timer'
 import { dismissOnboarding } from './autoplay-onboarding'
 
 // ── Fakes ────────────────────────────────────────────────────────────────
 
+interface Entry { url?: string; artist?: string; title?: string; duration?: number }
+
+/** Webamp's queue, as far as the feature reads it. */
 function makeWebamp() {
-  return { appendTracks: vi.fn() }
+  let nextId = 1
+  const subs = new Set<() => void>()
+  let state = {
+    playlist: { trackOrder: [] as number[], currentTrack: null as number | null },
+    tracks: {} as Record<number, Entry>,
+    media: { status: 'STOPPED', repeat: false, shuffle: false, timeElapsed: 0 },
+  }
+  const change = (next: Partial<typeof state>) => {
+    state = { ...state, ...next }
+    subs.forEach((cb) => cb())
+  }
+  const add = (entries: Entry[]) => {
+    for (const e of entries) {
+      const id = nextId++
+      change({
+        tracks: { ...state.tracks, [id]: e },
+        playlist: { ...state.playlist, trackOrder: [...state.playlist.trackOrder, id] },
+      })
+    }
+  }
+  const playId = (id: number) =>
+    change({
+      playlist: { ...state.playlist, currentTrack: id },
+      media: { ...state.media, status: 'PLAYING', timeElapsed: 0 },
+    })
+  return {
+    appendTracks: vi.fn((tracks: Array<{ url: string; duration?: number; metaData: { artist: string; title: string } }>) =>
+      add(tracks.map((x) => ({ url: x.url, duration: x.duration, ...x.metaData })))),
+    store: {
+      getState: () => state,
+      subscribe: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb) },
+      dispatch: vi.fn((a: { type: string; ids?: number[]; id?: number }) => {
+        if (a.type === 'REMOVE_TRACKS') {
+          change({ playlist: { ...state.playlist, trackOrder: state.playlist.trackOrder.filter((x) => !a.ids!.includes(x)) } })
+        }
+        if (a.type === 'PLAY_TRACK') playId(a.id!)
+      }),
+    },
+    // Test controls
+    add,
+    playId,
+    media: (m: Partial<typeof state.media>) => change({ media: { ...state.media, ...m } }),
+    titles: () => state.playlist.trackOrder.map((id) => state.tracks[id]!.title),
+  }
+}
+type FakeWebamp = ReturnType<typeof makeWebamp>
+
+function started(ctx: ModuleContext, webamp: FakeWebamp): void {
+  const s = webamp.store.getState()
+  const e = s.tracks[s.playlist.currentTrack!]!
+  ctx.events.emit<Track>(EVENTS.TRACK_START, {
+    id: '', artist: e.artist ?? '', title: e.title ?? '', source: 'youtube', sourceId: e.url ?? '', duration: e.duration,
+  })
+}
+
+/** The user puts on an album; the entry at `at` starts playing. */
+function playAlbum(ctx: ModuleContext, webamp: FakeWebamp, album: Entry[], at = 0): void {
+  const first = webamp.store.getState().playlist.trackOrder.length
+  webamp.add(album)
+  webamp.playId(webamp.store.getState().playlist.trackOrder[first + at]!)
+  started(ctx, webamp)
+}
+
+/** The next entry of the queue starts playing. */
+function playNext(ctx: ModuleContext, webamp: FakeWebamp): void {
+  const { trackOrder, currentTrack } = webamp.store.getState().playlist
+  webamp.playId(trackOrder[trackOrder.indexOf(currentTrack!) + 1]!)
+  started(ctx, webamp)
+}
+
+const album = (n: number, url = 'http://asset.localhost/a'): Entry[] =>
+  Array.from({ length: n }, (_, i) => ({ url: `${url}${i}`, artist: 'Eno', title: `Airport part ${i + 1}`, duration: 300 }))
+
+/** A YouTube that finds something and has a mix of `mix`. */
+function online(mix = distinctMix(25)): MockTransport {
+  const transport = new MockTransport()
+  transport.setResponse('get_hybrid_recommendations', [])
+  transport.setResponse('search_youtube', [ytResult('seed', 's')])
+  transport.setResponse('youtube_get_playlist', mix)
+  return transport
 }
 
 function makeCtx(storageNs = 'test-autoplay'): ModuleContext {
@@ -43,14 +126,8 @@ const trackOf = (artist: string, title: string): Track => ({
   id: 't1', artist, title, source: 'youtube', sourceId: 'vid',
 })
 
-const autoplayTrack = (artist: string, title: string): Track => ({
-  // sourceId must match the actual production protocol scheme (no hyphen).
-  id: 'a1', artist, title, source: 'youtube',
-  sourceId: 'http://goampaudio.localhost/abc',
-})
-
 const appendedTracks = (webamp: ReturnType<typeof makeWebamp>) =>
-  webamp.appendTracks.mock.calls.flatMap((c) => c[0] as Array<{ metaData: { artist: string } }>)
+  webamp.appendTracks.mock.calls.flatMap((c) => c[0])
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
@@ -125,7 +202,7 @@ describe('AutoplayFeature — basics', () => {
     const ctx = makeCtx()
     await f.init(ctx)
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('A', 'B'))
+    playAlbum(ctx, webamp, [{ artist: 'A', title: 'B' }])
     await flush()
 
     expect(webamp.appendTracks).not.toHaveBeenCalled()
@@ -144,7 +221,7 @@ describe('AutoplayFeature — instant playlist', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Twenty One Pilots', 'Routines'))
+    playAlbum(ctx, webamp, [{ artist: 'Twenty One Pilots', title: 'Routines' }])
     await flush()
 
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
@@ -162,7 +239,7 @@ describe('AutoplayFeature — instant playlist', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     expect(transport.calls.some((c) => c.command.startsWith('extract_audio'))).toBe(false)
@@ -179,7 +256,7 @@ describe('AutoplayFeature — instant playlist', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     expect(vi.mocked(convertFileSrc)).toHaveBeenCalled()
@@ -206,7 +283,7 @@ describe('AutoplayFeature — instant playlist', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('SameBand', 'Routines'))
+    playAlbum(ctx, webamp, [{ artist: 'SameBand', title: 'Routines' }])
     await flush()
 
     const sameBand = appendedTracks(webamp).filter((t) => t.metaData.artist === 'SameBand')
@@ -227,7 +304,7 @@ describe('AutoplayFeature — self-test gate', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     // Protocol broken → queue is NOT flooded with un-playable tracks.
@@ -248,12 +325,12 @@ describe('AutoplayFeature — flood control', () => {
     await f.init(ctx)
     f.enabled = true
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
 
     for (let i = 0; i < 5; i++) {
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1) // no flood
@@ -274,14 +351,14 @@ describe('AutoplayFeature — flood control', () => {
     await f.init(ctx)
     f.enabled = true
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
 
     // Drain 18 tracks, each well-spaced (real playback) → no circuit breaker.
     for (let i = 0; i < 18; i++) {
       clock += 200_000
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     expect(webamp.appendTracks).toHaveBeenCalledTimes(2)
@@ -301,13 +378,13 @@ describe('AutoplayFeature — flood control', () => {
     await f.init(ctx)
     f.enabled = true
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
 
     // 18 instant skips → breaker trips → the drained queue is NOT refilled.
     for (let i = 0; i < 18; i++) {
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
@@ -328,7 +405,7 @@ describe('AutoplayFeature — user feedback (block/like)', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     const appended = appendedTracks(webamp)
@@ -396,65 +473,60 @@ describe('AutoplayFeature — user feedback (block/like)', () => {
 })
 
 describe('AutoplayFeature — auto-feedback on TRACK_END', () => {
-  it('skip < 10s on an autoplay track → auto-block', async () => {
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+  /** An added track plays, then ends after `seconds`. */
+  async function endOfAdded(seconds: number, opts: { heard?: number; rate?: () => void } = {}) {
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
-
-    const t: Track = {
-      id: '', artist: 'A1', title: 'T1', source: 'youtube',
-      sourceId: 'http://goampaudio.localhost/v1', duration: 200,
-    }
-    ctx.events.emit(EVENTS.TRACK_END, { track: t, timeElapsed: 4 })
+    f.enabled = true
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
+    playNext(ctx, webamp)
+    opts.rate?.()
+    const track: Track = { id: '', artist: 'Artist 0', title: 'Track 0', source: 'youtube', sourceId: 'x', duration: 200 }
+    ctx.events.emit(EVENTS.TRACK_END, {
+      track, timeElapsed: seconds, ...(opts.heard === undefined ? {} : { heard: { track, seconds: opts.heard } }),
+    })
+    await flush()
+  }
+  const stored = (key: string) => JSON.parse(localStorage.getItem(`autoplay:${key}`) ?? '[]')
 
-    expect(JSON.parse(localStorage.getItem('autoplay:blocked') ?? '[]')).toContain('a1|t1')
+  it('skip < 10s on an added track → auto-block', async () => {
+    await endOfAdded(4)
+    expect(stored('blocked')).toContain('artist 0|track 0')
   })
 
-  it('completed ≥80% on an autoplay track → auto-like', async () => {
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
-    const ctx = makeCtx()
-    await f.init(ctx)
-
-    const t: Track = {
-      id: '', artist: 'A2', title: 'T2', source: 'youtube',
-      sourceId: 'http://goampaudio.localhost/v2', duration: 200,
-    }
-    ctx.events.emit(EVENTS.TRACK_END, { track: t, timeElapsed: 180 })
-    await flush()
-
-    expect(JSON.parse(localStorage.getItem('autoplay:liked') ?? '[]')).toContain('a2|t2')
+  it('completed ≥80% on an added track → auto-like', async () => {
+    await endOfAdded(180)
+    expect(stored('liked')).toContain('artist 0|track 0')
   })
 
-  it('does NOT auto-feedback a user-picked (non-autoplay) track', async () => {
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+  it('goes by what was heard: the position may be the next track\'s already', async () => {
+    await endOfAdded(0, { heard: 190 })
+    expect(stored('blocked')).toEqual([])
+    expect(stored('liked')).toContain('artist 0|track 0')
+  })
+
+  it('does NOT block a skipped track of the user\'s own YouTube album', async () => {
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
-
-    const t: Track = {
-      id: '', artist: 'A3', title: 'T3', source: 'youtube', sourceId: 'vid', duration: 200,
-    }
-    ctx.events.emit(EVENTS.TRACK_END, { track: t, timeElapsed: 4 })
+    f.enabled = true
+    playAlbum(ctx, webamp, album(3, 'http://goampaudio.localhost/v'))
+    ctx.events.emit(EVENTS.TRACK_END, {
+      track: { id: '', artist: 'Eno', title: 'Airport part 1', source: 'youtube', sourceId: 'http://goampaudio.localhost/v0', duration: 300 },
+      timeElapsed: 4,
+    })
     await flush()
-
     expect(localStorage.getItem('autoplay:blocked')).toBeNull()
   })
 
   it('does NOT override an explicit user rating', async () => {
-    markNormal('A4', 'T4') // user said "neutral" — auto-feedback must respect that
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
-    const ctx = makeCtx()
-    await f.init(ctx)
-
-    const t: Track = {
-      id: '', artist: 'A4', title: 'T4', source: 'youtube',
-      sourceId: 'http://goampaudio.localhost/v4', duration: 200,
-    }
-    ctx.events.emit(EVENTS.TRACK_END, { track: t, timeElapsed: 2 })
-    await flush()
-
-    expect(localStorage.getItem('autoplay:blocked')).toBeNull()
-    expect(JSON.parse(localStorage.getItem('autoplay:normal') ?? '[]')).toContain('a4|t4')
+    await endOfAdded(2, { rate: () => markNormal('Artist 0', 'Track 0') })
+    expect(stored('blocked')).toEqual([])
+    expect(stored('normal')).toContain('artist 0|track 0')
   })
 })
 
@@ -499,15 +571,18 @@ describe('AutoplayFeature — onboarding & nudge', () => {
   })
 
   it('nudges the user to rate every N autoplay tracks if the track is unrated', async () => {
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
     dismissOnboarding()
     f.enabled = true
 
     // 5 autoplay tracks → nudge appears on the 5th
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
+    await flush()
     for (let i = 0; i < 5; i++) {
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     const nudge = document.getElementById('goamp-autoplay-nudge')
@@ -517,15 +592,18 @@ describe('AutoplayFeature — onboarding & nudge', () => {
   })
 
   it('does NOT nudge for a track that is already rated', async () => {
-    blockTrack('A4', 'T4') // pre-rate the would-be-nudged track
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+    markNormal('Artist 4', 'Track 4') // pre-rate the would-be-nudged track
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
     dismissOnboarding()
     f.enabled = true
 
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
+    await flush()
     for (let i = 0; i < 5; i++) {
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     const nudge = document.getElementById('goamp-autoplay-nudge')
@@ -533,14 +611,17 @@ describe('AutoplayFeature — onboarding & nudge', () => {
   })
 
   it('any of L / D / N hides the nudge', async () => {
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
     dismissOnboarding()
     f.enabled = true
 
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
+    await flush()
     for (let i = 0; i < 5; i++) {
-      ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack(`A${i}`, `T${i}`))
+      playNext(ctx, webamp)
       await flush()
     }
     expect(document.getElementById('goamp-autoplay-nudge')?.style.display).not.toBe('none')
@@ -554,6 +635,7 @@ describe('AutoplayFeature — onboarding & nudge', () => {
 describe('AutoplayFeature — queue persistence', () => {
   it('restores the saved queue on init (survives restart)', async () => {
     const ctx = makeCtx()
+    ctx.storage.set('autoplay', '1')
     ctx.storage.set('autoplay:queue', [
       { videoId: 'v1', artist: 'A1', title: 'T1', duration: 200 },
       { videoId: 'v2', artist: 'A2', title: 'T2', duration: 180 },
@@ -577,7 +659,7 @@ describe('AutoplayFeature — queue persistence', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     const saved = ctx.storage.get<unknown[]>('autoplay:queue')
@@ -587,14 +669,17 @@ describe('AutoplayFeature — queue persistence', () => {
 
   it('drops the consumed track from the saved queue on autoplay TRACK_START', async () => {
     const ctx = makeCtx()
+    ctx.storage.set('autoplay', '1')
     ctx.storage.set('autoplay:queue', [
       { videoId: 'v1', artist: 'A1', title: 'T1' },
       { videoId: 'v2', artist: 'A2', title: 'T2' },
     ])
-    const f = new AutoplayFeature(makeWebamp() as never, new MockTransport())
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, new MockTransport())
     await f.init(ctx)
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, autoplayTrack('A1', 'T1'))
+    webamp.playId(1)
+    started(ctx, webamp)
     await flush()
 
     const remaining = ctx.storage.get<unknown[]>('autoplay:queue') ?? []
@@ -602,49 +687,136 @@ describe('AutoplayFeature — queue persistence', () => {
   })
 })
 
-describe('AutoplayFeature — refill at end of queue', () => {
-  it('PLAYBACK_CHANGE → STOPPED triggers a refill (queue ended)', async () => {
+describe('AutoplayFeature — the album first', () => {
+  async function setup(transport = online()) {
     const webamp = makeWebamp()
-    const transport = new MockTransport()
-    transport.setResponse('get_hybrid_recommendations', [])
-    transport.setResponse('search_youtube', [ytResult('seed', 's')])
-    transport.setResponse('youtube_get_playlist', distinctMix(5))
-
     const f = new AutoplayFeature(webamp as never, transport)
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    // Seed currentTrack so the cold-start branch has a YouTube seed, but DO
-    // NOT fire a TRACK_START — we want STOPPED to be the only trigger.
-    ;(f as unknown as { currentTrack: Track }).currentTrack = trackOf('Cur', 'Song')
-    // Webamp queue is empty (no prior TRACK_START with autoplay url) → STOPPED
-    // event is what fires the refill — that is exactly the end-of-queue case.
-    ctx.events.emit<PlaybackState>(EVENTS.PLAYBACK_CHANGE, {
-      status: 'STOPPED', track: null, timeElapsed: 0, duration: 0,
-    })
-    await flush()
+    return { webamp, f, ctx, transport }
+  }
 
-    expect(webamp.appendTracks).toHaveBeenCalled()
+  it('adds nothing while the album has tracks left', async () => {
+    const { webamp, ctx, transport } = await setup()
+    playAlbum(ctx, webamp, album(12))
+    for (let i = 0; i < 10; i++) { await flush(); playNext(ctx, webamp) }
+    await flush()
+    expect(webamp.titles()).toHaveLength(12)
+    expect(transport.calls).toEqual([])
   })
 
-  it('STOPPED while autoplay is OFF does nothing', async () => {
-    const webamp = makeWebamp()
-    const transport = new MockTransport()
-    transport.setResponse('get_hybrid_recommendations', [])
-    transport.setResponse('search_youtube', [ytResult('seed', 's')])
-    transport.setResponse('youtube_get_playlist', distinctMix(5))
+  it('adds similar tracks behind the album when its last track starts', async () => {
+    const { webamp, ctx } = await setup()
+    playAlbum(ctx, webamp, album(3), 2)
+    await flush()
+    expect(webamp.titles()).toHaveLength(23)
+    expect(webamp.titles().slice(0, 4)).toEqual(['Airport part 1', 'Airport part 2', 'Airport part 3', 'Track 0'])
+  })
 
-    const f = new AutoplayFeature(webamp as never, transport)
+  it('looks for music like several tracks of the album, not like the last one', async () => {
+    const { webamp, ctx, transport } = await setup()
+    playAlbum(ctx, webamp, album(9), 8)
+    await flush()
+    expect(transport.calls.filter((c) => c.command === 'search_youtube').map((c) => c.args?.query))
+      .toEqual(['Eno Airport part 1', 'Eno Airport part 4', 'Eno Airport part 7'])
+  })
+
+  it('does not bring the album\'s own songs back under another title', async () => {
+    const { webamp, ctx } = await setup(online([
+      ytResult('own', 'Eno - Airport part 2 (Official Audio)', 'Eno'), ...distinctMix(5),
+    ]))
+    playAlbum(ctx, webamp, album(3), 2)
+    await flush()
+    expect(webamp.titles()).toHaveLength(8)
+    expect(webamp.titles()).not.toContain('Eno - Airport part 2 (Official Audio)')
+  })
+
+  it.each(['repeat', 'shuffle'])('adds nothing with %s on: the queue never ends', async (mode) => {
+    const { webamp, ctx } = await setup()
+    webamp.media({ [mode]: true })
+    playAlbum(ctx, webamp, album(2), 1)
+    await flush()
+    expect(webamp.appendTracks).not.toHaveBeenCalled()
+    webamp.media({ [mode]: false })
+    await flush()
+    expect(webamp.appendTracks).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds nothing after a radio station', async () => {
+    const { webamp, ctx } = await setup()
+    playAlbum(ctx, webamp, [{ url: 'http://ice.example.com/live', artist: 'FM', title: 'Ambient' }])
+    await flush()
+    expect(webamp.appendTracks).not.toHaveBeenCalled()
+  })
+
+  it('drops the lookup when the user puts on more tracks meanwhile', async () => {
+    const { webamp, ctx } = await setup()
+    playAlbum(ctx, webamp, album(1))
+    webamp.add([{ artist: 'New', title: 'Pick', duration: 100 }])
+    await flush()
+    expect(webamp.titles()).toEqual(['Airport part 1', 'Pick'])
+  })
+
+  it('makes way for tracks the user adds behind the similar ones', async () => {
+    const { webamp, ctx } = await setup()
+    playAlbum(ctx, webamp, album(1))
+    await flush()
+    webamp.add([{ artist: 'New', title: 'Pick', duration: 100 }])
+    await flush()
+    expect(webamp.titles()).toEqual(['Airport part 1', 'Pick'])
+  })
+
+  it('switching it off removes the similar tracks that have not played', async () => {
+    const { webamp, ctx, f } = await setup()
+    playAlbum(ctx, webamp, album(2), 1)
+    await flush()
+    f.setEnabled(false)
+    expect(webamp.titles()).toEqual(['Airport part 1', 'Airport part 2'])
+    expect(ctx.storage.get('autoplay:queue')).toEqual([])
+  })
+
+  it('leaves the leftovers of the last session out while it is off', async () => {
+    const ctx = makeCtx()
+    ctx.storage.set('autoplay:queue', [{ videoId: 'v1', artist: 'A1', title: 'T1' }])
+    const webamp = makeWebamp()
+    await new AutoplayFeature(webamp as never, new MockTransport()).init(ctx)
+    expect(webamp.appendTracks).not.toHaveBeenCalled()
+  })
+})
+
+describe('AutoplayFeature — the lookup is slower than the last track', () => {
+  /** The last track plays to `pos` and stops before the lookup is done. */
+  async function stopAt(pos: number) {
+    const webamp = makeWebamp()
+    const f = new AutoplayFeature(webamp as never, online())
     const ctx = makeCtx()
     await f.init(ctx)
-    // enabled stays false
-
-    ctx.events.emit<PlaybackState>(EVENTS.PLAYBACK_CHANGE, {
-      status: 'STOPPED', track: null, timeElapsed: 0, duration: 0,
-    })
+    f.enabled = true
+    playAlbum(ctx, webamp, album(1))
+    webamp.media({ timeElapsed: pos })
+    webamp.media({ status: 'STOPPED' })
     await flush()
+    return webamp
+  }
 
+  it('goes on playing once similar tracks are found', async () => {
+    const webamp = await stopAt(299)
+    expect(webamp.store.dispatch).toHaveBeenCalledWith({ type: 'PLAY_TRACK', id: 2 })
+    expect(webamp.store.getState().playlist.currentTrack).toBe(2)
+  })
+
+  it('stays silent when the user pressed Stop', async () => {
+    const webamp = await stopAt(120)
+    expect(webamp.store.dispatch).not.toHaveBeenCalled()
     expect(webamp.appendTracks).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when the sleep timer waits for this track', async () => {
+    setSleepTimer('track')
+    const webamp = await stopAt(299)
+    setSleepTimer('off')
+    expect(webamp.store.dispatch).not.toHaveBeenCalled()
   })
 })
 
@@ -660,7 +832,7 @@ describe('AutoplayFeature — recommendation sources', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Twenty One Pilots', 'Routines'))
+    playAlbum(ctx, webamp, [{ artist: 'Twenty One Pilots', title: 'Routines' }])
     await flush()
 
     const search = transport.calls.find((c) => c.command === 'search_youtube')
@@ -668,24 +840,21 @@ describe('AutoplayFeature — recommendation sources', () => {
     expect(webamp.appendTracks).toHaveBeenCalled()
   })
 
-  it('prefers GOAMP hybrid recommendations — YouTube Mix not touched when GOAMP has enough', async () => {
-    const webamp = makeWebamp()
-    const transport = new MockTransport()
-    transport.setResponse(
-      'get_hybrid_recommendations',
-      Array.from({ length: 25 }, (_, i) => [`c${i}`, 0.9, 's', `Artist ${i}`, `Title ${i}`]),
-    )
-    transport.setResponse('search_youtube', [ytResult('found', 'f')])
-
-    const f = new AutoplayFeature(webamp as never, transport)
-    const ctx = makeCtx()
-    await f.init(ctx)
-    f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
-    await flush()
-
-    expect(transport.calls.some((c) => c.command === 'youtube_get_playlist')).toBe(false)
-    expect(webamp.appendTracks).toHaveBeenCalled()
+  it('takes GOAMP\'s general recommendations only when YouTube has nothing', async () => {
+    const hybrid = Array.from({ length: 25 }, (_, i) => [`c${i}`, 0.9, 's', `Rock ${i}`, `Title ${i}`])
+    for (const [mix, expected] of [[distinctMix(5), 'Artist 0'], [[], 'Rock 0']] as const) {
+      const webamp = makeWebamp()
+      const transport = online([...mix])
+      transport.setResponse('get_hybrid_recommendations', hybrid)
+      if (mix.length === 0) transport.setResponse('search_youtube', [ytResult('found', 'Song', 'Cur')])
+      const f = new AutoplayFeature(webamp as never, transport)
+      const ctx = makeCtx()
+      await f.init(ctx)
+      f.enabled = true
+      playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
+      await flush()
+      expect(appendedTracks(webamp)[0]?.metaData.artist).toBe(expected)
+    }
   })
 
   it('falls back to a same-artist search when the YouTube Mix is empty', async () => {
@@ -699,7 +868,7 @@ describe('AutoplayFeature — recommendation sources', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Twenty One Pilots', 'Routines'))
+    playAlbum(ctx, webamp, [{ artist: 'Twenty One Pilots', title: 'Routines' }])
     await flush()
 
     expect(webamp.appendTracks).toHaveBeenCalled()
@@ -717,7 +886,7 @@ describe('AutoplayFeature — recommendation sources', () => {
     const ctx = makeCtx()
     await f.init(ctx)
     f.enabled = true
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     expect(webamp.appendTracks).not.toHaveBeenCalled()
@@ -736,7 +905,7 @@ describe('AutoplayFeature — recommendation sources', () => {
     f.enabled = true
     f.destroy()
 
-    ctx.events.emit<Track>(EVENTS.TRACK_START, trackOf('Cur', 'Song'))
+    playAlbum(ctx, webamp, [{ artist: 'Cur', title: 'Song' }])
     await flush()
 
     expect(webamp.appendTracks).not.toHaveBeenCalled()
