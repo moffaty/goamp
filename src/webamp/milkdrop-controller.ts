@@ -1,4 +1,7 @@
 import type { PlayerStore } from '../player/PlayerStore'
+import { showStatus } from '../features/autoplay/autoplay-status'
+import { t } from '../i18n'
+import { initPresetSwitch } from './preset-switch'
 import { initVisualizerIdle } from './visualizer-idle'
 import { freeSpot, layerRoom, webampLayer, windowBoxes } from './skin-window'
 
@@ -8,6 +11,33 @@ let _store: PlayerStore | null = null
 export function initMilkdropController(store: PlayerStore): void {
   _store = store
   initVisualizerIdle(store)
+  initPresetSwitch(store)
+  store.subscribe(checkFullscreen)
+  document.addEventListener('fullscreenerror', leaveFailedFullscreen)
+}
+
+/** Longer than any system takes to switch. */
+const FULLSCREEN_WAIT_MS = 1000
+let fullscreenCheck: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Webamp draws a screen-sized picture as soon as full screen is asked for. If
+ * the system refuses, sometimes without a word, that picture would hang out of
+ * the small window.
+ */
+function checkFullscreen(): void {
+  if (!_store?.isMilkdropFullscreen()) {
+    clearTimeout(fullscreenCheck)
+    fullscreenCheck = undefined
+  } else if (fullscreenCheck === undefined) {
+    fullscreenCheck = setTimeout(leaveFailedFullscreen, FULLSCREEN_WAIT_MS)
+  }
+}
+
+function leaveFailedFullscreen(): void {
+  if (!_store?.isMilkdropFullscreen() || document.fullscreenElement) return
+  _store.setMilkdropFullscreen(false)
+  showStatus(t('Full screen did not open'))
 }
 
 /** Whether an element belongs to the visualizer's window. */
@@ -19,21 +49,6 @@ export function isInMilkdrop(el: Element): boolean {
 /** Opens the visualizer if it is closed. */
 export function openMilkdrop(): void {
   if (_store && !_store.isMilkdropOpen()) toggleMilkdrop()
-}
-
-export function randomPreset(): void {
-  const count = _store?.getMilkdropPresets().length ?? 0
-  if (!_store || count < 2) return
-  const step = 1 + Math.floor(Math.random() * (count - 1))
-  _store.selectMilkdropPreset(((_store.getMilkdropPresetIndex() ?? 0) + step) % count)
-}
-
-export function arePresetsCycling(): boolean {
-  return _store?.arePresetsCycling() ?? false
-}
-
-export function togglePresetCycling(): void {
-  _store?.togglePresetCycling()
 }
 
 export function milkdropFullscreen(): void {

@@ -86,6 +86,8 @@ export function installGlobalErrorHandlers(): void {
     report('Uncaught error', e.error ?? e.message)
   })
   window.addEventListener('unhandledrejection', (e) => {
+    // The visualizer says so itself.
+    if (/fullscreen error|Permissions check failed/i.test(String(e.reason?.message ?? ''))) return
     logEvent('error', 'unhandled_rejection', { error: e.reason })
     report('Unhandled promise rejection', e.reason)
   })

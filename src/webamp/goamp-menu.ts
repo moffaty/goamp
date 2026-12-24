@@ -6,7 +6,8 @@ import { toggleLibraryPanel } from "../library/LibraryPanel";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
 import { isVisualizerPanelOpen, toggleVisualizerPanel } from "./VisualizerPanel";
-import { arePresetsCycling, isInMilkdrop, milkdropFullscreen, randomPreset, toggleMilkdrop, togglePresetCycling } from "./milkdrop-controller";
+import { isPresetSwitchOn, randomPreset, setPresetSwitch } from "./preset-switch";
+import { isInMilkdrop, milkdropFullscreen, toggleMilkdrop } from "./milkdrop-controller";
 import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
@@ -326,7 +327,7 @@ function visualizerItems(): MenuItem[] {
   return [
     { label: t("Choose a preset…"), shortcut: "Ctrl+Shift+M", action: () => { if (!isVisualizerPanelOpen()) toggleVisualizerPanel(); }, section: t("Visualizer") },
     { label: t("Random preset"), action: () => randomPreset() },
-    { label: t("Change presets every 15 seconds"), checked: arePresetsCycling(), action: () => togglePresetCycling() },
+    { label: t("Switch presets automatically"), checked: isPresetSwitchOn(), action: () => setPresetSwitch(!isPresetSwitchOn()) },
     { label: "", action: () => {}, separator: true },
     { label: t("Full screen"), action: () => milkdropFullscreen(), desktopOnly: true },
     { label: t("Close the visualizer"), shortcut: "Ctrl+M", action: () => toggleMilkdrop() },

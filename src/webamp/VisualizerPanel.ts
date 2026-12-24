@@ -6,6 +6,7 @@ import {
 import { escapeHtml, wireEscape } from "../lib/ui-utils";
 import { retroPanel, setTone, mountPanel } from "./retro-ui";
 import { retroIcon } from "./retro";
+import { isPresetSwitchOn, setPresetSwitch } from "./preset-switch";
 import { openMilkdrop, placeMilkdrop } from "./milkdrop-controller";
 import type Webamp from "webamp";
 import type { PlayerStore } from "../player/PlayerStore";
@@ -186,6 +187,8 @@ function renderPresetList(allPresets: string[], customNames: Set<string>) {
       if ((e.target as HTMLElement).closest(".viz-del-btn")) return;
       const idx = parseInt(row.dataset.index ?? "-1", 10);
       if (idx >= 0 && storeInstance) {
+        // A picked preset stays: the automatic switch would take it away.
+        if (isPresetSwitchOn()) setPresetSwitch(false);
         storeInstance.selectMilkdropPreset(idx);
         markShown();
         // For Up and Down after a click.
@@ -227,6 +230,7 @@ function stepPreset(step: 1 | -1) {
   if (!rows.length) return;
   const at = rows.findIndex((row) => row.classList.contains("is-active"));
   const next = at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + step));
+  if (isPresetSwitchOn()) setPresetSwitch(false);
   storeInstance?.selectMilkdropPreset(Number(rows[next]!.dataset.index));
 }
 

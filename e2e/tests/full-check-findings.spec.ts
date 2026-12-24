@@ -101,7 +101,7 @@ test('right click on the visualizer picks a preset, shown at once without music'
   await expect(milk.locator('canvas')).toBeVisible()
   await milk.locator('canvas').click({ button: 'right' })
   const menu = page.locator('#goamp-context-menu')
-  await expect(menu.getByText('Change presets every 15 seconds')).toBeVisible()
+  await expect(menu.getByText('Switch presets automatically')).toBeVisible()
   await expect(menu.getByText('Internet Radio')).toHaveCount(0)
   await menu.getByText('Choose a preset…').click()
 
@@ -119,4 +119,40 @@ test('right click on the visualizer picks a preset, shown at once without music'
   // A picked preset stays: the automatic change is off.
   await milk.locator('canvas').click({ button: 'right' })
   await expect(menu.locator('[role=menuitemcheckbox]')).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+
+  // Settings shows the same switch, with the interval.
+  await page.keyboard.press('Control+,')
+  const interval = page.locator('#if-presets')
+  await expect(interval).toHaveValue('0')
+  await interval.selectOption('10')
+  const before = await page.evaluate(() => document.querySelector('.viz-preset-row.is-active')?.textContent)
+  await page.locator('#viz-search').fill('')
+  await expect.poll(() => page.evaluate(() => document.querySelector('.viz-preset-row.is-active')?.textContent), { timeout: 15_000 }).not.toBe(before)
+})
+
+test('a refused full screen puts the visualizer back into its window', async ({ page }) => {
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => new Promise(() => {}) })
+  await start(page)
+  await page.keyboard.press('Control+m')
+  const canvas = page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas')
+  await expect(canvas).toBeVisible()
+  const width = await canvas.getAttribute('width')
+  await canvas.dblclick()
+  await expect(page.getByText('Full screen did not open')).toBeVisible()
+  await expect(canvas).toHaveAttribute('width', width!)
+})
+
+test('double click opens the visualizer on the full screen, Escape brings it back', async ({ page }) => {
+  await start(page)
+  await page.keyboard.press('Control+m')
+  const canvas = page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas')
+  await expect(canvas).toBeVisible()
+  const width = await canvas.getAttribute('width')
+  await canvas.dblclick()
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await page.waitForTimeout(1500)
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await page.evaluate(() => document.exitFullscreen())
+  await expect(canvas).toHaveAttribute('width', width!)
 })

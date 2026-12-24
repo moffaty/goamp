@@ -91,20 +91,23 @@ export class PlayerStore {
     return this.state?.milkdrop?.currentPresetIndex ?? null
   }
 
-  /** Shows a preset the user picked, and keeps it: no automatic change after it. */
-  selectMilkdropPreset(index: number): void {
-    // TransitionType.IMMEDIATE = 0 — instant switch, no slow blend
-    this.dispatch({ type: 'SELECT_PRESET_AT_INDEX', index, transitionType: 0 })
-    if (this.arePresetsCycling()) this.togglePresetCycling()
+  /** `blend` melts one preset into the other; without it the change is instant. */
+  selectMilkdropPreset(index: number, blend = false): void {
+    // Webamp's TransitionType: 0 is immediate, 1 the 2.7 s blend.
+    this.dispatch({ type: 'SELECT_PRESET_AT_INDEX', index, transitionType: blend ? 1 : 0 })
   }
 
-  /** Whether Webamp changes the preset by itself while music plays. */
-  arePresetsCycling(): boolean {
-    return this.state?.milkdrop?.cycling ?? true
+  /** Webamp's own 15 s timer, replaced by preset-switch.ts. */
+  isWebampCycling(): boolean {
+    return this.state?.milkdrop?.cycling ?? false
   }
 
-  togglePresetCycling(): void {
-    this.dispatch({ type: 'TOGGLE_PRESET_CYCLING' })
+  stopWebampCycling(): void {
+    if (this.isWebampCycling()) this.dispatch({ type: 'TOGGLE_PRESET_CYCLING' })
+  }
+
+  isMilkdropFullscreen(): boolean {
+    return this.state?.milkdrop?.display === 'FULLSCREEN'
   }
 
   setMilkdropFullscreen(enabled: boolean): void {
