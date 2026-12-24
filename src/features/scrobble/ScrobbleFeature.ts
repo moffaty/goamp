@@ -3,6 +3,7 @@ import type { ModuleContext } from '../../core/ModuleContext'
 import type { ITransport } from '../../services/transport'
 import type { Track, PlaybackState } from '../../core/types'
 import { ScrobbleService } from '../../services/ScrobbleService'
+import { FLAGS_CHANGED } from '../../settings/feature-flags-service'
 import { SettingsService } from '../../services/SettingsService'
 import { EVENTS } from '../../core/events'
 
@@ -28,7 +29,11 @@ export class ScrobbleFeature implements IFeature {
   }
 
   async init(ctx: ModuleContext): Promise<void> {
-    await this.settings.refreshFlagCache().catch(() => {})
+    const readFlags = () => this.settings.refreshFlagCache().catch(() => {})
+    await readFlags()
+    // A switch counts from the next track, not from the next start.
+    window.addEventListener(FLAGS_CHANGED, readFlags)
+    this.cleanups.push(() => window.removeEventListener(FLAGS_CHANGED, readFlags))
 
     this.flushTimer = setInterval(() => {
       this.scrobble.flushQueue().catch(() => {})

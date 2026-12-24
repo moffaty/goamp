@@ -1,7 +1,7 @@
 import {
   featureFlagsList,
   featureFlagsSet,
-  refreshFlagCache,
+  FLAGS_CHANGED,
   type FeatureFlag,
 } from "./feature-flags-service";
 import { escapeHtml, wireDismiss } from "../lib/ui-utils";
@@ -51,16 +51,25 @@ async function loadFlags() {
   renderRecSettings(list).catch(() => {});
 }
 
+/**
+ * The flags something reads. The database holds more, but no code looks at
+ * them, and a switch that changes nothing is worse than none.
+ */
+const FLAG_LABELS: Record<string, string> = {
+  auto_scrobble: t("Scrobble what I play"),
+  lastfm_scrobble: t("Send to Last.fm"),
+  listenbrainz_scrobble: t("Send to ListenBrainz"),
+};
+
 function renderFlags(el: HTMLDivElement, flags: FeatureFlag[]) {
-  // The description is what a person reads; the key stays as quiet mono meta.
   el.innerHTML = `<div class="gr-list">${flags
+    .filter((f) => f.key in FLAG_LABELS)
     .map(
       (f) => `
       <label class="gr-row gr-check" data-key="${escapeHtml(f.key)}">
         <input type="checkbox" class="ff-toggle" data-key="${escapeHtml(f.key)}" ${f.enabled ? "checked" : ""} />
         <span class="gr-check-text">
-          <span>${escapeHtml(f.description)}</span>
-          <span class="gr-meta gr-mono">${escapeHtml(f.key)}</span>
+          <span>${escapeHtml(FLAG_LABELS[f.key])}</span>
         </span>
       </label>
     `,
@@ -74,7 +83,7 @@ function renderFlags(el: HTMLDivElement, flags: FeatureFlag[]) {
       const enabled = input.checked;
       try {
         await featureFlagsSet(key, enabled);
-        await refreshFlagCache();
+        window.dispatchEvent(new Event(FLAGS_CHANGED));
       } catch (e) {
         console.error("[GOAMP] Failed to set flag:", e);
         input.checked = !enabled; // revert
@@ -92,12 +101,6 @@ async function renderRecSettings(container: HTMLDivElement): Promise<void> {
     <div id="rec-boosted-tags" class="gr-chips"><span class="gr-meta">${t("None")}</span></div>
     <span class="gr-label">${t("Blocked tags")}</span>
     <div id="rec-blocked-tags" class="gr-chips"><span class="gr-meta">${t("None")}</span></div>
-    <label class="gr-label" for="rec-mood-influence">${t("Mood influence")}</label>
-    <input type="range" id="rec-mood-influence" class="gr-range" min="1" max="7" step="1" value="4" />
-    <div class="gr-range-scale gr-meta"><span>${t("Weak")}</span><span>${t("Strong")}</span></div>
-    <label class="gr-label" for="rec-discovery">${t("Discovery, new tracks per batch")}</label>
-    <input type="range" id="rec-discovery" class="gr-range" min="0" max="10" step="1" value="5" />
-    <div class="gr-range-scale gr-meta gr-mono"><span>0</span><span>10</span></div>
     <div id="rec-msg" class="gr-msg"></div>
   `;
   container.appendChild(section);
@@ -118,7 +121,7 @@ async function renderRecSettings(container: HTMLDivElement): Promise<void> {
           await invoke("delete_tag_weight", { tag: tw.tag, scope: tw.scope });
           chip.remove();
         } catch (e) {
-          setTone(section.querySelector("#rec-msg"), `Could not remove ${tw.tag}: ${errorText(e)}`, "error");
+          setTone(section.querySelector("#rec-msg"), t("Could not remove {tag}: {v}", { tag: tw.tag, v: errorText(e) }), "error");
         }
       });
       parent.appendChild(chip);
@@ -129,19 +132,4 @@ async function renderRecSettings(container: HTMLDivElement): Promise<void> {
   } catch {
     // Non-fatal if rec tables not ready
   }
-
-  const moodSlider = section.querySelector("#rec-mood-influence") as HTMLInputElement;
-  const discoverySlider = section.querySelector("#rec-discovery") as HTMLInputElement;
-
-  const savedMood = await invoke("get_setting", { key: "rec_mood_influence" }).catch(() => "4");
-  const savedDisc = await invoke("get_setting", { key: "rec_discovery_count" }).catch(() => "5");
-  moodSlider.value = String(savedMood ?? "4");
-  discoverySlider.value = String(savedDisc ?? "5");
-
-  moodSlider.addEventListener("change", () =>
-    invoke("set_setting", { key: "rec_mood_influence", value: moodSlider.value }).catch(() => {})
-  );
-  discoverySlider.addEventListener("change", () =>
-    invoke("set_setting", { key: "rec_discovery_count", value: discoverySlider.value }).catch(() => {})
-  );
 }

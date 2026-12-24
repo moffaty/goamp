@@ -200,4 +200,18 @@ describe("SearchOverlay", () => {
     await vi.waitFor(() => expect(setTracksToPlay).toHaveBeenCalled());
     expect(extractAudio).not.toHaveBeenCalled();
   });
+
+  it("says why a search failed and tries again", async () => {
+    const mod = await freshModule();
+    const { searchYoutube } = await import("./youtube-service");
+    vi.mocked(searchYoutube).mockClear();
+    vi.mocked(searchYoutube).mockRejectedValueOnce("yt-dlp error: HTTP Error 429: Too Many Requests").mockResolvedValueOnce([]);
+    mod.initSearchOverlay({} as any);
+    mod.openSearch("song");
+    const results = () => document.getElementById("yt-search-results")!;
+    await vi.waitFor(() => expect(results().textContent).toContain("Too many requests"));
+    (results().querySelector("button") as HTMLElement).click();
+    await vi.waitFor(() => expect(document.getElementById("yt-search-status")!.textContent).toContain("Nothing found"));
+    expect(searchYoutube).toHaveBeenCalledTimes(2);
+  });
 });

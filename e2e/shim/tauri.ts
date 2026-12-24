@@ -158,9 +158,13 @@ const BOOT_STUBS: Record<string, unknown> = {
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   calls.push({ command, args })
   validateArgs(command, args)
-  if (command in local) return local[command] as T
+  // A spec or the walk can make a command fail with the backend's own text.
+  // The backend rejects with a string, not with an Error.
+  const fail = (globalThis as unknown as { __E2E_FAIL__?: Record<string, string> }).__E2E_FAIL__?.[command]
+  if (fail) throw fail
   const o = override(command)
   if (o.hit) return o.value as T
+  if (command in local) return local[command] as T
   if (command in responses) return responses[command] as T
   if (command === 'resolve_track_id') return 'e2e-canonical-id' as T
   if (command in BOOT_STUBS) return BOOT_STUBS[command] as T

@@ -21,6 +21,9 @@ export function errorReason(e: unknown): string {
   const s = raw.toLowerCase()
   if (!s) return t('Something went wrong')
   if (s.includes('no golden for command')) return t('Not available in the browser demo')
+  if (/failed to run yt-dlp/.test(s)) {
+    return t('GOAMP cannot start yt-dlp, which gets music from YouTube. An antivirus may have blocked it; reinstalling GOAMP brings it back')
+  }
   // yt-dlp's reasons, before the general ones: its text often holds both.
   if (/not a bot|confirm your age|age-restricted|login required|sign in to/.test(s)) {
     return t('YouTube asks to sign in. Add cookies.txt in Settings → YouTube')
@@ -40,7 +43,7 @@ export function errorReason(e: unknown): string {
     return t('The server is not working right now')
   }
   if (
-    /failed to fetch|networkerror|load failed|error sending request|connection (refused|reset|closed)|connect error|tcp connect|dns|could not resolve|failed to lookup|network is unreachable|no route to host/.test(s)
+    /failed to fetch|networkerror|load failed|error sending request|connection (refused|reset|closed)|connect error|tcp connect|dns|could not resolve|failed to lookup|network is unreachable|failed to resolve|getaddrinfo|name resolution|name or service not known|unable to connect|no route to host/.test(s)
   ) {
     return t('No connection to the server. Check the internet and try again')
   }

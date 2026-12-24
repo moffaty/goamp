@@ -19,7 +19,7 @@ import {
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import type { getSkinColors } from "../lib/ui-utils";
-import { retroPanel, mountPanel, setTone, errorText } from "../webamp/retro-ui";
+import { retroPanel, mountPanel, setTone, errorText, showLoadError } from "../webamp/retro-ui";
 
 /**
  * Colors for the search window, as the shared panel variables. Inside a skin
@@ -241,8 +241,8 @@ async function doSearch(query: string) {
     });
     showPage(results, 0, "none");
   } catch (e) {
-    setTone(status, errorText(e), "error");
-    trackError(e, { action: "youtube_search" });
+    status.textContent = "";
+    showLoadError(results, { what: t("Search failed"), error: e, context: "youtube_search", retry: () => void doSearch(query) });
   }
 }
 
@@ -260,8 +260,8 @@ async function doImport(url: string, status: HTMLElement, results: HTMLElement) 
     showPage(results, 0, "none");
     renderImportSummary(items, status);
   } catch (e) {
-    setTone(status, errorText(e), "error");
-    trackError(e, { action: "import_playlist" });
+    status.textContent = "";
+    showLoadError(results, { what: t("Could not open the link"), error: e, context: "playlist_import", retry: () => void doSearch(url) });
   }
 }
 

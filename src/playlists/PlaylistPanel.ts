@@ -63,7 +63,8 @@ async function openPanel() {
   const win = retroPanel({
     id: "playlist-panel-overlay",
     title: t("Playlists"),
-    width: 520,
+    // Fits beside the player on a 1280 px wide screen.
+    width: 500,
     onClose: closePanel,
     closeId: "pl-close-btn",
     closeLabel: t("Close Playlists"),

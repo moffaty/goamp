@@ -25,4 +25,9 @@ describe("errorReason", () => {
     expect(errorReason('yt-dlp error: Traceback (most recent call last)')).toBe('Could not get this from the site. Try again later')
     expect(errorReason('No such file or directory (os error 2)')).toBe('The file or folder is not there any more')
   })
+
+  it('tells no internet and a missing yt-dlp apart', () => {
+    expect(errorReason('yt-dlp error: ERROR: Failed to resolve host (getaddrinfo failed)')).toContain('No connection')
+    expect(errorReason('Failed to run yt-dlp (/x/yt-dlp): No such file or directory (os error 2)')).toContain('cannot start yt-dlp')
+  })
 })
