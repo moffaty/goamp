@@ -31,6 +31,8 @@ same time.
 - **Windows:** new ones use `retroPanel()` / `skinPanel()`, which give the skin
   frame, snapping and a free spot. They should fit beside the player at
   1280x800, so at most 500 px wide.
+- **Questions:** `askText()` / `askYes()` from `src/webamp/ask.ts`, never
+  `prompt()` or `confirm()`: they do nothing on macOS.
 - **Tauri commands:** register each in `src-tauri/src/lib.rs`. A command the UI
   calls at startup also needs an answer in `e2e/shim/tauri.ts`.
 - **No dead switches:** a setting ships together with the code that reads it.

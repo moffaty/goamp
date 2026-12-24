@@ -19,7 +19,7 @@ import {
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import type { getSkinColors } from "../lib/ui-utils";
-import { retroPanel, mountPanel, setTone, errorText, showLoadError } from "../webamp/retro-ui";
+import { retroPanel, mountPanel, dressPopup, setTone, errorText, showLoadError } from "../webamp/retro-ui";
 
 /**
  * Colors for the search window, as the shared panel variables. Inside a skin
@@ -37,6 +37,7 @@ function skinVars(): ReturnType<typeof getSkinColors> {
 }
 import type Webamp from "webamp";
 import { t } from "../i18n";
+import { askText } from "../webamp/ask";
 
 let overlay: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
@@ -46,6 +47,14 @@ let currentSource: SearchSource = "youtube";
 const PAGE_SIZE = 20;
 
 export function initSearchOverlay(webamp: Webamp) {
+  if (!webampRef) {
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      // The track menu first, then the window it belongs to.
+      if (closeCtxMenu()) e.stopImmediatePropagation();
+      else if (!document.querySelector("#goamp-context-menu, .goamp-ask")) closeOverlay();
+    }, true);
+  }
   webampRef = webamp;
 }
 
@@ -175,10 +184,6 @@ function openOverlay() {
   input.select();
 
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      hideSuggestions();
-      closeOverlay();
-    }
     if (e.key === "Enter") {
       hideSuggestions();
       doSearch(input.value);
@@ -440,15 +445,21 @@ function renderPageContent(container: HTMLElement, items: YoutubeResult[]) {
       <img class="yt-result-thumb" src="${item.thumbnail}" alt="" loading="lazy" />
       <div class="yt-result-info">
         <div class="yt-result-title" style="color:${c.text}">${escapeHtml(item.title)}</div>
-        <div class="yt-result-meta" style="color:${c.accent}">${escapeHtml(item.channel)} \u2022 ${formatDuration(item.duration)}</div>
+        <div class="yt-result-meta" style="color:${c.accent}">${escapeHtml(item.channel)}</div>
       </div>
-      <div class="yt-result-duration" style="color:${c.fg}">${formatDuration(item.duration)}</div>
+      <div class="yt-result-duration" style="color:${c.text}">${formatDuration(item.duration)}</div>
     `;
+
+    // No picture: an empty frame, not the browser's broken-image mark.
+    const thumb = row.querySelector("img")!;
+    const blank = () => { thumb.style.visibility = "hidden"; };
+    if (!item.thumbnail) blank();
+    thumb.addEventListener("error", blank);
 
     row.addEventListener("click", () => playYoutubeTrack(item, row));
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showContextMenu(e, item, c);
+      showContextMenu(e, item);
     });
     container.appendChild(row);
   }
@@ -460,48 +471,61 @@ function renderResults(items: YoutubeResult[], container: HTMLElement) {
   showPage(container, 0, "none");
 }
 
+/** Closes the track menu; false when it was not open. */
+function closeCtxMenu(): boolean {
+  const menu = document.getElementById("yt-ctx-menu");
+  document.getElementById("yt-ctx-submenu")?.remove();
+  document.removeEventListener("mousedown", onOutsideCtx);
+  menu?.remove();
+  return !!menu;
+}
+
+function onOutsideCtx(e: MouseEvent) {
+  if (!(e.target as Element | null)?.closest?.("#yt-ctx-menu, #yt-ctx-submenu")) closeCtxMenu();
+}
+
+/** Keeps a popup on screen, measured after it is laid out. */
+function keepOnScreen(el: HTMLElement, x: number, y: number) {
+  const r = el.getBoundingClientRect();
+  el.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
+  el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
+}
+
 function showContextMenu(
   e: MouseEvent,
   item: YoutubeResult,
-  c: ReturnType<typeof getSkinColors>
 ) {
   // Remove existing context menu & submenu
-  document.getElementById("yt-ctx-menu")?.remove();
-  document.getElementById("yt-ctx-submenu")?.remove();
+  closeCtxMenu();
 
   const menu = document.createElement("div");
   menu.id = "yt-ctx-menu";
-  menu.style.cssText = `
-    position:fixed; left:${e.clientX}px; top:${e.clientY}px;
-    background:${c.bg}; border:1px solid ${c.fg};
-    z-index:10001; font-family:inherit; font-size:11px;
-    box-shadow:2px 2px 0 rgba(0,0,0,0.4);
-    min-width:160px;
-  `;
+  menu.style.cssText = "position:fixed;z-index:20000;padding:4px 0;min-width:160px;";
+  dressPopup(menu);
 
   // Play now
-  const playRow = createMenuItem(t("Play now"), c, () => {
+  const playRow = createMenuItem(t("Play now"), () => {
     closeCtxMenu();
     playNow(item);
   });
   menu.appendChild(playRow);
 
   // Right after the track that is playing
-  const playNextRow = createMenuItem(t("Play next"), c, () => {
+  const playNextRow = createMenuItem(t("Play next"), () => {
     closeCtxMenu();
     void playNextItem(item);
   });
   menu.appendChild(playNextRow);
 
   // Add to current (Webamp) playlist
-  const addCurrentRow = createMenuItem(t("Add to queue"), c, () => {
+  const addCurrentRow = createMenuItem(t("Add to queue"), () => {
     closeCtxMenu();
     addToWebampQueue(item);
   });
   menu.appendChild(addCurrentRow);
 
   // Download to the OS Downloads folder as a named audio file
-  const downloadRow = createMenuItem(t("Download"), c, () => {
+  const downloadRow = createMenuItem(t("Download"), () => {
     closeCtxMenu();
     void saveToDisk(item);
   });
@@ -525,10 +549,10 @@ function showContextMenu(
     }, 300);
   };
 
-  const addToPlRow = createMenuItem(`${t("Add to playlist")} \u25b8`, c, () => {});
+  const addToPlRow = createMenuItem(`${t("Add to playlist")} \u25b8`, () => {});
   addToPlRow.addEventListener("mouseenter", () => {
     cancelSubmenuClose();
-    showPlaylistSubmenu(addToPlRow, item, c, cancelSubmenuClose, scheduleSubmenuClose);
+    showPlaylistSubmenu(addToPlRow, item, cancelSubmenuClose, scheduleSubmenuClose);
   });
   addToPlRow.addEventListener("mouseleave", () => {
     scheduleSubmenuClose();
@@ -536,35 +560,22 @@ function showContextMenu(
   menu.appendChild(addToPlRow);
 
   document.body.appendChild(menu);
-
-  const closeCtxMenu = () => {
-    menu.remove();
-    document.getElementById("yt-ctx-submenu")?.remove();
-    document.removeEventListener("click", onOutsideClick);
-  };
-
-  const onOutsideClick = (ev: MouseEvent) => {
-    const sub = document.getElementById("yt-ctx-submenu");
-    if (!menu.contains(ev.target as Node) && !(sub && sub.contains(ev.target as Node))) {
-      closeCtxMenu();
-    }
-  };
-  requestAnimationFrame(() => document.addEventListener("click", onOutsideClick));
+  keepOnScreen(menu, e.clientX, e.clientY);
+  document.addEventListener("mousedown", onOutsideCtx);
 }
 
 function createMenuItem(
   label: string,
-  c: ReturnType<typeof getSkinColors>,
   onClick: () => void
 ): HTMLDivElement {
   const row = document.createElement("div");
   row.textContent = label;
   row.style.cssText = `
-    padding:4px 10px; cursor:pointer; color:${c.text};
+    padding:4px 12px; cursor:pointer; color:var(--gr-text);
     white-space:nowrap;
   `;
   row.addEventListener("mouseenter", () => {
-    row.style.background = "rgba(255,255,255,0.1)";
+    row.style.background = "var(--gr-raised)";
   });
   row.addEventListener("mouseleave", () => {
     row.style.background = "none";
@@ -576,7 +587,6 @@ function createMenuItem(
 async function showPlaylistSubmenu(
   anchor: HTMLElement,
   item: YoutubeResult,
-  c: ReturnType<typeof getSkinColors>,
   cancelClose: () => void,
   scheduleClose: () => void,
 ) {
@@ -587,33 +597,30 @@ async function showPlaylistSubmenu(
 
   const rect = anchor.getBoundingClientRect();
   sub.style.cssText = `
-    position:fixed; left:${rect.right - 2}px; top:${rect.top}px;
-    background:${c.bg}; border:1px solid ${c.fg};
-    z-index:10002; font-family:inherit; font-size:11px;
-    box-shadow:2px 2px 0 rgba(0,0,0,0.4);
+    position:fixed; z-index:20001; padding:4px 0;
     min-width:140px; max-height:200px; overflow-y:auto;
     scrollbar-width:thin;
   `;
+  dressPopup(sub);
 
   // "New playlist..." option
-  const newRow = createMenuItem(t("New playlist"), c, async () => {
-    const name = prompt(t("Playlist name"));
-    if (!name?.trim()) return;
+  const newRow = createMenuItem(t("New playlist"), async () => {
+    closeCtxMenu();
+    const name = await askText(t("Playlist name"));
+    if (!name) return;
     try {
-      const pl = await createPlaylist(name.trim());
+      const pl = await createPlaylist(name);
       await downloadAndAddToPlaylist(item, pl.id);
     } catch (e) {
       setTone(document.getElementById("yt-search-status"), errorText(e), "error");
       trackError(e, { action: "ctx_new_playlist" });
     }
-    document.getElementById("yt-ctx-menu")?.remove();
-    sub.remove();
   });
   sub.appendChild(newRow);
 
   // Separator
   const sep = document.createElement("div");
-  sep.style.cssText = `height:1px;background:${c.fg};margin:2px 0`;
+  sep.style.cssText = `height:1px;background:var(--gr-hi);margin:4px 8px`;
   sub.appendChild(sep);
 
   // Load playlists
@@ -622,14 +629,13 @@ async function showPlaylistSubmenu(
     if (playlists.length === 0) {
       const empty = document.createElement("div");
       empty.textContent = t("No playlists");
-      empty.style.cssText = `padding:4px 10px;color:${c.fg};font-style:italic`;
+      empty.style.cssText = `padding:4px 10px;color:var(--gr-text-3)`;
       sub.appendChild(empty);
     } else {
       for (const pl of playlists) {
-        const plRow = createMenuItem(`${pl.name} (${pl.track_count})`, c, async () => {
+        const plRow = createMenuItem(`${pl.name} (${pl.track_count})`, async () => {
+          closeCtxMenu();
           await downloadAndAddToPlaylist(item, pl.id);
-          document.getElementById("yt-ctx-menu")?.remove();
-          sub.remove();
         });
         sub.appendChild(plRow);
       }
@@ -637,11 +643,16 @@ async function showPlaylistSubmenu(
   } catch {
     const err = document.createElement("div");
     err.textContent = t("Error loading playlists");
-    err.style.cssText = `padding:4px 10px;color:red`;
+    err.style.cssText = `padding:4px 10px;color:var(--gr-text)`;
     sub.appendChild(err);
   }
 
+  // The menu may have closed while the playlists were loading.
+  if (!anchor.isConnected) return;
   document.body.appendChild(sub);
+  // To the right of the row, or to the left when there is no room.
+  const wide = rect.right + sub.offsetWidth > window.innerWidth;
+  keepOnScreen(sub, wide ? rect.left - sub.offsetWidth : rect.right - 2, rect.top);
 
   // Keep submenu open when hovering, use shared timer
   sub.addEventListener("mouseenter", () => cancelClose());

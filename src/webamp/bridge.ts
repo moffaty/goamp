@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { askText } from "./ask";
 import { moodName } from "../i18n/moods";
 import { moodService } from "../recommendations/mood-service";
 
@@ -63,8 +64,8 @@ export async function renderMoodTabs(): Promise<void> {
   }
 }
 
-function promptCreateMood(): void {
-  const name = window.prompt(t("Mood name"));
-  if (!name?.trim()) return;
-  moodService.createMood(name.trim()).then(() => renderMoodTabs());
+async function promptCreateMood(): Promise<void> {
+  const name = await askText(t("Mood name"));
+  if (!name) return;
+  moodService.createMood(name).then(() => renderMoodTabs());
 }
