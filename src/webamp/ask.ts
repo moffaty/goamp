@@ -89,9 +89,9 @@ function ask(opts: { question?: string; fields?: Field[]; ok: string }): Promise
   })
 }
 
-/** One line of text, or null when cancelled or left empty. */
-export async function askText(label: string, value = ''): Promise<string | null> {
-  const answer = await ask({ fields: [{ label, value }], ok: t('Save') })
+/** One line of text, or null when cancelled or left empty; `ok` names the action. */
+export async function askText(label: string, value = '', ok = t('Save')): Promise<string | null> {
+  const answer = await ask({ fields: [{ label, value }], ok })
   return answer?.[0] || null
 }
 

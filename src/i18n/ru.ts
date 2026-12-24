@@ -329,7 +329,7 @@ export const ru: Record<string, string> = {
   "No tracks were found on YouTube": "На YouTube не нашлось ни одного трека",
   "Not found: {list}": "Не найдены: {list}",
   "Could not import: {v}": "Не удалось импортировать: {v}",
-  "YouTube, Spotify or Yandex Music playlist link": "YouTube, Spotify или Яндекс Музыка",
+  "YouTube, Spotify or Yandex Music playlist link": "Ссылка на плейлист: YouTube, Spotify, Яндекс Музыка",
   "Yandex Music": "Яндекс Музыка",
   "Show what I listen to in Discord": "Показывать в Discord, что я слушаю",
   "Discord must be running on this computer": "Discord должен быть запущен на этом компьютере",

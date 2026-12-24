@@ -164,7 +164,7 @@ async function importFile() {
 
 async function importLink() {
   const btn = document.getElementById("pl-link-btn") as HTMLButtonElement | null;
-  const url = await askText(t("YouTube, Spotify or Yandex Music playlist link"));
+  const url = await askText(t("YouTube, Spotify or Yandex Music playlist link"), "", t("Import"));
   if (!url || btn?.disabled) return;
   if (btn) btn.disabled = true;
   try {
