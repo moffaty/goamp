@@ -106,6 +106,10 @@ describe('session', () => {
   it('leaves out tracks autoplay restores itself', () => {
     localStorage.setItem('goamp:autoplay:queue', JSON.stringify([{ videoId: 'dQw4w9WgXcQ' }]))
     const p = makePlayer([url('a'), 'http://goampaudio.localhost/dQw4w9WgXcQ'], 0)
+    localStorage.setItem('goamp:autoplay', JSON.stringify('1'))
     expect(queueOf(p.state).tracks).toHaveLength(1)
+    // Switched off, autoplay restores nothing: its old list must not cost a track.
+    localStorage.setItem('goamp:autoplay', JSON.stringify('0'))
+    expect(queueOf(p.state).tracks).toHaveLength(2)
   })
 })

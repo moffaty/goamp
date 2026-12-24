@@ -25,9 +25,10 @@ function survivesRestart(url: string): boolean {
   return url !== '' && !/^(blob|data):/i.test(url) && !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(url)
 }
 
-/** Videos autoplay added: it brings those back itself. */
+/** Videos autoplay added: it brings those back itself, but only while it is on. */
 function autoplayVideos(): Set<string> {
   try {
+    if (JSON.parse(localStorage.getItem('goamp:autoplay') ?? 'null') !== '1') return new Set()
     const saved = JSON.parse(localStorage.getItem(AUTOPLAY_QUEUE_KEY) ?? '[]')
     return new Set(Array.isArray(saved) ? saved.map((s) => String(s?.videoId)) : [])
   } catch {
