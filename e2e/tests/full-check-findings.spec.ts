@@ -73,3 +73,50 @@ test('a YouTube result goes into a playlist at once and says so', async ({ page 
   const calls = await page.evaluate(() => (window as any).__E2E_CALLS__.map((c: any) => c.command))
   expect(calls).not.toContain('extract_audio')
 })
+
+/** The picture on the visualizer, read in the same frame it is drawn. */
+const picture = (page: Page) => page.evaluate(() => new Promise<string>((done) => {
+  const canvas = document.querySelector<HTMLCanvasElement>('#webamp .gen-window:not(.goamp-skin-window) canvas')!
+  const small = document.createElement('canvas')
+  small.width = small.height = 16
+  const ctx = small.getContext('2d')!
+  let best = ''
+  let light = 0
+  const until = performance.now() + 1500
+  const look = () => {
+    ctx.drawImage(canvas, 0, 0, 16, 16)
+    const data = Array.from(ctx.getImageData(0, 0, 16, 16).data).filter((_, i) => i % 4 < 3)
+    const sum = data.reduce((a, b) => a + b, 0)
+    if (sum > light) { light = sum; best = data.join() }
+    if (performance.now() < until) requestAnimationFrame(look)
+    else done(best)
+  }
+  requestAnimationFrame(look)
+}))
+
+test('right click on the visualizer picks a preset, shown at once without music', async ({ page }) => {
+  await start(page)
+  await page.keyboard.press('Control+m')
+  const milk = page.locator('#webamp .gen-window:not(.goamp-skin-window)')
+  await expect(milk.locator('canvas')).toBeVisible()
+  await milk.locator('canvas').click({ button: 'right' })
+  const menu = page.locator('#goamp-context-menu')
+  await expect(menu.getByText('Change presets with the music')).toBeVisible()
+  await expect(menu.getByText('Internet Radio')).toHaveCount(0)
+  await menu.getByText('Choose a preset…').click()
+
+  const active = page.locator('.viz-preset-row.is-active')
+  await expect(active).toHaveCount(1)
+  await page.locator('#viz-search').fill('Flexi')
+  const rows = page.locator('.viz-preset-row')
+  await rows.first().click()
+  await expect(rows.first()).toHaveClass(/is-active/)
+  await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(1)).toHaveClass(/is-active/)
+  // Not black, though nothing plays.
+  await expect.poll(async () => (await picture(page)) !== '', { timeout: 15_000 }).toBe(true)
+
+  // A picked preset stays: the automatic change is off.
+  await milk.locator('canvas').click({ button: 'right' })
+  await expect(menu.locator('[role=menuitemcheckbox]')).toHaveAttribute('aria-checked', 'false')
+})

@@ -1,4 +1,5 @@
 import type { PlayerStore } from '../player/PlayerStore'
+import { initVisualizerIdle } from './visualizer-idle'
 import { freeSpot, layerRoom, webampLayer, windowBoxes } from './skin-window'
 
 let _store: PlayerStore | null = null
@@ -6,6 +7,37 @@ let _store: PlayerStore | null = null
 /** Call once during app setup, after webamp has rendered. */
 export function initMilkdropController(store: PlayerStore): void {
   _store = store
+  initVisualizerIdle(store)
+}
+
+/** Whether an element belongs to the visualizer's window. */
+export function isInMilkdrop(el: Element): boolean {
+  const layer = webampLayer()
+  return !!layer && !!milkdropWindow(layer)?.wrapper.contains(el)
+}
+
+/** Opens the visualizer if it is closed. */
+export function openMilkdrop(): void {
+  if (_store && !_store.isMilkdropOpen()) toggleMilkdrop()
+}
+
+export function randomPreset(): void {
+  const count = _store?.getMilkdropPresets().length ?? 0
+  if (!_store || count < 2) return
+  const step = 1 + Math.floor(Math.random() * (count - 1))
+  _store.selectMilkdropPreset(((_store.getMilkdropPresetIndex() ?? 0) + step) % count)
+}
+
+export function arePresetsCycling(): boolean {
+  return _store?.arePresetsCycling() ?? false
+}
+
+export function togglePresetCycling(): void {
+  _store?.togglePresetCycling()
+}
+
+export function milkdropFullscreen(): void {
+  _store?.setMilkdropFullscreen(true)
 }
 
 /** The visualizer's window: the one of Webamp's drawn with the general frame. */

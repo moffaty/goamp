@@ -5,8 +5,8 @@ import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
 import { toggleLibraryPanel } from "../library/LibraryPanel";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
-import { toggleVisualizerPanel } from "./VisualizerPanel";
-import { toggleMilkdrop } from "./milkdrop-controller";
+import { isVisualizerPanelOpen, toggleVisualizerPanel } from "./VisualizerPanel";
+import { arePresetsCycling, isInMilkdrop, milkdropFullscreen, randomPreset, toggleMilkdrop, togglePresetCycling } from "./milkdrop-controller";
 import { toggleGenrePanel } from "../settings/GenrePanel";
 import { toggleRadioPanel } from "../radio/RadioPanel";
 import { toggleRecommendationPanel } from "../recommendations/RecommendationPanel";
@@ -207,7 +207,8 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
     // Stop Webamp from handling this event
     e.preventDefault();
     e.stopImmediatePropagation();
-    showGoampMenu(e.clientX, e.clientY);
+    if (isInMilkdrop(target)) showMenu(visualizerItems(), e.clientX, e.clientY);
+    else showGoampMenu(e.clientX, e.clientY);
   }, true);
 
   // Every command with a shortcut works from the keyboard, not only from
@@ -320,9 +321,19 @@ function allShortcutCommands(): MenuItem[] {
   ];
 }
 
-function showGoampMenu(x: number, y: number) {
-  closeGoampMenu();
+/** Right click on the visualizer: what to do with its picture. */
+function visualizerItems(): MenuItem[] {
+  return [
+    { label: t("Choose a preset…"), shortcut: "Ctrl+Shift+M", action: () => { if (!isVisualizerPanelOpen()) toggleVisualizerPanel(); }, section: t("Visualizer") },
+    { label: t("Random preset"), action: () => randomPreset() },
+    { label: t("Change presets with the music"), checked: arePresetsCycling(), action: () => togglePresetCycling() },
+    { label: "", action: () => {}, separator: true },
+    { label: t("Full screen"), action: () => milkdropFullscreen(), desktopOnly: true },
+    { label: t("Close the visualizer"), shortcut: "Ctrl+M", action: () => toggleMilkdrop() },
+  ];
+}
 
+function showGoampMenu(x: number, y: number) {
   const autoplayEnabled = isAutoplayEnabled();
   const commands = allShortcutCommands();
   const pick = (label: string) => commands.find((c) => c.label === t(label))!;
@@ -384,6 +395,11 @@ function showGoampMenu(x: number, y: number) {
     { label: t("Quit GOAMP"), action: () => void quitApp(), desktopOnly: true },
   );
 
+  showMenu(items, x, y);
+}
+
+function showMenu(items: MenuItem[], x: number, y: number) {
+  closeGoampMenu();
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);
 

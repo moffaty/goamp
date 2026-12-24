@@ -87,9 +87,32 @@ export class PlayerStore {
       ?.map((p) => p.name) ?? []
   }
 
+  getMilkdropPresetIndex(): number | null {
+    return this.state?.milkdrop?.currentPresetIndex ?? null
+  }
+
+  /** Shows a preset the user picked, and keeps it: no automatic change after it. */
   selectMilkdropPreset(index: number): void {
     // TransitionType.IMMEDIATE = 0 — instant switch, no slow blend
     this.dispatch({ type: 'SELECT_PRESET_AT_INDEX', index, transitionType: 0 })
+    if (this.arePresetsCycling()) this.togglePresetCycling()
+  }
+
+  /** Whether Webamp changes the preset by itself while music plays. */
+  arePresetsCycling(): boolean {
+    return this.state?.milkdrop?.cycling ?? true
+  }
+
+  togglePresetCycling(): void {
+    this.dispatch({ type: 'TOGGLE_PRESET_CYCLING' })
+  }
+
+  setMilkdropFullscreen(enabled: boolean): void {
+    this.dispatch({ type: 'SET_MILKDROP_FULLSCREEN', enabled })
+  }
+
+  subscribe(cb: () => void): () => void {
+    return this.store?.subscribe(cb) ?? (() => {})
   }
 
   onMilkdropChange(cb: (open: boolean) => void): () => void {
