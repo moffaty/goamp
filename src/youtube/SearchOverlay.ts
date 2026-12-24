@@ -230,7 +230,6 @@ async function doSearch(query: string) {
     allResults = items;
     localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
     track("youtube_search", {
-      query: currentQuery.slice(0, 50),
       results: items.length,
       source: currentSource,
     });
@@ -652,19 +651,34 @@ async function downloadAndAddToPlaylist(item: YoutubeResult, playlistId: string)
     await addTrackToPlaylist(playlistId, trackInput);
 
     if (status) status.textContent = `Added to playlist: ${item.title}`;
-    track("youtube_add_to_saved_playlist", { video_id: item.id });
+    track("youtube_add_to_saved_playlist", { source: item.source });
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "add_to_playlist", video_id: item.id });
   }
 }
 
-/** Download audio to a local cache file — uses video_id for YouTube, webpage_url for SoundCloud. */
+/** Download audio to a local cache file: by id for YouTube, by page for SoundCloud. */
 async function extractForItem(item: YoutubeResult): Promise<string> {
   if (item.source === "youtube" || !item.webpage_url) {
     return extractAudio(item.id);
   }
   return extractAudioUrl(item.webpage_url);
+}
+
+/**
+ * The address a result plays from. YouTube streams at once through
+ * goampaudio:// and is cached meanwhile; other sites are downloaded first.
+ */
+async function urlForItem(item: YoutubeResult): Promise<string> {
+  if (item.source === "youtube") return convertFileSrc(item.id, "goampaudio");
+  setDownloading(item);
+  return convertFileSrc(await extractForItem(item));
+}
+
+function setDownloading(item: YoutubeResult) {
+  const status = document.getElementById("yt-search-status");
+  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 }
 
 function playNow(item: YoutubeResult) {
@@ -679,7 +693,7 @@ async function saveToDisk(item: YoutubeResult) {
     const path = await downloadTrack(item);
     const name = path.split(/[\\/]/).pop() ?? path;
     if (status) status.textContent = `Saved: ${name}`;
-    track("track_download", { source: item.source, video_id: item.id });
+    track("track_download", { source: item.source });
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "download_track", video_id: item.id });
@@ -689,16 +703,10 @@ async function saveToDisk(item: YoutubeResult) {
 async function playNextItem(item: YoutubeResult) {
   const status = document.getElementById("yt-search-status");
   try {
-    let url: string;
-    if (item.source === "youtube") {
-      url = convertFileSrc(item.id, "goampaudio"); // lazy — downloads when it starts
-    } else {
-      if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
-      url = convertFileSrc(await extractForItem(item));
-    }
+    const url = await urlForItem(item);
     playNext(webampRef, { url, duration: item.duration, metaData: { artist: item.channel, title: item.title } });
     if (status) status.textContent = `Plays next: ${item.title}`;
-    track("youtube_play_next", { source: item.source, video_id: item.id });
+    track("youtube_play_next", { source: item.source });
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "play_next", video_id: item.id });
@@ -707,11 +715,9 @@ async function playNextItem(item: YoutubeResult) {
 
 async function addToWebampQueue(item: YoutubeResult) {
   const status = document.getElementById("yt-search-status");
-  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 
   try {
-    const filePath = await extractForItem(item);
-    const url = convertFileSrc(filePath);
+    const url = await urlForItem(item);
 
     if (webampRef) {
       webampRef.appendTracks([
@@ -728,10 +734,7 @@ async function addToWebampQueue(item: YoutubeResult) {
 
     if (status) status.textContent = `Added: ${item.title}`;
 
-    track("youtube_add_to_playlist", {
-      video_id: item.id,
-      title: item.title.slice(0, 100),
-    });
+    track("youtube_add_to_playlist", { source: item.source });
   } catch (e) {
     if (status) status.textContent = `Error: ${e}`;
     trackError(e, { action: "youtube_add", video_id: item.id });
@@ -741,11 +744,9 @@ async function addToWebampQueue(item: YoutubeResult) {
 async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
   const status = document.getElementById("yt-search-status");
   row.classList.add("yt-downloading");
-  if (status) status.innerHTML = `<span class="yt-loading">${t("Downloading")}</span> ${escapeHtml(item.title)}`;
 
   try {
-    const filePath = await extractForItem(item);
-    const url = convertFileSrc(filePath);
+    const url = await urlForItem(item);
 
     if (webampRef) {
       webampRef.setTracksToPlay([
@@ -760,11 +761,7 @@ async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
       ]);
     }
 
-    track("youtube_play", {
-      video_id: item.id,
-      title: item.title.slice(0, 100),
-      channel: item.channel.slice(0, 100),
-    });
+    track("youtube_play", { source: item.source });
 
     closeOverlay();
   } catch (e) {

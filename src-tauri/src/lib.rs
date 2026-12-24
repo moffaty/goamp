@@ -86,11 +86,20 @@ pub fn run() {
         .and_then(|s| s.parse().ok());
     let _sentry_guard = sentry::init(sentry::ClientOptions {
         dsn,
-        release: Some("goamp@0.1.0".into()),
+        release: Some(concat!("goamp@", env!("CARGO_PKG_VERSION")).into()),
         ..Default::default()
     });
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Must be the first plugin. A second launch brings the running player
+    // back instead of starting another copy.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        tray::show_main(app);
+    }));
+
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -144,6 +153,8 @@ pub fn run() {
             commands::playlists::rename_track,
             #[cfg(desktop)]
             tray::update_tray_tooltip,
+            #[cfg(desktop)]
+            tray::set_tray_labels,
             #[cfg(desktop)]
             discord::discord_set_activity,
             #[cfg(desktop)]
@@ -210,6 +221,8 @@ pub fn run() {
             survey::survey_mark_shown,
             taste_profile::build_profile,
             aggregator::sync_profile,
+            aggregator::get_taste_sharing,
+            aggregator::set_taste_sharing,
             aggregator::get_recommendations,
             recommend::get_hybrid_recommendations,
             recommend::get_coldstart_recommendations,
@@ -298,6 +311,11 @@ pub fn run() {
                 app.state::<node::NodeProcess>().kill();
                 #[cfg(not(desktop))]
                 let _ = app;
+            }
+            // Clicking the Dock icon brings a hidden player back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main(app);
             }
         });
 }

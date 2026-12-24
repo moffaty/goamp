@@ -1,0 +1,143 @@
+/**
+ * Keeps the player's queue between launches. It is saved shortly after every
+ * change, not on exit: a crash, a shutdown or the tray's Quit would skip that.
+ */
+import type Webamp from 'webamp'
+import type { PlaylistService } from '../services/PlaylistService'
+import type { TrackInput } from '../services/interfaces'
+import { logEvent } from '../lib/event-log'
+import { videoIdFromUrl } from '../sponsorblock/skip'
+import { wholeVideoOfEntry } from '../youtube/chapters'
+import { savedTrackUrl } from './track-url'
+
+const INDEX_KEY = 'goamp:session-index'
+const AUTOPLAY_QUEUE_KEY = 'goamp:autoplay:queue'
+const SAVE_DELAY = 1000
+
+interface Store {
+  getState(): any
+  dispatch(action: unknown): void
+  subscribe(cb: () => void): () => void
+}
+
+/** Files opened from memory and local radio streams are gone after a restart. */
+function survivesRestart(url: string): boolean {
+  return url !== '' && !/^(blob|data):/i.test(url) && !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(url)
+}
+
+/** Videos autoplay added: it brings those back itself. */
+function autoplayVideos(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AUTOPLAY_QUEUE_KEY) ?? '[]')
+    return new Set(Array.isArray(saved) ? saved.map((s) => String(s?.videoId)) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+/** The queue as it is saved, and the place of the current track in it. */
+export function queueOf(state: any): { tracks: TrackInput[]; index: number } {
+  const skip = autoplayVideos()
+  const tracks: TrackInput[] = []
+  let index = -1
+  let lastWhole: object | null = null
+  for (const id of state?.playlist?.trackOrder ?? []) {
+    const track = state.tracks?.[id]
+    const url = String(track?.url ?? '')
+    if (!survivesRestart(url)) continue
+    const video = videoIdFromUrl(url)
+    if (video && skip.has(video)) continue
+    // A video split into songs is saved whole: it is split again when played.
+    const whole = wholeVideoOfEntry(id)
+    if (!whole || whole !== lastWhole) {
+      tracks.push({
+        title: whole?.title ?? track.title ?? track.defaultName ?? '',
+        artist: whole?.artist ?? track.artist ?? '',
+        duration: Number(track.duration) || 0,
+        source: video ? 'youtube' : 'local',
+        source_id: url,
+      })
+    }
+    lastWhole = whole ?? null
+    if (id === state.playlist.currentTrack) index = tracks.length - 1
+  }
+  return { tracks, index }
+}
+
+let saveNow: () => Promise<void> = async () => {}
+
+/** Saves a change that is still waiting to be saved. */
+export function saveSessionNow(): Promise<void> {
+  return saveNow()
+}
+
+async function restore(webamp: Webamp, store: Store, playlists: PlaylistService): Promise<void> {
+  const saved = await playlists.loadSession()
+  if (saved.length === 0) return
+  store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
+  webamp.appendTracks(
+    saved.map((s) => ({
+      url: savedTrackUrl(s.source, s.source_id),
+      duration: s.duration,
+      metaData: { artist: s.artist, title: s.title },
+    })) as any,
+  )
+  // Loads the track without playing it, so Play goes on from there.
+  const order: number[] = store.getState().playlist.trackOrder
+  const index = Number(localStorage.getItem(INDEX_KEY) ?? 0)
+  store.dispatch({ type: 'BUFFER_TRACK', id: order[index] ?? order[0] })
+}
+
+/** Brings the last queue back, then keeps saving it. Returns a stop function. */
+export async function initSession(webamp: Webamp, playlists: PlaylistService): Promise<() => void> {
+  const store = (webamp as unknown as { store?: Store }).store
+  if (!store) return () => {}
+  let ready = true
+  try {
+    await restore(webamp, store, playlists)
+  } catch (error) {
+    // Do not write over a queue that could not be read.
+    ready = false
+    logEvent('error', 'session.restore', { error })
+  }
+
+  const seen = () => {
+    const s = store.getState()
+    return [s?.playlist?.trackOrder, s?.tracks, s?.playlist?.currentTrack]
+  }
+  let last = seen()
+  let lastJson = JSON.stringify(queueOf(store.getState()).tracks)
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const save = async () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    const { tracks, index } = queueOf(store.getState())
+    localStorage.setItem(INDEX_KEY, String(Math.max(0, index)))
+    const json = JSON.stringify(tracks)
+    if (json === lastJson) return
+    try {
+      await playlists.saveSession(tracks)
+      lastJson = json
+    } catch (error) {
+      logEvent('error', 'session.save', { error })
+    }
+  }
+
+  const unsubscribe = store.subscribe(() => {
+    const now = seen()
+    if (now.every((v, i) => v === last[i])) return
+    last = now
+    ready = true
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void save(), SAVE_DELAY)
+  })
+  saveNow = async () => {
+    if (ready) await save()
+  }
+  return () => {
+    unsubscribe()
+    if (timer) clearTimeout(timer)
+    saveNow = async () => {}
+  }
+}

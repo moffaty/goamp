@@ -184,4 +184,20 @@ describe("SearchOverlay", () => {
     expect(status).not.toBeNull();
     expect(status!.textContent).toContain("Enter");
   });
+
+  it("streams a YouTube result at once instead of downloading it first", async () => {
+    const mod = await freshModule();
+    const { searchYoutube, extractAudio } = await import("./youtube-service");
+    vi.mocked(extractAudio).mockClear();
+    vi.mocked(searchYoutube).mockResolvedValue([
+      { id: "dQw4w9WgXcQ", title: "Song A", channel: "Artist A", duration: 200, thumbnail: "", source: "youtube", webpage_url: "", genre: "" },
+    ]);
+    const setTracksToPlay = vi.fn();
+    mod.initSearchOverlay({ setTracksToPlay } as any);
+    mod.openSearch("song");
+    await vi.waitFor(() => expect(document.querySelectorAll(".yt-result-row")).toHaveLength(1));
+    (document.querySelector(".yt-result-row") as HTMLElement).click();
+    await vi.waitFor(() => expect(setTracksToPlay).toHaveBeenCalled());
+    expect(extractAudio).not.toHaveBeenCalled();
+  });
 });

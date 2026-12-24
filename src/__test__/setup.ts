@@ -44,6 +44,8 @@ vi.mock("@tauri-apps/plugin-updater", () => ({
 // Mock analytics
 vi.mock("../lib/analytics", () => ({
   initAnalytics: vi.fn(),
+  isAnalyticsEnabled: vi.fn(() => true),
+  setAnalyticsEnabled: vi.fn(),
   track: vi.fn(),
   trackError: vi.fn(),
 }));

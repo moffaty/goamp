@@ -1,0 +1,111 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
+  convertFileSrc: (p: string, scheme = 'asset') => `http://${scheme}.localhost/${encodeURIComponent(p)}`,
+}))
+
+import { initSession, queueOf, saveSessionNow } from './session'
+
+const url = (n: string) => `http://asset.localhost/${n}.mp3`
+
+function makePlayer(urls: string[] = [], currentTrack: number | null = null) {
+  const state: any = {
+    playlist: { trackOrder: urls.map((_, i) => i), currentTrack },
+    tracks: Object.fromEntries(urls.map((u, i) => [i, { url: u, title: `t${i}`, artist: 'a', duration: 10 }])),
+  }
+  const subs = new Set<() => void>()
+  const actions: any[] = []
+  let next = 100
+  const change = () => subs.forEach((cb) => cb())
+  const store = {
+    getState: () => state,
+    subscribe: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb) },
+    dispatch: (a: any) => {
+      actions.push(a)
+      if (a.type === 'REMOVE_ALL_TRACKS') state.playlist = { trackOrder: [], currentTrack: null }
+      if (a.type === 'BUFFER_TRACK') state.playlist = { ...state.playlist, currentTrack: a.id }
+      change()
+    },
+  }
+  const webamp: any = {
+    store,
+    setTracksToPlay: vi.fn(),
+    appendTracks: (list: any[]) => {
+      for (const x of list) {
+        const id = next++
+        state.tracks = { ...state.tracks, [id]: { url: x.url, title: x.metaData.title, artist: x.metaData.artist, duration: x.duration } }
+        state.playlist = { ...state.playlist, trackOrder: [...state.playlist.trackOrder, id] }
+      }
+      change()
+    },
+  }
+  return { state, webamp, actions, change }
+}
+
+const service = (saved: any[] = []) =>
+  ({ loadSession: vi.fn(async () => saved), saveSession: vi.fn(async () => {}) }) as any
+const row = (source_id: string, title: string, source = 'local') => ({ source_id, title, artist: 'a', duration: 10, source })
+
+describe('session', () => {
+  let stop: () => void = () => {}
+  beforeEach(() => { localStorage.clear(); vi.useFakeTimers() })
+  afterEach(() => { stop(); vi.useRealTimers() })
+
+  it('brings the whole queue back on the last track, without playing', async () => {
+    localStorage.setItem('goamp:session-index', '1')
+    const p = makePlayer(['data:audio/wav;base64,x'], 0)
+    stop = await initSession(p.webamp, service([row(url('a'), 'A'), row(url('b'), 'B'), row('dQw4w9WgXcQ', 'C', 'youtube')]))
+    expect(p.state.playlist.trackOrder.map((id: number) => p.state.tracks[id].title)).toEqual(['A', 'B', 'C'])
+    expect(p.state.tracks[p.state.playlist.currentTrack].title).toBe('B')
+    expect(p.actions.map((a) => a.type)).toEqual(['REMOVE_ALL_TRACKS', 'BUFFER_TRACK'])
+    expect(p.webamp.setTracksToPlay).not.toHaveBeenCalled()
+  })
+
+  it('leaves the player alone when nothing was saved', async () => {
+    const p = makePlayer(['data:x'], 0)
+    stop = await initSession(p.webamp, service())
+    expect(p.actions).toEqual([])
+  })
+
+  it('saves shortly after a change, once', async () => {
+    const p = makePlayer()
+    const s = service()
+    stop = await initSession(p.webamp, s)
+    p.webamp.appendTracks([{ url: url('a'), duration: 1, metaData: { title: 'A', artist: 'x' } }])
+    p.webamp.appendTracks([{ url: url('b'), duration: 1, metaData: { title: 'B', artist: 'x' } }])
+    expect(s.saveSession).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(s.saveSession).toHaveBeenCalledTimes(1)
+    expect(s.saveSession.mock.calls[0][0].map((t: any) => t.title)).toEqual(['A', 'B'])
+  })
+
+  it('saves at once when the app hides or quits', async () => {
+    const p = makePlayer()
+    const s = service()
+    stop = await initSession(p.webamp, s)
+    p.webamp.appendTracks([{ url: url('a'), duration: 1, metaData: { title: 'A', artist: 'x' } }])
+    await saveSessionNow()
+    expect(s.saveSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not write over a queue it could not read', async () => {
+    const p = makePlayer(['data:x'], 0)
+    const s = service()
+    s.loadSession = vi.fn(async () => { throw new Error('locked') })
+    stop = await initSession(p.webamp, s)
+    await saveSessionNow()
+    expect(s.saveSession).not.toHaveBeenCalled()
+  })
+
+  it('leaves out what cannot be played after a restart', () => {
+    const p = makePlayer(['data:x', url('a'), 'blob:http://x/1', 'http://127.0.0.1:9000/radio', url('b')], 4)
+    expect(queueOf(p.state)).toMatchObject({ tracks: [{ title: 't1' }, { title: 't4' }], index: 1 })
+  })
+
+  it('leaves out tracks autoplay restores itself', () => {
+    localStorage.setItem('goamp:autoplay:queue', JSON.stringify([{ videoId: 'dQw4w9WgXcQ' }]))
+    const p = makePlayer([url('a'), 'http://goampaudio.localhost/dQw4w9WgXcQ'], 0)
+    expect(queueOf(p.state).tracks).toHaveLength(1)
+  })
+})

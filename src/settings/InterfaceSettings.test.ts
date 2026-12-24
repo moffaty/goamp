@@ -45,4 +45,16 @@ describe("Interface settings", () => {
     seed.click();
     expect(invoke).toHaveBeenCalledWith("set_seed_enabled", { enabled: true });
   });
+
+  it("shares the taste only after consent", () => {
+    mountInterfaceSettings(root);
+    const taste = root.querySelector<HTMLInputElement>("#if-taste")!;
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    taste.click();
+    expect(taste.checked).toBe(false);
+    expect(invoke).not.toHaveBeenCalledWith("set_taste_sharing", expect.anything());
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    taste.click();
+    expect(invoke).toHaveBeenCalledWith("set_taste_sharing", { enabled: true });
+  });
 });

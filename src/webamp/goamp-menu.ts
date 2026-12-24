@@ -25,6 +25,7 @@ import { retroIcon } from "./retro";
 import { ensureRetroStyles } from "./retro-ui";
 import { applySkinColors, ensureSkinStyles } from "./skin-window";
 import { bindShortcuts } from "./shortcuts";
+import { hideToTray, quitApp } from "./app-window";
 import { isMobile } from "../lib/platform";
 import { t } from "../i18n";
 let menu: HTMLDivElement | null = null;
@@ -373,6 +374,12 @@ function showGoampMenu(x: number, y: number) {
 
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
   items.push(...buildDynamicMenuItems(registryRef, { p2p: isSeedEnabledCached() }));
+
+  items.push(
+    { label: "", action: () => {}, separator: true, desktopOnly: true },
+    { label: t("Hide to tray"), action: () => hideToTray(), desktopOnly: true },
+    { label: t("Quit GOAMP"), action: () => void quitApp(), desktopOnly: true },
+  );
 
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);
