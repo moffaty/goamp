@@ -115,10 +115,17 @@
   "get_hybrid_recommendations": [
     [
       "aaa",
-      0.3,
+      0.225,
       "content",
       "Portishead",
       "Roads"
+    ],
+    [
+      "bbb",
+      0.15,
+      "content",
+      "Massive Attack",
+      "Angel"
     ]
   ],
   "get_liked_tracks": [],

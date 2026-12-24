@@ -51,6 +51,7 @@ func (s *Server) Start(addr string) error {
 
 	// Content (P2P seeding)
 	mux.HandleFunc("POST /content/provide", s.handleContentProvide)
+	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("GET /content", s.handleContentGet)
 
 	// WebSocket events
@@ -71,7 +72,7 @@ func (s *Server) Start(addr string) error {
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)
 
 	fmt.Printf("GOAMP node API listening on %s\n", addr)
-	return http.ListenAndServe(addr, mux)
+	return http.ListenAndServe(addr, LocalOnly(mux))
 }
 
 // Hub returns the WebSocket hub so the Node can push events.
@@ -93,6 +94,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("GET /profiles/peers", s.handleGetPeerProfiles)
 	mux.HandleFunc("GET /recommendations", s.handleRecommendations)
 	mux.HandleFunc("POST /content/provide", s.handleContentProvide)
+	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("GET /content", s.handleContentGet)
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
 	mux.HandleFunc("GET /plugins", s.handlePluginList)

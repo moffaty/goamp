@@ -3,9 +3,10 @@ import {
   removeCustomPreset,
   listCustomPresets,
 } from "./butterchurn";
-import { escapeHtml } from "../lib/ui-utils";
+import { escapeHtml, wireEscape } from "../lib/ui-utils";
 import { retroPanel, setTone, mountPanel } from "./retro-ui";
 import { retroIcon } from "./retro";
+import { placeMilkdrop } from "./milkdrop-controller";
 import type Webamp from "webamp";
 import type { PlayerStore } from "../player/PlayerStore";
 import { t } from '../i18n'
@@ -57,6 +58,7 @@ function openPanel() {
   `;
 
   mountPanel(panel);
+  wireEscape(panel, toggleVisualizerPanel);
   renderPresetList(allPresets, customNames);
 
   const searchInput = panel.querySelector("#viz-search") as HTMLInputElement;
@@ -178,8 +180,8 @@ function reloadVisualizer() {
   store.dispatch({ type: "ENABLE_MILKDROP", open: false });
   setTimeout(() => {
     store.dispatch({ type: "ENABLE_MILKDROP", open: true });
-    // Restore correct position — ENABLE_MILKDROP resets it to {x:0,y:0}
-    store.dispatch({ type: "UPDATE_WINDOW_POSITIONS", positions: { milkdrop: { x: 275, y: 0 } }, absolute: true });
+    // ENABLE_MILKDROP puts it in the corner of the screen.
+    placeMilkdrop();
   }, 100);
 
   // Close panel — user needs to reopen Milkdrop

@@ -91,18 +91,14 @@ function setTags(store: Store, id: number, artist: string, title: string) {
 /** Playlist entry id → the part of the file it plays. */
 const chapterOf = new Map<number, Chapter>()
 
-/** Playlist entry id → the video it was split from; one object per split. */
-const wholeOf = new Map<number, WholeVideo>()
-
-export interface WholeVideo {
-  artist: string
-  title: string
-  duration: number
+/** Playlist ids start over in every test. */
+export function _resetChaptersForTests(): void {
+  chapterOf.clear()
 }
 
-/** The video a chapter entry belongs to, as it was named before the split. */
-export function wholeVideoOfEntry(id: number): WholeVideo | undefined {
-  return wholeOf.get(id)
+/** Marks an entry as a song of a long video, as it was before a restart. */
+export function restoreChapter(id: number, chapter: Chapter): void {
+  chapterOf.set(id, chapter)
 }
 
 /** The part of a long video a playlist entry plays, if it is one. */
@@ -122,8 +118,6 @@ export function initChapters(webamp: Webamp): () => void {
   const { store, media } = webamp as unknown as { store?: Store; media?: Media }
   if (!store || !media) return () => {}
 
-  chapterOf.clear()
-  wholeOf.clear()
   const asked = new Set<string>()
   let current: number | null = null
   let lastSeek = 0
@@ -164,7 +158,6 @@ export function initChapters(webamp: Webamp): () => void {
     if (at < 0 || chapterOf.has(id)) return
     const videoArtist = String(track.artist ?? '').trim() || 'YouTube'
     const numbered = allNumbered(chapters)
-    const whole = { artist: String(track.artist ?? ''), title: String(track.title ?? track.defaultName ?? ''), duration: Number(track.duration) || 0 }
     chapters.forEach((ch, i) => {
       const { artist, title } = chapterTags(ch.title, videoArtist, numbered)
       let entry = id
@@ -182,7 +175,6 @@ export function initChapters(webamp: Webamp): () => void {
       setTags(store, entry, artist, title)
       store.dispatch({ type: 'SET_MEDIA_DURATION', id: entry, duration: lengthOf(ch) })
       chapterOf.set(entry, ch)
-      wholeOf.set(entry, whole)
     })
     // The file is already playing from its start: no reload to wait for.
     restarted = true

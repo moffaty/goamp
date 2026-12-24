@@ -27,7 +27,7 @@ func (n *P2PNode) registerCatalogProtocol() {
 			Genres: req.Genres,
 			Limit:  int(req.Limit),
 		})
-		if err != nil {
+		if err != nil || n.private.Load() {
 			tracks = nil
 		}
 		resp := &goamppb.SearchResponse{Tracks: tracks}

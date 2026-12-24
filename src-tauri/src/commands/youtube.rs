@@ -477,14 +477,26 @@ fn spawn_provide<R: tauri::Runtime>(app: &tauri::AppHandle<R>, track_id: String,
     tauri::async_runtime::spawn(node_provide(track_id, path));
 }
 
+/// Tells the node whether to serve tracks to peers. The node starts closed and
+/// keeps the tracks it holds when sharing goes off; it just stops serving them.
+pub(crate) async fn push_sharing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let body = serde_json::json!({ "enabled": seed_enabled(app) });
+    let _ = crate::http::CLIENT
+        .post(format!("{}/content/sharing", crate::node_addr::base()))
+        .json(&body)
+        .send()
+        .await;
+}
+
 /// Enable/disable P2P seeding of downloaded tracks (persisted).
 #[tauri::command]
-pub fn set_seed_enabled<R: tauri::Runtime>(
+pub async fn set_seed_enabled<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     enabled: bool,
 ) -> Result<(), String> {
     app.state::<Db>()
         .set_setting(SEED_ENABLED_SETTING, if enabled { "1" } else { "0" });
+    push_sharing(&app).await;
     Ok(())
 }
 

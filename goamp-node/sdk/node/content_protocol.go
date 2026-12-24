@@ -18,6 +18,9 @@ const ContentProtocolID = "/goamp/content/1.0"
 func (n *P2PNode) registerContentProtocol() {
 	n.host.SetStreamHandler(ContentProtocolID, func(s network.Stream) {
 		defer s.Close()
+		if n.private.Load() {
+			return // same answer as for a track that is not held
+		}
 		// The client's CloseWrite delimits the id, so ReadAll returns just the id.
 		idBytes, err := io.ReadAll(s)
 		if err != nil {

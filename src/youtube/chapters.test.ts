@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }))
 
-import { allNumbered, chapterTags, initChapters, shouldSplit, MIN_SPLIT_SECONDS, setChaptersEnabled, wholeVideoOfEntry } from './chapters'
+import { _resetChaptersForTests, allNumbered, chapterTags, initChapters, shouldSplit, MIN_SPLIT_SECONDS, setChaptersEnabled } from './chapters'
 
 describe('chapterTags', () => {
   it('splits "Artist - Song" and drops track numbers', () => {
@@ -39,6 +39,7 @@ describe('initChapters', () => {
   beforeEach(() => {
     invoke.mockReset()
     localStorage.clear()
+    _resetChaptersForTests()
   })
 
   function fakeWebamp() {
@@ -88,7 +89,6 @@ describe('initChapters', () => {
     expect(w.state.tracks[1].title).toBe('Robot Rock / Oh Yeah')
     expect(w.state.tracks[second]).toMatchObject({ title: 'Touch It / Technologic', artist: 'Daft Punk', duration: 330 })
     expect(w.state.tracks[1].duration).toBe(387)
-    expect(wholeVideoOfEntry(1)).toMatchObject({ title: 'Alive 2007', duration: 5040 })
 
     w.file.at = 10
     w.tick()

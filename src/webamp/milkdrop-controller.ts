@@ -1,41 +1,40 @@
 import type { PlayerStore } from '../player/PlayerStore'
-
-const MILKDROP_X = 275
-const MILKDROP_Y = 0
+import { freeSpot, layerRoom, webampLayer, windowBoxes } from './skin-window'
 
 let _store: PlayerStore | null = null
 
-/**
- * Call once during app setup, after webamp has rendered.
- * Webamp creates the milkdrop genWindow (open:false) via __butterchurnOptions;
- * pre-set position so the first open has no x:0 flash.
- */
+/** Call once during app setup, after webamp has rendered. */
 export function initMilkdropController(store: PlayerStore): void {
   _store = store
-  store.dispatch({
+}
+
+/** The visualizer's window: the one of Webamp's drawn with the general frame. */
+function milkdropWindow(layer: HTMLElement): { wrapper: HTMLElement; width: number; height: number } | null {
+  for (const wrapper of Array.from(layer.children) as HTMLElement[]) {
+    const win = wrapper.dataset.goampSkin === undefined ? wrapper.querySelector<HTMLElement>('.gen-window') : null
+    if (win) return { wrapper, width: win.offsetWidth, height: win.offsetHeight }
+  }
+  return null
+}
+
+/** Puts the visualizer in free space beside the player: Webamp opens it in the corner. */
+export function placeMilkdrop(): void {
+  const layer = webampLayer()
+  const own = layer && milkdropWindow(layer)
+  if (!_store || !layer || !own) return
+  const spot = freeSpot({ width: own.width, height: own.height }, windowBoxes(own.wrapper), layerRoom(layer))
+  if (!spot) return
+  _store.dispatch({
     type: 'UPDATE_WINDOW_POSITIONS',
-    positions: { milkdrop: { x: MILKDROP_X, y: MILKDROP_Y } },
+    positions: { milkdrop: { x: Math.round(spot.x), y: Math.round(spot.y) } },
     absolute: true,
   })
 }
 
-/**
- * Toggle milkdrop open/close.
- * Uses PlayerStore.toggleMilkdrop so ENABLE_MILKDROP vs TOGGLE_WINDOW is
- * handled correctly (first open vs subsequent). On open, snaps position to
- * x:275 (right edge of the player) so it appears flush with the player.
- */
+/** Opens or closes the visualizer. */
 export function toggleMilkdrop(): void {
   if (!_store) return
   const wasOpen = _store.isMilkdropOpen()
   _store.toggleMilkdrop()
-  const isNowOpen = _store.isMilkdropOpen()
-  if (!wasOpen && isNowOpen) {
-    // Just opened — snap to player's right edge
-    _store.dispatch({
-      type: 'UPDATE_WINDOW_POSITIONS',
-      positions: { milkdrop: { x: MILKDROP_X, y: MILKDROP_Y } },
-      absolute: true,
-    })
-  }
+  if (!wasOpen && _store.isMilkdropOpen()) requestAnimationFrame(placeMilkdrop)
 }

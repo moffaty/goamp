@@ -61,6 +61,9 @@ func (n *LocalNode) ProvideContent(_ context.Context, _ string, _ []byte) error 
 	return nil
 }
 
+// SetSharing is a no-op on the stub: it serves nobody.
+func (n *LocalNode) SetSharing(bool) {}
+
 // GetContent always misses on the stub.
 func (n *LocalNode) GetContent(_ context.Context, _ string) ([]byte, error) {
 	return nil, fmt.Errorf("no content layer on stub node")

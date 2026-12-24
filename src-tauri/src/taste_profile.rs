@@ -2,7 +2,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Peers' profiles come through goamp-node, which leaves empty fields out.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TasteProfile {
     pub version: u32,
     pub liked_hashes: Vec<String>,
@@ -11,8 +13,6 @@ pub struct TasteProfile {
     pub total_listens: u32,
     pub generated_at: i64,
     /// Top played tracks with metadata, for network-aggregated community charts.
-    /// `serde(default)` keeps older profiles (without this field) parseable.
-    #[serde(default)]
     pub top_tracks: Vec<crate::charts::ChartEntry>,
 }
 

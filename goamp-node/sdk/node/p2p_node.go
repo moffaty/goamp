@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/goamp/sdk/sdk"
 	"github.com/libp2p/go-libp2p"
@@ -25,6 +26,8 @@ type P2PNode struct {
 	sub      *pubsub.Subscription
 	cancel   context.CancelFunc
 	stopOnce sync.Once
+	// private: peers get nothing from this node.
+	private atomic.Bool
 }
 
 // New creates a P2PNode. Call Start to connect to the network.
@@ -113,6 +116,10 @@ func (n *P2PNode) Stop() (err error) {
 	})
 	return
 }
+
+// SetSharing turns serving tracks and the catalog to peers on or off. A new
+// node shares; the app turns it off unless the user agreed.
+func (n *P2PNode) SetSharing(on bool) { n.private.Store(!on) }
 
 func (n *P2PNode) ID() peer.ID { return n.host.ID() }
 

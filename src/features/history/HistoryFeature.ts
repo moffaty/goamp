@@ -5,6 +5,7 @@ import type { Track } from '../../core/types'
 import { HistoryService } from '../../services/HistoryService'
 import { EVENTS, type EventMap } from '../../core/events'
 import { logError } from '../../lib/errors'
+import { isLiveStream } from '../../player/live'
 
 export class HistoryFeature implements IFeature {
   readonly id = 'history'
@@ -29,7 +30,8 @@ export class HistoryFeature implements IFeature {
       ctx.events.on<EventMap[typeof EVENTS.TRACK_END]>(EVENTS.TRACK_END, async (end) => {
         const track = end.heard?.track ?? end.track
         const startedAt = this.trackStartedAt
-        if (!track.sourceId) return
+        // Radio is not a track: it would lead the statistics and the picks.
+        if (!track.sourceId || isLiveStream(track.sourceId, track.duration)) return
         try {
           const canonicalId = await this.svc.resolveTrackId(
             track.source,

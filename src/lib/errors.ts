@@ -33,7 +33,15 @@ export function errorReason(e: unknown): string {
     return t('This video is not available: it is private or was removed')
   }
   if (/known to use drm|drm protect/.test(s)) return t('This site protects its music, so GOAMP cannot play it. Playlist links from Spotify and Yandex Music do work')
+  if (/unsupported radio stream/.test(s)) return t('This station uses a stream GOAMP cannot play')
+  if (/the stream ended/.test(s)) return t('The station stopped sending sound')
   if (/unsupported url|is not a valid url/.test(s)) return t('GOAMP cannot open this link')
+  if (/playlist was not found|playlist-is-deleted|playlist-not-found|yandex music: (not-found|validate)/.test(s)) {
+    return t('The playlist was not found. It may be private or deleted')
+  }
+  if (/changed its page|page is cut off|no tracks in the answer/.test(s)) {
+    return t('The server sent an answer GOAMP does not understand')
+  }
   if (/no tracks found/.test(s)) return t('No tracks found by this link')
   if (/no space left|disk full|not enough space/.test(s)) return t('Not enough space on the disk')
   if (/permission denied|access is denied|os error (5|13)\b/.test(s)) return t('No access to this file or folder')

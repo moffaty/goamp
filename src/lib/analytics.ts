@@ -73,5 +73,6 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 window.addEventListener("error", (e) => {
+  if (/^ResizeObserver loop/i.test(e.message)) return;
   trackError(e.error || e.message, { type: "uncaught_error" });
 });

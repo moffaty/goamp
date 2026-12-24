@@ -606,10 +606,16 @@ function skinPanel(
     height = panel.offsetHeight
   }
   if (typeof ResizeObserver !== 'undefined') {
+    // In the next frame: fitting changes the size, and doing that while the
+    // browser reports sizes makes it raise an error.
+    let frame = 0
     new ResizeObserver(() => {
-      if (!autoPlaced || panel.style.display === 'none' || panel.offsetHeight === height) return
-      if (mobile) place()
-      else refit()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (!autoPlaced || panel.style.display === 'none' || panel.offsetHeight === height) return
+        if (mobile) place()
+        else refit()
+      })
     }).observe(panel)
   }
   new MutationObserver(() => {

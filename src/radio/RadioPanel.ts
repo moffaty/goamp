@@ -24,6 +24,9 @@ import { escapeHtml, formatDuration, wireDismiss } from "../lib/ui-utils";
 import { listen } from "@tauri-apps/api/event";
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
+import { playNow } from "../player/play-next";
+import { showStatus } from "../features/autoplay/autoplay-status";
+import { bindRadioElement, openRadioStream } from "./radio-stream";
 import type Webamp from "webamp";
 import { t } from '../i18n'
 
@@ -38,6 +41,7 @@ let nowPlayingInterval: ReturnType<typeof setInterval> | null = null;
 
 export function initRadioPanel(webamp: Webamp) {
   webampRef = webamp;
+  bindRadioElement((webamp as any).media?._source?._audio);
   // Listen for track changes from ICY metadata
   listen<RadioNowPlaying>("radio-track-change", (event) => {
     nowPlaying = event.payload;
@@ -325,8 +329,8 @@ async function renderPlaying() {
   `;
 
   el.querySelector("#radio-stop-btn")!.addEventListener("click", async () => {
+    stopPlayer();
     await doStop();
-    renderPlaying();
   });
 
   el.querySelector("#radio-save-30s")!.addEventListener("click", () => saveLastSecs(30));
@@ -383,6 +387,15 @@ function updateNowPlaying() {
 
 // ─── Station list renderer ───
 
+/** Genre or country, bitrate and format: whatever the station tells. */
+function stationFacts(s: RadioStation): string {
+  return [
+    escapeHtml(s.tags || s.country || ""),
+    s.bitrate ? `<span class="gr-mono">${s.bitrate} kbps</span>` : "",
+    escapeHtml(s.codec && s.codec !== "UNKNOWN" ? s.codec : ""),
+  ].filter(Boolean).join(" · ");
+}
+
 function renderStationList(
   container: HTMLElement,
   stations: RadioStation[],
@@ -400,11 +413,11 @@ function renderStationList(
     ` : ""}
     <div class="gr-list" style="max-height:50vh">
       ${stations.map((s, i) => `
-        <div class="gr-row radio-station-row" data-idx="${i}">
+        <div class="gr-row radio-station-row" data-idx="${i}" style="cursor:pointer">
           ${s.favicon ? `<img src="${escapeHtml(s.favicon)}" width="20" height="20" alt="" style="flex:none" onerror="this.style.visibility='hidden'" />` : `<span class="gr-icon" style="width:20px;height:20px;color:var(--gr-text-3)">${retroIcon("note")}</span>`}
           <span class="gr-grow">
             <span class="gr-row-title" style="display:block">${escapeHtml(s.name)}</span>
-            <span class="gr-meta">${escapeHtml(s.tags || s.country || "")}${s.bitrate ? ` · <span class="gr-mono">${s.bitrate} kbps</span>` : ""}${s.codec ? ` · ${escapeHtml(s.codec)}` : ""}</span>
+            <span class="gr-meta">${stationFacts(s)}</span>
           </span>
           <span class="gr-row-actions">
             <button class="gr-btn gr-btn--icon radio-play-btn" data-idx="${i}" aria-label="${t("Play")}" title="${t("Play")}"><span class="gr-icon">${retroIcon("play")}</span></button>
@@ -419,6 +432,10 @@ function renderStationList(
   if (onBack) {
     container.querySelector(".radio-back-btn")?.addEventListener("click", onBack);
   }
+
+  container.querySelectorAll<HTMLElement>(".radio-station-row").forEach((row) => {
+    row.addEventListener("click", () => void doPlay(stations[Number(row.dataset.idx)]!));
+  });
 
   container.querySelectorAll(".radio-play-btn").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
@@ -439,7 +456,7 @@ function renderStationList(
         btn.setAttribute("aria-label", t("In favorites"));
       } catch (err) {
         logError(err, "radio.add_favorite");
-        showRadioError(t("Could not add to favorites: {v}", { v: errorText(err) }));
+        showRadioMessage(t("Could not add to favorites: {v}", { v: errorText(err) }), "error");
       }
     });
   });
@@ -467,53 +484,71 @@ function renderStationList(
 
 // ─── Play/Stop ───
 
+/** Counts stations asked for: a slow one must not play over a later pick. */
+let asked = 0;
+
 async function doPlay(station: RadioStation) {
-  try {
-    const proxyUrl = await radioPlay(station);
-    isPlaying = true;
+  const mine = ++asked;
+  showRadioMessage(t("Connecting to {name}", { name: station.name }), "muted");
+  const nameIt = () => {
     nowPlaying = { title: "", station_name: station.name, station_uuid: station.stationuuid };
-
-    // Set the stream in Webamp
-    if (webampRef) {
-      webampRef.setTracksToPlay([
-        {
-          metaData: { artist: station.name, title: t("Radio Stream") },
-          url: proxyUrl,
-          duration: 0,
-        },
-      ]);
-    }
-
-    updateNowPlaying();
-
-    // Auto switch to "Now Playing" tab
-    renderPlaying();
-
-    // Start polling for track info
-    if (nowPlayingInterval) clearInterval(nowPlayingInterval);
-    nowPlayingInterval = setInterval(async () => {
-      if (!isPlaying) {
-        if (nowPlayingInterval) clearInterval(nowPlayingInterval);
-        return;
-      }
-      try {
-        const np = await radioNowPlaying();
-        if (np) {
-          nowPlaying = np;
-          updateNowPlaying();
-        }
-      } catch {
-        // ignore
-      }
-    }, 5000);
+    setOnAir(true);
+  };
+  try {
+    const stream = await openRadioStream({
+      start: () => radioPlay(station),
+      onBack: nameIt,
+      onLeft: () => {
+        // Another station may be on air already: that one goes on.
+        if (nowPlaying?.station_uuid === station.stationuuid && mine === asked) void doStop();
+      },
+      onLost: (error) => {
+        if (mine !== asked) return;
+        stopPlayer();
+        void doStop();
+        showStatus(t("{name} is off the air: {v}", { name: station.name, v: errorText(error) }));
+      },
+    });
+    if (mine !== asked) return;
+    nameIt();
+    playNow(webampRef, {
+      metaData: { artist: station.name, title: t("Radio Stream") },
+      url: stream.url,
+      // Known not to have a length, so Webamp does not look for one.
+      duration: 0,
+    });
+    await renderPlaying();
   } catch (e) {
+    if (mine !== asked) return;
     logError(e, "radio.play");
-    showRadioError(t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }));
+    setOnAir(false);
+    showRadioMessage(t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }), "error");
   }
 }
 
-/** One error line under the list: a second failure replaces it, not stacks. */
-function showRadioError(text: string): void {
+function stopPlayer() {
+  (webampRef as any)?.store?.dispatch({ type: "STOP" });
+}
+
+function setOnAir(on: boolean) {
+  isPlaying = on;
+  if (!on) nowPlaying = null;
+  if (nowPlayingInterval) clearInterval(nowPlayingInterval);
+  nowPlayingInterval = on
+    ? setInterval(async () => {
+        const np = await radioNowPlaying().catch(() => null);
+        if (np && isPlaying) {
+          nowPlaying = np;
+          updateNowPlaying();
+        }
+      }, 5000)
+    : null;
+  updateNowPlaying();
+  if (visible && currentView === "playing") void renderPlaying();
+}
+
+/** One line under the list: the next message replaces it, not stacks. */
+function showRadioMessage(text: string, tone: "muted" | "error"): void {
   const content = panel?.querySelector("#radio-content");
   if (!content) return;
   let line = content.querySelector<HTMLElement>(".radio-error");
@@ -522,16 +557,10 @@ function showRadioError(text: string): void {
     line.className = "radio-error";
     content.appendChild(line);
   }
-  setTone(line, text, "error");
+  setTone(line, text, tone);
 }
 
 async function doStop() {
-  isPlaying = false;
-  nowPlaying = null;
-  if (nowPlayingInterval) {
-    clearInterval(nowPlayingInterval);
-    nowPlayingInterval = null;
-  }
+  setOnAir(false);
   await radioStop().catch(() => {});
-  updateNowPlaying();
 }

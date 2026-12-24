@@ -23,7 +23,7 @@ export interface ImportedPlaylist {
 
 /** A link this importer understands (the backend checks it again). */
 export function isExternalPlaylist(url: string): boolean {
-  return /^https?:\/\/(open\.spotify\.com\/(intl-[a-z-]+\/)?(playlist|album)\/|music\.yandex\.[a-z]+\/(users\/[^/]+\/playlists\/\d+|playlists\/))/i.test(url.trim())
+  return /^https?:\/\/(open\.spotify\.com\/(intl-[a-z-]+\/)?(playlist|album)\/|music\.yandex\.[a-z]+\/(users\/[^/]+\/playlists\/\d+|playlists\/|album\/\d+\/?(\?|$)))/i.test(url.trim())
 }
 
 /**

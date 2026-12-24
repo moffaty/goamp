@@ -12,7 +12,7 @@
  */
 import { isMobile } from '../lib/platform'
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui'
-import { escapeHtml } from '../lib/ui-utils'
+import { escapeHtml, wireEscape } from '../lib/ui-utils'
 import { t } from '../i18n'
 
 export const WELCOME_KEY = 'goamp:welcomed'
@@ -76,6 +76,7 @@ export function showWelcomeCard(actions: WelcomeActions, anchors: Element[] = []
     closeLabel: t("Close welcome"),
   })
   panel.setAttribute('role', 'dialog')
+  wireEscape(panel, dismissWelcome)
   panel.setAttribute('aria-label', t("Welcome to GOAMP"))
 
   body.innerHTML = `

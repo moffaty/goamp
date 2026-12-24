@@ -18,7 +18,7 @@ import { RecommendationsFeature } from './features/recommendations/Recommendatio
 import { P2PFeature } from './features/p2p/P2PFeature'
 import { ChartsFeature } from './features/charts/ChartsFeature'
 import { AutoplayFeature } from './features/autoplay/AutoplayFeature'
-import { showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
+import { appStarted, showErrorOverlay, installGlobalErrorHandlers } from './lib/error-overlay'
 import { applyEqLayout, eqStartsOpen, initialWindowLayout } from './webamp/eq-layout'
 import { applyPixelSnap } from './webamp/pixel-snap'
 import { applyMobileLayout } from './webamp/mobile-layout'
@@ -27,6 +27,7 @@ import { isMobile } from './lib/platform'
 import { initWelcome } from './onboarding/welcome'
 import { initLyrics } from './lyrics/LyricsPanel'
 import { initSponsorBlock } from './sponsorblock/skip'
+import { initPlaybackErrors } from './player/playback-errors'
 import { initChapters } from './youtube/chapters'
 import { initSkins } from './skins/SkinsPanel'
 import { HINT_URL, initHintTrack } from './player/hint-track'
@@ -89,10 +90,12 @@ try {
   // First run: after the session restore, so a restored playlist skips it.
   initWelcome(webamp, transport)
   initLyrics(webamp)
+  initPlaybackErrors(webamp)
   initSponsorBlock(webamp)
   initChapters(webamp)
   initSkins(webamp)
 
+  appStarted()
   track('app_launched')
 } catch (e) {
   // No devtools in prod — make failures visible.

@@ -5,6 +5,9 @@
  * where the user has no console access.
  */
 import { logEvent } from './event-log'
+import { showStatus } from '../features/autoplay/autoplay-status'
+import { t } from '../i18n'
+
 export function showErrorOverlay(title: string, err: unknown): void {
   const message = err instanceof Error
     ? `${err.name}: ${err.message}\n\n${err.stack ?? '(no stack)'}`
@@ -51,50 +54,46 @@ export function showErrorOverlay(title: string, err: unknown): void {
   document.body.appendChild(overlay)
 }
 
+let started = false
+
+/** From now on an error is no reason to cover a player that works. */
+export function appStarted(): void {
+  started = true
+}
+
 /**
- * Install global handlers so any uncaught error/rejection during runtime
- * (not just startup) becomes visible.
+ * The browser's note that a window changed its size while being measured. It
+ * measures again in the next frame, nothing is broken.
+ */
+export function isHarmless(message: string): boolean {
+  return /^ResizeObserver loop/i.test(message)
+}
+
+function report(title: string, error: unknown): void {
+  if (started) showStatus(t('Something went wrong. The details are in the error log: Settings → Interface'))
+  else showErrorOverlay(title, error)
+}
+
+/**
+ * Global handlers for errors nothing caught. Before the player is on screen
+ * they are shown in full, as there is nothing else to see; later they go to
+ * the log, with a line on the screen.
  */
 export function installGlobalErrorHandlers(): void {
   window.addEventListener('error', (e) => {
+    if (isHarmless(e.message)) return
     logEvent('error', 'uncaught', { error: e.error ?? e.message })
-    showErrorOverlay('Uncaught error', e.error ?? e.message)
+    report('Uncaught error', e.error ?? e.message)
   })
   window.addEventListener('unhandledrejection', (e) => {
     logEvent('error', 'unhandled_rejection', { error: e.reason })
-    showErrorOverlay('Unhandled promise rejection', e.reason)
+    report('Unhandled promise rejection', e.reason)
   })
   // GoampCore dispatches this when a source/feature init throws but core
-  // continues running (isolation). Surface to the user without killing the app.
+  // continues running (isolation): the rest of the player works.
   window.addEventListener('goamp:module-error', (e) => {
     const detail = (e as CustomEvent<{ module: string; error: unknown }>).detail
     logEvent('error', 'module_init', { error: detail.error, context: { module: detail.module } })
-    showErrorOverlay(`Module init failed: ${detail.module}`, detail.error)
+    showStatus(t('Something went wrong. The details are in the error log: Settings → Interface'))
   })
-  // <audio>/<video> load failures — these don't bubble, so capture them.
-  // This is how a track that won't play surfaces a concrete reason.
-  window.addEventListener(
-    'error',
-    (e) => {
-      const el = e.target as HTMLElement | null
-      if (el && (el.tagName === 'AUDIO' || el.tagName === 'VIDEO')) {
-        const m = (el as HTMLMediaElement).error
-        const src = (el as HTMLMediaElement).currentSrc || (el as HTMLMediaElement).src || '(none)'
-        logEvent('error', 'media_load', { message: mediaErrorText(m), context: { src: src.slice(0, 200) } })
-        showErrorOverlay('Track failed to load', `src: ${src}\n\n${mediaErrorText(m)}`)
-      }
-    },
-    true,
-  )
-}
-
-function mediaErrorText(m: MediaError | null): string {
-  if (!m) return 'unknown media error'
-  const names: Record<number, string> = {
-    1: 'ABORTED — load was aborted',
-    2: 'NETWORK — network/protocol error (handler unreachable or it errored)',
-    3: 'DECODE — audio could not be decoded (bad content-type or format)',
-    4: 'SRC_NOT_SUPPORTED — URL not supported, or the handler returned 4xx/5xx',
-  }
-  return `MediaError ${m.code}: ${names[m.code] ?? 'unknown'}${m.message ? `\n${m.message}` : ''}`
 }

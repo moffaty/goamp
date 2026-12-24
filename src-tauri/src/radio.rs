@@ -2,10 +2,10 @@ use crate::db::Db;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
-use tokio::sync::Mutex as TokioMutex;
+use tokio::sync::{broadcast, watch, Mutex as TokioMutex};
 
 // ─── Types ───
 
@@ -50,7 +50,14 @@ pub struct CachedSegment {
 // ─── Stream state (managed by Tauri) ───
 
 pub struct RadioStreamState {
-    pub active: Arc<AtomicBool>,
+    /// The run that is on air, 0 when stopped. Every play gets a new number, so
+    /// a stream of the station before stops by itself and never mixes in.
+    pub current: Arc<AtomicU64>,
+    runs: AtomicU64,
+    /// What the station on air sends, once it has answered.
+    head: Arc<watch::Sender<StreamHead>>,
+    /// Audio for the player, with the run it belongs to. Empty means the end.
+    audio: broadcast::Sender<(u64, Arc<Vec<u8>>)>,
     pub station: Arc<TokioMutex<Option<RadioStation>>>,
     pub current_title: Arc<TokioMutex<String>>,
     pub cache: Arc<TokioMutex<StreamCache>>,
@@ -60,13 +67,32 @@ pub struct RadioStreamState {
 impl RadioStreamState {
     pub fn new() -> Self {
         Self {
-            active: Arc::new(AtomicBool::new(false)),
+            current: Arc::new(AtomicU64::new(0)),
+            runs: AtomicU64::new(0),
+            head: Arc::new(watch::channel(StreamHead::Waiting).0),
+            audio: broadcast::channel(256).0,
             station: Arc::new(TokioMutex::new(None)),
             current_title: Arc::new(TokioMutex::new(String::new())),
             cache: Arc::new(TokioMutex::new(StreamCache::new(10 * 1024 * 1024))), // ~10MB = ~10min at 128kbps
             proxy_port: Arc::new(TokioMutex::new(None)),
         }
     }
+
+    /// The file extension that fits the audio kept in memory.
+    fn cached_ext(&self) -> &'static str {
+        match *self.head.borrow() {
+            StreamHead::Ready(kind) => file_ext(kind),
+            _ => "mp3",
+        }
+    }
+}
+
+/// A station's answer: its audio format, or why there is no sound.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StreamHead {
+    Waiting,
+    Ready(&'static str),
+    Failed(String),
 }
 
 // ─── Ring buffer cache ───
@@ -147,6 +173,8 @@ impl StreamCache {
 
     /// Extract the last N seconds of raw audio (based on bitrate estimate)
     pub fn extract_last_secs(&self, secs: f64, bitrate_kbps: i32) -> Vec<u8> {
+        // Own stations and some of the catalog do not say their bitrate.
+        let bitrate_kbps = if bitrate_kbps > 0 { bitrate_kbps } else { 128 };
         let bytes = (bitrate_kbps as f64 * 1000.0 / 8.0 * secs) as usize;
         let start = self.buffer.len().saturating_sub(bytes);
         self.buffer.range(start..).copied().collect()
@@ -397,9 +425,9 @@ pub async fn radio_play<R: tauri::Runtime>(
     let station: RadioStation = serde_json::from_str(&station_json).map_err(|e| e.to_string())?;
     let state = app.state::<RadioStreamState>();
 
-    // Stop existing stream
-    state.active.store(false, Ordering::SeqCst);
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let run = state.runs.fetch_add(1, Ordering::SeqCst) + 1;
+    state.current.store(run, Ordering::SeqCst);
+    state.head.send_replace(StreamHead::Waiting);
 
     // Clear cache
     {
@@ -432,35 +460,17 @@ pub async fn radio_play<R: tauri::Runtime>(
         p
     };
 
-    // Start fetching stream in background
-    state.active.store(true, Ordering::SeqCst);
-    let active = state.active.clone();
-    let cache = state.cache.clone();
-    let current_title = state.current_title.clone();
-    let app_handle = app.clone();
-    let stream_url = if station.url_resolved.is_empty() {
-        station.url.clone()
-    } else {
-        station.url_resolved.clone()
+    let on_air = OnAir {
+        run,
+        current: state.current.clone(),
+        head: state.head.clone(),
+        audio: state.audio.clone(),
+        cache: state.cache.clone(),
+        current_title: state.current_title.clone(),
+        station,
+        app: app.clone(),
     };
-    let station_name = station.name.clone();
-    let station_uuid = station.stationuuid.clone();
-
-    tokio::spawn(async move {
-        if let Err(e) = stream_radio(
-            &stream_url,
-            &station_name,
-            &station_uuid,
-            active,
-            cache,
-            current_title,
-            app_handle,
-        )
-        .await
-        {
-            eprintln!("[GOAMP] Radio stream error: {}", e);
-        }
-    });
+    tokio::spawn(on_air.play());
 
     // Return proxy URL for Webamp
     Ok(format!("http://127.0.0.1:{}/stream", port))
@@ -469,7 +479,8 @@ pub async fn radio_play<R: tauri::Runtime>(
 #[tauri::command]
 pub async fn radio_stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     let state = app.state::<RadioStreamState>();
-    state.active.store(false, Ordering::SeqCst);
+    let run = state.current.swap(0, Ordering::SeqCst);
+    let _ = state.audio.send((run, Arc::default()));
     {
         let mut s = state.station.lock().await;
         *s = None;
@@ -482,7 +493,7 @@ pub async fn radio_now_playing<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<Option<RadioNowPlaying>, String> {
     let state = app.state::<RadioStreamState>();
-    if !state.active.load(Ordering::SeqCst) {
+    if state.current.load(Ordering::SeqCst) == 0 {
         return Ok(None);
     }
     let station = state.station.lock().await;
@@ -524,18 +535,9 @@ pub async fn radio_save_segment<R: tauri::Runtime>(
     drop(cache);
 
     let station = state.station.lock().await;
-    let codec = station
-        .as_ref()
-        .map(|s| s.codec.to_lowercase())
-        .unwrap_or_else(|| "mp3".to_string());
     drop(station);
 
-    let ext = match codec.as_str() {
-        "aac" | "aac+" => "aac",
-        "ogg" => "ogg",
-        "flac" => "flac",
-        _ => "mp3",
-    };
+    let ext = state.cached_ext();
 
     let save_dir = app
         .path()
@@ -562,10 +564,6 @@ pub async fn radio_save_last_secs<R: tauri::Runtime>(
 
     let station = state.station.lock().await;
     let bitrate = station.as_ref().map(|s| s.bitrate).unwrap_or(128);
-    let codec = station
-        .as_ref()
-        .map(|s| s.codec.to_lowercase())
-        .unwrap_or_else(|| "mp3".to_string());
     drop(station);
 
     let data = cache.extract_last_secs(secs, bitrate);
@@ -575,11 +573,7 @@ pub async fn radio_save_last_secs<R: tauri::Runtime>(
         return Err("No cached audio".to_string());
     }
 
-    let ext = match codec.as_str() {
-        "aac" | "aac+" => "aac",
-        "ogg" => "ogg",
-        _ => "mp3",
-    };
+    let ext = state.cached_ext();
 
     let save_dir = app
         .path()
@@ -610,164 +604,271 @@ fn sanitize_filename(name: &str) -> String {
 
 // ─── ICY stream reader ───
 
-async fn stream_radio<R: tauri::Runtime>(
-    url: &str,
-    station_name: &str,
-    station_uuid: &str,
-    active: Arc<AtomicBool>,
+/// Reconnects in a row before a station counts as gone.
+const MAX_RETRIES: u64 = 5;
+
+/// The audio format, by the station's answer or else by the catalog.
+fn audio_type(header: &str, codec: &str) -> &'static str {
+    let named = |s: &str| {
+        let s = s.to_lowercase();
+        if s.contains("aac") || s.contains("mp4") {
+            Some("audio/aac")
+        } else if s.contains("ogg") || s.contains("opus") || s.contains("vorbis") {
+            Some("audio/ogg")
+        } else if s.contains("flac") {
+            Some("audio/flac")
+        } else if s.contains("mpeg") || s.contains("mp3") {
+            Some("audio/mpeg")
+        } else {
+            None
+        }
+    };
+    named(header)
+        .or_else(|| named(codec))
+        .unwrap_or("audio/mpeg")
+}
+
+fn file_ext(audio_type: &str) -> &'static str {
+    match audio_type {
+        "audio/aac" => "aac",
+        "audio/ogg" => "ogg",
+        "audio/flac" => "flac",
+        _ => "mp3",
+    }
+}
+
+/// The stream address inside a .m3u or .pls file. None for HLS, which is made
+/// of pieces and not one stream.
+fn address_in_playlist(text: &str) -> Option<String> {
+    if text.contains("#EXT-X-") {
+        return None;
+    }
+    text.lines()
+        .filter_map(|l| l.find("http").map(|i| l[i..].trim().to_string()))
+        .find(|l| l.starts_with("http://") || l.starts_with("https://"))
+}
+
+/// One play of a station: reads its stream until another run takes over.
+struct OnAir<R: tauri::Runtime> {
+    run: u64,
+    current: Arc<AtomicU64>,
+    head: Arc<watch::Sender<StreamHead>>,
+    audio: broadcast::Sender<(u64, Arc<Vec<u8>>)>,
     cache: Arc<TokioMutex<StreamCache>>,
     current_title: Arc<TokioMutex<String>>,
+    station: RadioStation,
     app: tauri::AppHandle<R>,
-) -> Result<(), String> {
-    // Connect with ICY metadata header
-    let client = reqwest::Client::builder()
-        .user_agent("GOAMP/1.0")
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
+}
 
-    let resp = client
-        .get(url)
-        .header("Icy-MetaData", "1")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+impl<R: tauri::Runtime> OnAir<R> {
+    fn is_on(&self) -> bool {
+        self.current.load(Ordering::SeqCst) == self.run
+    }
 
-    // Parse icy-metaint from headers
-    let metaint: usize = resp
-        .headers()
-        .get("icy-metaint")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-
-    eprintln!(
-        "[GOAMP] Radio connected: {} (metaint={})",
-        station_name, metaint
-    );
-
-    let mut stream = resp.bytes_stream();
-    let mut audio_buf: Vec<u8> = Vec::with_capacity(16384);
-    let mut bytes_until_meta: usize = metaint;
-    let mut leftover: Vec<u8> = Vec::new();
-
-    use futures_util::StreamExt;
-
-    while active.load(Ordering::SeqCst) {
-        let chunk = match stream.next().await {
-            Some(Ok(c)) => c,
-            Some(Err(e)) => {
-                eprintln!("[GOAMP] Radio stream error: {}", e);
-                break;
+    async fn play(self) {
+        let mut failures = 0;
+        while self.is_on() {
+            let answer = self.connect().await;
+            if !self.is_on() {
+                return;
             }
-            None => break,
-        };
-
-        let data = if leftover.is_empty() {
-            chunk.to_vec()
-        } else {
-            let mut combined = std::mem::take(&mut leftover);
-            combined.extend_from_slice(&chunk);
-            combined
-        };
-
-        let mut pos = 0;
-
-        if metaint == 0 {
-            // No ICY metadata — just pass audio through
-            let mut c = cache.lock().await;
-            c.push(&data);
-            // Push to proxy broadcast
-            if let Some(tx) = PROXY_TX.get() {
-                let _ = tx.send(data);
-            }
-            continue;
-        }
-
-        while pos < data.len() && active.load(Ordering::SeqCst) {
-            if bytes_until_meta > 0 {
-                let take = bytes_until_meta.min(data.len() - pos);
-                audio_buf.extend_from_slice(&data[pos..pos + take]);
-                pos += take;
-                bytes_until_meta -= take;
-
-                if bytes_until_meta == 0 && !audio_buf.is_empty() {
-                    // Flush audio to cache and proxy
-                    {
-                        let mut c = cache.lock().await;
-                        c.push(&audio_buf);
+            let error = match answer {
+                Ok((kind, resp)) => {
+                    // Only the first answer sets the format: the player that
+                    // listens cannot change it on the way.
+                    if *self.head.borrow() == StreamHead::Waiting {
+                        self.head.send_replace(StreamHead::Ready(kind));
                     }
-                    if let Some(tx) = PROXY_TX.get() {
-                        let _ = tx.send(std::mem::take(&mut audio_buf));
-                    } else {
-                        audio_buf.clear();
+                    match self.pump(resp, &mut failures).await {
+                        Ok(()) => "the stream ended".to_string(),
+                        Err(e) => e,
                     }
                 }
-            } else {
-                // Read metadata length byte
-                if pos >= data.len() {
-                    break;
-                }
-                let meta_len = data[pos] as usize * 16;
-                pos += 1;
-
-                if meta_len > 0 {
-                    if pos + meta_len > data.len() {
-                        // Need more data — save leftover
-                        leftover = data[pos - 1..].to_vec();
-                        // Revert: we need to re-read the length byte
-                        break;
-                    }
-                    let meta_bytes = &data[pos..pos + meta_len];
-                    pos += meta_len;
-
-                    let meta_str = String::from_utf8_lossy(meta_bytes)
-                        .trim_end_matches('\0')
-                        .to_string();
-
-                    if let Some(title) = parse_stream_title(&meta_str) {
-                        let mut ct = current_title.lock().await;
-                        if *ct != title {
-                            eprintln!("[GOAMP] Radio track: {}", title);
-                            *ct = title.clone();
-
-                            // Mark segment in cache
-                            {
-                                let mut c = cache.lock().await;
-                                c.mark_track(title.clone());
-                            }
-
-                            // Emit event to frontend
-                            let _ = app.emit(
-                                "radio-track-change",
-                                RadioNowPlaying {
-                                    title: title.clone(),
-                                    station_name: station_name.to_string(),
-                                    station_uuid: station_uuid.to_string(),
-                                },
-                            );
-                        }
-                    }
-                }
-
-                bytes_until_meta = metaint;
+                Err(e) => e,
+            };
+            if !self.is_on() {
+                return;
             }
-        }
-
-        // If we have remaining audio in buffer, flush it
-        if !audio_buf.is_empty() && metaint == 0 {
-            let mut c = cache.lock().await;
-            c.push(&audio_buf);
-            if let Some(tx) = PROXY_TX.get() {
-                let _ = tx.send(std::mem::take(&mut audio_buf));
-            } else {
-                audio_buf.clear();
+            eprintln!("[GOAMP] Radio {}: {}", self.station.name, error);
+            let never_played = *self.head.borrow() == StreamHead::Waiting;
+            failures += 1;
+            if never_played || failures > MAX_RETRIES {
+                self.fail(error);
+                return;
             }
+            tokio::time::sleep(std::time::Duration::from_secs(failures)).await;
         }
     }
 
-    eprintln!("[GOAMP] Radio stream stopped");
-    Ok(())
+    fn fail(&self, error: String) {
+        if self
+            .current
+            .compare_exchange(self.run, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            self.head.send_replace(StreamHead::Failed(error));
+            let _ = self.audio.send((self.run, Arc::default()));
+        }
+    }
+
+    async fn connect(&self) -> Result<(&'static str, reqwest::Response), String> {
+        let client = reqwest::Client::builder()
+            .user_agent("GOAMP/1.0")
+            // A station plays for hours: only connecting and silence have a limit.
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut url = if self.station.url_resolved.is_empty() {
+            self.station.url.clone()
+        } else {
+            self.station.url_resolved.clone()
+        };
+        // The address may be a playlist file that holds the stream's address.
+        for _ in 0..3 {
+            let resp = client
+                .get(&url)
+                .header("Icy-MetaData", "1")
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(|e| e.to_string())?;
+            let kind = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_lowercase();
+            if kind.contains("mpegurl") || kind.contains("scpls") {
+                let text = resp.text().await.map_err(|e| e.to_string())?;
+                url = address_in_playlist(&text).ok_or("unsupported radio stream: HLS")?;
+                continue;
+            }
+            if kind.starts_with("text/") {
+                return Err("unsupported radio stream: a web page".into());
+            }
+            return Ok((audio_type(&kind, &self.station.codec), resp));
+        }
+        Err("unsupported radio stream: a playlist inside a playlist".into())
+    }
+
+    /// Keeps audio and hands it to the player. Under one lock: a new listener
+    /// takes the kept start and then the live stream, nothing lost or doubled.
+    async fn emit_audio(&self, data: Vec<u8>) {
+        let mut cache = self.cache.lock().await;
+        if !data.is_empty() && self.is_on() {
+            cache.push(&data);
+            let _ = self.audio.send((self.run, Arc::new(data)));
+        }
+    }
+
+    async fn set_title(&self, title: String) {
+        let mut now = self.current_title.lock().await;
+        if *now == title || !self.is_on() {
+            return;
+        }
+        *now = title.clone();
+        self.cache.lock().await.mark_track(title.clone());
+        let _ = self.app.emit(
+            "radio-track-change",
+            RadioNowPlaying {
+                title,
+                station_name: self.station.name.clone(),
+                station_uuid: self.station.stationuuid.clone(),
+            },
+        );
+    }
+
+    async fn pump(&self, resp: reqwest::Response, failures: &mut u64) -> Result<(), String> {
+        use futures_util::StreamExt;
+        let metaint: usize = resp
+            .headers()
+            .get("icy-metaint")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let mut icy = IcyReader::new(metaint);
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| e.to_string())?;
+            if !self.is_on() {
+                break;
+            }
+            *failures = 0;
+            for part in icy.read(&chunk) {
+                match part {
+                    IcyPart::Audio(data) => self.emit_audio(data).await,
+                    IcyPart::Title(title) => self.set_title(title).await,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum IcyPart {
+    Audio(Vec<u8>),
+    Title(String),
+}
+
+/// Takes the track names out of a stream: after every `metaint` bytes of audio
+/// comes a length byte and that many 16-byte blocks of text.
+struct IcyReader {
+    metaint: usize,
+    audio_left: usize,
+    /// Text still to come, once its length is known.
+    meta_left: Option<usize>,
+    meta: Vec<u8>,
+}
+
+impl IcyReader {
+    fn new(metaint: usize) -> Self {
+        Self {
+            metaint,
+            audio_left: metaint,
+            meta_left: None,
+            meta: Vec::new(),
+        }
+    }
+
+    fn read(&mut self, mut data: &[u8]) -> Vec<IcyPart> {
+        if self.metaint == 0 {
+            return vec![IcyPart::Audio(data.to_vec())];
+        }
+        let mut parts = Vec::new();
+        while !data.is_empty() {
+            if self.audio_left > 0 {
+                let (audio, rest) = data.split_at(self.audio_left.min(data.len()));
+                parts.push(IcyPart::Audio(audio.to_vec()));
+                self.audio_left -= audio.len();
+                data = rest;
+                continue;
+            }
+            let left = match self.meta_left {
+                Some(n) => n,
+                None => {
+                    let n = data[0] as usize * 16;
+                    data = &data[1..];
+                    n
+                }
+            };
+            let (text, rest) = data.split_at(left.min(data.len()));
+            self.meta.extend_from_slice(text);
+            data = rest;
+            if text.len() < left {
+                self.meta_left = Some(left - text.len());
+                continue;
+            }
+            if let Some(title) = parse_stream_title(&String::from_utf8_lossy(&self.meta)) {
+                parts.push(IcyPart::Title(title));
+            }
+            self.meta.clear();
+            self.meta_left = None;
+            self.audio_left = self.metaint;
+        }
+        parts
+    }
 }
 
 fn parse_stream_title(meta: &str) -> Option<String> {
@@ -784,89 +885,96 @@ fn parse_stream_title(meta: &str) -> Option<String> {
 
 // ─── Local proxy HTTP server ───
 
-use std::sync::OnceLock;
-use tokio::sync::broadcast;
-
-static PROXY_TX: OnceLock<broadcast::Sender<Vec<u8>>> = OnceLock::new();
+/// Audio a new listener gets at once.
+const START_SECS: f64 = 5.0;
+/// How long a listener waits for the station to answer.
+const HEAD_WAIT: std::time::Duration = std::time::Duration::from_secs(40);
 
 async fn start_proxy_server<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<u16, String> {
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::TcpListener;
-
-    let (tx, _) = broadcast::channel::<Vec<u8>>(256);
-    let _ = PROXY_TX.set(tx.clone());
-
-    // Bind to random available port
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-
-    eprintln!("[GOAMP] Radio proxy listening on port {}", port);
-
     tokio::spawn(async move {
         loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
-            };
-
-            let tx_clone = tx.clone();
-            let app_clone = app.clone();
-
-            tokio::spawn(async move {
-                // Read HTTP request (we only need to consume it)
-                let mut req_buf = [0u8; 4096];
-                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut req_buf).await;
-
-                // Get content type from current station
-                let content_type = {
-                    let state = app_clone.state::<RadioStreamState>();
-                    let station = state.station.lock().await;
-                    station
-                        .as_ref()
-                        .map(|s| match s.codec.to_lowercase().as_str() {
-                            "aac" | "aac+" => "audio/aac",
-                            "ogg" => "audio/ogg",
-                            "flac" => "audio/flac",
-                            _ => "audio/mpeg",
-                        })
-                        .unwrap_or("audio/mpeg")
-                        .to_string()
-                };
-
-                // Send HTTP response headers
-                let headers = format!(
-                    "HTTP/1.1 200 OK\r\n\
-                     Content-Type: {}\r\n\
-                     Cache-Control: no-cache\r\n\
-                     Connection: close\r\n\
-                     Access-Control-Allow-Origin: *\r\n\
-                     \r\n",
-                    content_type
-                );
-
-                if socket.write_all(headers.as_bytes()).await.is_err() {
-                    return;
-                }
-
-                let mut rx = tx_clone.subscribe();
-                loop {
-                    match rx.recv().await {
-                        Ok(data) => {
-                            if socket.write_all(&data).await.is_err() {
-                                break;
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(_) => break,
-                    }
-                }
-            });
+            if let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(serve_listener(socket, app.clone()));
+            }
         }
     });
-
     Ok(port)
+}
+
+/// Sends the station on air to one listener, until it stops or changes.
+async fn serve_listener<R: tauri::Runtime>(
+    mut socket: tokio::net::TcpStream,
+    app: tauri::AppHandle<R>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // The request itself does not matter, it only has to be read.
+    let mut request = [0u8; 4096];
+    let _ = socket.read(&mut request).await;
+
+    let state = app.state::<RadioStreamState>();
+    let run = state.current.load(Ordering::SeqCst);
+    let mut head = state.head.subscribe();
+    let answer = tokio::time::timeout(HEAD_WAIT, head.wait_for(|h| *h != StreamHead::Waiting))
+        .await
+        .map(|r| r.map(|h| h.clone()));
+    let kind = match answer {
+        Ok(Ok(StreamHead::Ready(kind))) => kind,
+        other => {
+            let why = match other {
+                Ok(Ok(StreamHead::Failed(e))) => e,
+                _ => "timed out".to_string(),
+            };
+            let _ = socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain; charset=utf-8\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\
+                         Access-Control-Allow-Origin: *\r\n\r\n{}",
+                        why.len(),
+                        why
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            return;
+        }
+    };
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-cache\r\n\
+         Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+    );
+    if socket.write_all(headers.as_bytes()).await.is_err() {
+        return;
+    }
+    let bitrate = state.station.lock().await.as_ref().map_or(0, |s| s.bitrate);
+    let (mut audio, start) = {
+        let cache = state.cache.lock().await;
+        // What already came in, so sound starts without a wait.
+        (
+            state.audio.subscribe(),
+            cache.extract_last_secs(START_SECS, bitrate),
+        )
+    };
+    if state.current.load(Ordering::SeqCst) != run || socket.write_all(&start).await.is_err() {
+        return;
+    }
+    loop {
+        match audio.recv().await {
+            Ok((r, data)) if r == run && !data.is_empty() => {
+                if socket.write_all(&data).await.is_err() {
+                    return;
+                }
+            }
+            // Something still on its way from the station before.
+            Ok((r, _)) if r < run => continue,
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+            _ => return,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -885,6 +993,168 @@ mod tests {
             parse_stream_title("StreamTitle='Hello World';"),
             Some("Hello World".to_string())
         );
+    }
+
+    #[test]
+    fn icy_reader_splits_audio_and_titles_across_chunks() {
+        let mut stream = b"abcd".to_vec();
+        let text = b"StreamTitle='A - B';";
+        stream.push(2);
+        stream.extend_from_slice(text);
+        stream.resize(4 + 1 + 32, 0);
+        stream.extend_from_slice(b"efgh");
+        stream.push(0);
+        stream.extend_from_slice(b"ij");
+        // However the network cuts it, the same comes out.
+        for size in [1, 3, 7, 64] {
+            let mut icy = IcyReader::new(4);
+            let mut audio = Vec::new();
+            let mut titles = Vec::new();
+            for chunk in stream.chunks(size) {
+                for part in icy.read(chunk) {
+                    match part {
+                        IcyPart::Audio(d) => audio.extend(d),
+                        IcyPart::Title(t) => titles.push(t),
+                    }
+                }
+            }
+            assert_eq!(audio, b"abcdefghij", "chunks of {size}");
+            assert_eq!(titles, ["A - B"], "chunks of {size}");
+        }
+    }
+
+    #[test]
+    fn audio_type_trusts_the_answer_then_the_catalog() {
+        assert_eq!(audio_type("audio/aacp", "MP3"), "audio/aac");
+        assert_eq!(audio_type("application/octet-stream", "AAC+"), "audio/aac");
+        assert_eq!(audio_type("audio/mpeg", ""), "audio/mpeg");
+        assert_eq!(audio_type("application/ogg", ""), "audio/ogg");
+        assert_eq!(audio_type("", ""), "audio/mpeg");
+    }
+
+    #[test]
+    fn finds_the_stream_in_playlist_files() {
+        assert_eq!(
+            address_in_playlist("[playlist]\nFile1=http://a.example/live\nTitle1=A").as_deref(),
+            Some("http://a.example/live")
+        );
+        assert_eq!(
+            address_in_playlist("#EXTM3U\nhttps://b.example/s.mp3\n").as_deref(),
+            Some("https://b.example/s.mp3")
+        );
+        assert_eq!(
+            address_in_playlist("#EXTM3U\n#EXT-X-VERSION:3\nhttp://c.example/1.ts"),
+            None
+        );
+    }
+
+    fn station(url: &str) -> String {
+        serde_json::json!({
+            "stationuuid": url, "name": "Test", "url": url, "url_resolved": "", "homepage": "",
+            "favicon": "", "tags": "", "country": "", "countrycode": "", "language": "",
+            "codec": "", "bitrate": 0, "votes": 0, "clickcount": 0
+        })
+        .to_string()
+    }
+
+    /// A station that sends `byte` forever, or hangs up after `pieces`.
+    async fn fake_station(byte: u8, pieces: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let _ = s.read(&mut [0u8; 2048]).await;
+                    let _ = s
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/aacp\r\nConnection: close\r\n\r\n")
+                        .await;
+                    for _ in 0..pieces {
+                        if s.write_all(&[byte; 100]).await.is_err() {
+                            return;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                });
+            }
+        });
+        format!("http://{addr}/")
+    }
+
+    fn radio_app() -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        app.manage(RadioStreamState::new());
+        app
+    }
+
+    #[test]
+    fn switching_stations_never_mixes_them() {
+        tauri::async_runtime::block_on(async {
+            let app = radio_app();
+            let one = fake_station(1, usize::MAX).await;
+            let two = fake_station(2, usize::MAX).await;
+            let url = radio_play(app.handle().clone(), station(&one))
+                .await
+                .unwrap();
+            let mut old = reqwest::get(&url).await.unwrap();
+            assert_eq!(old.headers()["content-type"], "audio/aac");
+            assert!(old.chunk().await.unwrap().unwrap().iter().all(|b| *b == 1));
+
+            let url = radio_play(app.handle().clone(), station(&two))
+                .await
+                .unwrap();
+            let mut new = reqwest::get(&url).await.unwrap();
+            let mut got = 0;
+            while got < 2000 {
+                let c = new.chunk().await.unwrap().unwrap();
+                assert!(c.iter().all(|b| *b == 2));
+                got += c.len();
+            }
+            // The listener of the first station is let go, and heard only it.
+            while let Ok(Some(c)) = old.chunk().await {
+                assert!(c.iter().all(|b| *b == 1));
+            }
+            radio_stop(app.handle().clone()).await.unwrap();
+            while let Ok(Some(_)) = new.chunk().await {}
+        });
+    }
+
+    #[test]
+    fn reconnects_when_the_station_hangs_up() {
+        tauri::async_runtime::block_on(async {
+            let app = radio_app();
+            let st = fake_station(1, 5).await;
+            let url = radio_play(app.handle().clone(), station(&st))
+                .await
+                .unwrap();
+            let mut r = reqwest::get(&url).await.unwrap();
+            let mut got = 0;
+            // More than one connection gives.
+            while got < 900 {
+                got += r.chunk().await.unwrap().unwrap().len();
+            }
+            radio_stop(app.handle().clone()).await.unwrap();
+        });
+    }
+
+    #[test]
+    fn a_dead_station_is_reported_at_once() {
+        tauri::async_runtime::block_on(async {
+            let app = radio_app();
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let dead = format!("http://{}/", l.local_addr().unwrap());
+            drop(l);
+            let url = radio_play(app.handle().clone(), station(&dead))
+                .await
+                .unwrap();
+            let r = reqwest::get(&url).await.unwrap();
+            assert_eq!(r.status(), 502);
+            assert!(!r.text().await.unwrap().is_empty());
+            assert!(radio_now_playing(app.handle().clone())
+                .await
+                .unwrap()
+                .is_none());
+        });
     }
 
     #[test]
