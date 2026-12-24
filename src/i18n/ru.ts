@@ -181,7 +181,7 @@ export const ru: Record<string, string> = {
   'No presets match {q}': 'Нет пресетов по запросу «{q}»',
   'Choose a preset…': 'Выбрать пресет…',
   'Random preset': 'Случайный пресет',
-  'Change presets with the music': 'Менять пресеты под музыку',
+  'Change presets every 15 seconds': 'Менять пресеты каждые 15 секунд',
   'Full screen': 'Во весь экран',
   'Close the visualizer': 'Закрыть визуализатор',
   'Visualizer Presets': 'Пресеты визуализатора',

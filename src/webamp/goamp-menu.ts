@@ -326,7 +326,7 @@ function visualizerItems(): MenuItem[] {
   return [
     { label: t("Choose a preset…"), shortcut: "Ctrl+Shift+M", action: () => { if (!isVisualizerPanelOpen()) toggleVisualizerPanel(); }, section: t("Visualizer") },
     { label: t("Random preset"), action: () => randomPreset() },
-    { label: t("Change presets with the music"), checked: arePresetsCycling(), action: () => togglePresetCycling() },
+    { label: t("Change presets every 15 seconds"), checked: arePresetsCycling(), action: () => togglePresetCycling() },
     { label: "", action: () => {}, separator: true },
     { label: t("Full screen"), action: () => milkdropFullscreen(), desktopOnly: true },
     { label: t("Close the visualizer"), shortcut: "Ctrl+M", action: () => toggleMilkdrop() },

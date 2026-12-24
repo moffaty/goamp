@@ -101,7 +101,7 @@ test('right click on the visualizer picks a preset, shown at once without music'
   await expect(milk.locator('canvas')).toBeVisible()
   await milk.locator('canvas').click({ button: 'right' })
   const menu = page.locator('#goamp-context-menu')
-  await expect(menu.getByText('Change presets with the music')).toBeVisible()
+  await expect(menu.getByText('Change presets every 15 seconds')).toBeVisible()
   await expect(menu.getByText('Internet Radio')).toHaveCount(0)
   await menu.getByText('Choose a preset…').click()
 
