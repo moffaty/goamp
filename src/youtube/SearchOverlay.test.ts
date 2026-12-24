@@ -170,8 +170,8 @@ describe("SearchOverlay", () => {
       expect(document.querySelectorAll(".yt-result-row").length).toBe(2);
     });
     const status = document.getElementById("yt-search-status")!;
-    expect(status.textContent).toContain("2 tracks");
-    expect(status.textContent).toContain("16m"); // 939s → round(15.65m) = 16m
+    expect(status.textContent).toContain("Tracks: 2");
+    expect(status.textContent).toContain("16 min"); // 939s → round(15.65m) = 16m
     expect(status.textContent).toContain("Queue all");
   });
 

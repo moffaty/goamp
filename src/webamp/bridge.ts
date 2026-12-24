@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { moodName } from "../i18n/moods";
 import { moodService } from "../recommendations/mood-service";
 
@@ -46,7 +47,7 @@ export async function renderMoodTabs(): Promise<void> {
     addBtn.id = "mood-tab-add";
     addBtn.style.cssText =
       "padding: 1px 6px; cursor: pointer; color: #444; border: 1px solid #222; background: #111;";
-    addBtn.textContent = "+ add";
+    addBtn.textContent = `+ ${t("add")}`;
     addBtn.addEventListener("click", () => promptCreateMood());
     moodTabsEl!.appendChild(addBtn);
   };
@@ -63,7 +64,7 @@ export async function renderMoodTabs(): Promise<void> {
 }
 
 function promptCreateMood(): void {
-  const name = window.prompt("Mood name:");
+  const name = window.prompt(t("Mood name"));
   if (!name?.trim()) return;
   moodService.createMood(name.trim()).then(() => renderMoodTabs());
 }

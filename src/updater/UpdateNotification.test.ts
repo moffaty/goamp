@@ -129,7 +129,7 @@ describe("UpdateNotification", () => {
     $("update-install")!.click();
     await flush();
     await flush();
-    expect($("update-msg")!.textContent).toBe("Update failed: disk full");
+    expect($("update-msg")!.textContent).toBe("Update failed: Not enough space on the disk");
     expect(($("update-install") as HTMLButtonElement).disabled).toBe(false);
     expect(pendingUpdateVersion()).toBe("0.1.2");
     err.mockRestore();

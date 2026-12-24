@@ -127,11 +127,11 @@ async function load(): Promise<void> {
 
   if (!track) {
     if (trackLine) trackLine.textContent = ''
-    showMessage('Nothing is playing')
+    showMessage(t('Nothing is playing'))
     return
   }
   if (trackLine) trackLine.textContent = track.artist ? `${track.artist} — ${track.title}` : track.title
-  showMessage('Looking up lyrics', 'info')
+  showMessage(t('Looking up lyrics'), 'info')
 
   let lyrics: Lyrics
   try {
@@ -153,11 +153,11 @@ async function load(): Promise<void> {
     tick()
   } else if (lyrics.plain) {
     box.innerHTML = `<div class="gr-lyrics-plain">${escapeHtml(lyrics.plain)}</div>`
-    showMessage('Not synced to the music', 'muted')
+    showMessage(t('Not synced to the music'), 'muted')
   } else if (lyrics.instrumental) {
-    showMessage('Instrumental')
+    showMessage(t('Instrumental'))
   } else {
-    showMessage('No lyrics found')
+    showMessage(t('No lyrics found'))
   }
 }
 

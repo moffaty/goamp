@@ -21,6 +21,19 @@ export function errorReason(e: unknown): string {
   const s = raw.toLowerCase()
   if (!s) return t('Something went wrong')
   if (s.includes('no golden for command')) return t('Not available in the browser demo')
+  // yt-dlp's reasons, before the general ones: its text often holds both.
+  if (/not a bot|confirm your age|age-restricted|login required|sign in to/.test(s)) {
+    return t('YouTube asks to sign in. Add cookies.txt in Settings → YouTube')
+  }
+  if (/in your country|geo.?restrict/.test(s)) return t('This is not available in your country')
+  if (/video unavailable|private video|has been removed|no longer available|members-only/.test(s)) {
+    return t('This video is not available: it is private or was removed')
+  }
+  if (/unsupported url|is not a valid url/.test(s)) return t('GOAMP cannot open this link')
+  if (/no tracks found/.test(s)) return t('No tracks found by this link')
+  if (/no space left|disk full|not enough space/.test(s)) return t('Not enough space on the disk')
+  if (/permission denied|access is denied|os error (5|13)\b/.test(s)) return t('No access to this file or folder')
+  if (/no such file|cannot find the (file|path)|not a directory|os error [23]\b/.test(s)) return t('The file or folder is not there any more')
   if (/timed? ?out|timeout/.test(s)) return t('The server took too long to answer')
   if (/\b429\b|too many requests/.test(s)) return t('Too many requests. Try again in a minute')
   if (/(status|http)[^0-9]{0,12}5\d\d\b|\b5\d\d (internal|bad gateway|service unavailable|gateway)/.test(s)) {
@@ -34,6 +47,8 @@ export function errorReason(e: unknown): string {
   if (/error decoding response body|expected value at|invalid type:|missing field/.test(s)) {
     return t('The server sent an answer GOAMP does not understand')
   }
+  // The rest of yt-dlp's output is meant for developers; the log has it.
+  if (/yt-dlp|download failed/.test(s)) return t('Could not get this from the site. Try again later')
   return raw
 }
 

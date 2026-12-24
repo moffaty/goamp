@@ -57,8 +57,8 @@ export function showUpdateWindow(): void {
   panel.setAttribute("aria-label", t("Update available"));
   const current = (update as { currentVersion?: string }).currentVersion;
   win.body.innerHTML = `
-    <div id="update-text" class="gr-lcd gr-lcd-big">GOAMP ${escape(update.version)} is ready</div>
-    ${current ? `<span class="gr-meta">You have ${escape(current)}</span>` : ""}
+    <div id="update-text" class="gr-lcd gr-lcd-big">${escape(t("GOAMP {v} is ready", { v: update.version }))}</div>
+    ${current ? `<span class="gr-meta">${escape(t("You have {v}", { v: current }))}</span>` : ""}
     <div id="update-msg" class="gr-msg" role="status"></div>
     <div class="gr-row-inline">
       <button id="update-install" type="button" class="gr-btn gr-btn--primary gr-grow">${t("Update and restart")}</button>
@@ -101,27 +101,27 @@ async function install(update: Update): Promise<void> {
   let total = 0;
   let done = 0;
   try {
-    setText("Downloading");
+    setText(t("Downloading"));
     await update.download((event) => {
       if (event.event === "Started") total = event.data.contentLength ?? 0;
       else if (event.event === "Progress") {
         done += event.data.chunkLength;
-        if (total > 0) setText(`Downloading ${Math.min(100, Math.round((done / total) * 100))}%`);
-      } else if (event.event === "Finished") setText("Installing");
+        if (total > 0) setText(`${t("Downloading")} ${Math.min(100, Math.round((done / total) * 100))}%`);
+      } else if (event.event === "Finished") setText(t("Installing"));
     });
     // A running goamp-node.exe locks its file and the Windows installer
     // stops with "Error opening file for writing".
     await invoke("node_stop").catch(() => {});
-    setText("Installing");
+    setText(t("Installing"));
     // On Windows the installer takes over and closes the app here.
     await update.install();
-    setText("Restarting");
+    setText(t("Restarting"));
     await relaunch();
   } catch (e) {
     installing = false;
     if (installBtn) installBtn.disabled = false;
     if (laterBtn) laterBtn.disabled = false;
-    setText(`Update failed: ${errorText(e)}`, "error");
+    setText(t("Update failed: {v}", { v: errorText(e) }), "error");
     console.error("[GOAMP] Update failed:", e);
   }
 }
