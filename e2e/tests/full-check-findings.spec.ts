@@ -179,3 +179,31 @@ test('windows and the playlist are monospaced, and the skin font is one switch a
   await expect(page.locator('#main-window')).toBeVisible()
   expect(await font('#playlist-window')).not.toMatch(/monospace/)
 })
+
+test.describe('on Windows', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140' })
+  test('full screen takes the app window along, over the taskbar', async ({ page }) => {
+    await start(page)
+    const calls = () => page.evaluate(() => (window as any).__E2E_CALLS__?.filter((c: any) => c.command === 'window:fullscreen').map((c: any) => c.args.on))
+    await page.keyboard.press('Control+m')
+    await page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas').dblclick()
+    await expect.poll(calls).toEqual([true])
+    await page.evaluate(() => document.exitFullscreen())
+    await expect.poll(calls).toEqual([true, false])
+  })
+})
+
+test('a second playlist link says that the first is still being imported', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as any).__E2E_OVERRIDES__ = { ...(window as any).__E2E_OVERRIDES__ }
+  })
+  await start(page)
+  await page.keyboard.press('Control+y')
+  const input = page.locator('#yt-search-input')
+  await input.fill('https://music.yandex.ru/album/3389007')
+  // Two presses at once: the first import has not answered yet.
+  await input.evaluate((e) => {
+    for (let i = 0; i < 2; i++) e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  await expect(page.getByText('Another playlist is still being imported')).toBeVisible()
+})

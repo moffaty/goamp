@@ -229,6 +229,7 @@ export const ru: Record<string, string> = {
   "Disconnected": "Отключено",
   "Error: {v}": "Ошибка: {v}",
   "Fetching the playlist": "Загружаю плейлист",
+  "Another playlist is still being imported. Open this link when it is done": "Ещё импортируется другой плейлист. Откройте эту ссылку, когда он закончится",
   "Imported {n} tracks into {name}": "Импортировано треков в «{name}»: {n}",
   "Connecting to {name}": "Подключаюсь к «{name}»",
   "{name} is off the air: {v}": "«{name}» больше не в эфире: {v}",

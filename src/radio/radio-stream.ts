@@ -18,6 +18,8 @@ const LIVE_EDGE = 2
 export interface RadioStream {
   /** What goes into the playlist entry. */
   url: string
+  /** The format, when the stream can be opened again from it; else null. */
+  type: string | null
 }
 
 export interface StreamDeps {
@@ -27,7 +29,7 @@ export interface StreamDeps {
   onLeft(): void
   /** The station went away for good, or could not be started again. */
   onLost(error: unknown): void
-  /** Playing again after another track. */
+  /** Playing again after another track or a restart. */
   onBack(): void
 }
 
@@ -55,15 +57,25 @@ export function liveJump(position: number, buffered: Pick<TimeRanges, 'length' |
 
 /** Connects to a station. Fails when it does not answer, so nothing is queued. */
 export async function openRadioStream(deps: StreamDeps): Promise<RadioStream> {
-  let abort = new AbortController()
+  const abort = new AbortController()
   const address = await deps.start()
-  let ready: Response | null = await open(address, abort.signal)
+  const ready = await open(address, abort.signal)
   const type = mseType(ready.headers.get('Content-Type'))
   if (!type) {
     abort.abort()
-    return { url: address }
+    return { url: address, type: null }
   }
+  return { url: streamUrl(deps, type, { ready, abort }), type }
+}
 
+/** An address for a station from the last launch: it connects once played. */
+export function reviveRadioStream(deps: StreamDeps, type: string): string | null {
+  return mseType(type) ? streamUrl(deps, type) : null
+}
+
+function streamUrl(deps: StreamDeps, type: string, first?: { ready: Response; abort: AbortController }): string {
+  let ready = first?.ready ?? null
+  let abort = first?.abort ?? new AbortController()
   const source = new MediaSource()
   let audio: HTMLMediaElement | null = null
 
@@ -123,6 +135,13 @@ export async function openRadioStream(deps: StreamDeps): Promise<RadioStream> {
     if (to !== null) el.currentTime = to
   }
 
+  /** A track is loaded without playing at the start: nobody listens yet. */
+  const played = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      if (!audio?.paused) return resolve()
+      audio.addEventListener('play', () => resolve(), { once: true, signal })
+    })
+
   let opened = 0
   source.addEventListener('sourceopen', () => {
     const mine = ++opened
@@ -132,10 +151,15 @@ export async function openRadioStream(deps: StreamDeps): Promise<RadioStream> {
       try {
         // The first time the station already answers. Later the player came
         // back to this entry, and the station has to be put on air again.
-        const response = ready ?? (await open(await deps.start(), signal))
+        let response = ready
         ready = null
-        if (signal.aborted) return
-        if (mine > 1) deps.onBack()
+        if (!response) {
+          await played(signal)
+          if (signal.aborted) return
+          response = await open(await deps.start(), signal)
+          if (signal.aborted) return
+          deps.onBack()
+        }
         await pump(response, signal)
       } catch (e) {
         if (signal.aborted) return
@@ -157,7 +181,7 @@ export async function openRadioStream(deps: StreamDeps): Promise<RadioStream> {
     audio = el
     el.addEventListener('play', goLive)
   })
-  return { url }
+  return url
 }
 
 /** Streams by address, each told which <audio> plays it. */

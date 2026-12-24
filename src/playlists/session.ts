@@ -8,6 +8,7 @@ import type { TrackInput } from '../services/interfaces'
 import { logEvent } from '../lib/event-log'
 import { videoIdFromUrl } from '../sponsorblock/skip'
 import { chapterOfEntry, restoreChapter, type Chapter } from '../youtube/chapters'
+import { savedStation, stationUrl } from '../radio/radio-queue'
 import { savedTrackUrl } from './track-url'
 
 const INDEX_KEY = 'goamp:session-index'
@@ -20,7 +21,7 @@ interface Store {
   subscribe(cb: () => void): () => void
 }
 
-/** Files opened from memory and local radio streams are gone after a restart. */
+/** Files opened from memory are gone after a restart, and so are radio streams: see `savedStation`. */
 function survivesRestart(url: string): boolean {
   return url !== '' && !/^(blob|data):/i.test(url) && !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(url)
 }
@@ -51,7 +52,8 @@ export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInp
   for (const id of state?.playlist?.trackOrder ?? []) {
     const track = state.tracks?.[id]
     const url = String(track?.url ?? '')
-    if (!survivesRestart(url)) continue
+    const station = savedStation(url)
+    if (!station && !survivesRestart(url)) continue
     const video = videoIdFromUrl(url)
     if (video && skip.has(video)) continue
     const part = chapterOfEntry(id)
@@ -59,8 +61,8 @@ export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInp
       title: track.title ?? track.defaultName ?? '',
       artist: track.artist ?? '',
       duration: Number(track.duration) || 0,
-      source: video ? 'youtube' : 'local',
-      source_id: part ? `${url}#goamp-part=${part.start}-${part.end}` : url,
+      source: station ? 'radio' : video ? 'youtube' : 'local',
+      source_id: station ? station : part ? `${url}#goamp-part=${part.start}-${part.end}` : url,
     })
     if (id === state.playlist.currentTrack) index = tracks.length - 1
   }
@@ -76,12 +78,17 @@ export function saveSessionNow(): Promise<void> {
 
 async function restore(webamp: Webamp, store: Store, playlists: PlaylistService): Promise<void> {
   // Sessions saved by 0.1.2 and older also hold the hint of an empty player.
-  const saved = (await playlists.loadSession()).filter((s) => !/^(blob|data):/i.test(s.source_id))
+  const index = Number(localStorage.getItem(INDEX_KEY) ?? 0)
+  const rows = (await playlists.loadSession()).filter((s) => !/^(blob|data):/i.test(s.source_id))
+  const urls = rows.map((s) =>
+    s.source === 'radio' ? stationUrl(s.source_id) : savedTrackUrl(s.source, s.source_id.replace(PART, '')),
+  )
+  const saved = rows.filter((_, i) => urls[i] !== null)
   if (saved.length === 0) return
   store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
   webamp.appendTracks(
     saved.map((s) => ({
-      url: savedTrackUrl(s.source, s.source_id.replace(PART, '')),
+      url: urls[rows.indexOf(s)]!,
       duration: s.duration,
       metaData: { artist: s.artist, title: s.title },
     })) as any,
@@ -92,8 +99,7 @@ async function restore(webamp: Webamp, store: Store, playlists: PlaylistService)
     const part = partOf(s.source_id)
     if (part && order[i] != null) restoreChapter(order[i], { ...part, title: s.title })
   })
-  const index = Number(localStorage.getItem(INDEX_KEY) ?? 0)
-  store.dispatch({ type: 'BUFFER_TRACK', id: order[index] ?? order[0] })
+  store.dispatch({ type: 'BUFFER_TRACK', id: order[saved.indexOf(rows[index]!)] ?? order[0] })
 }
 
 /** Brings the last queue back, then keeps saving it. Returns a stop function. */

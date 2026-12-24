@@ -530,9 +530,10 @@ async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
     if bytes.is_empty() {
         return None;
     }
-    let dest = dest_base.with_extension("opus");
-    fs::write(&dest, &bytes).ok()?;
-    Some(dest.to_string_lossy().to_string())
+    let work = WorkDir::new(dest_base.parent()?).ok()?;
+    let file = work.0.join("track.opus");
+    fs::write(&file, &bytes).ok()?;
+    publish(&file, dest_base).ok()
 }
 
 /// Download a track's audio to the OS Downloads folder as `Artist - Title.ext`.
@@ -630,64 +631,16 @@ pub async fn extract_audio_url<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     url: String,
 ) -> Result<String, String> {
-    let cache = cache_dir(&app);
     // Use URL hash as filename
-    let hash = format!("{:x}", fnv_hash(&url));
-    let out_template = cache.join(&hash);
-
-    // Check if already cached
-    for ext in &["opus", "m4a", "mp3", "webm", "ogg"] {
-        let path = out_template.with_extension(ext);
-        if path.exists() {
-            return Ok(path.to_string_lossy().to_string());
-        }
+    let base = cache_dir(&app).join(format!("{:x}", fnv_hash(&url)));
+    if let Some(path) = find_cached_file(&base) {
+        return Ok(path);
     }
-
     // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&content_id("soundcloud", &url), &out_template).await {
+    if let Some(p) = node_fetch(&content_id("soundcloud", &url), &base).await {
         return Ok(p);
     }
-
-    // Try with -x first
-    let out_arg = format!("{}.%(ext)s", out_template.display());
-    let mut args: Vec<String> = cookies_args(&app);
-    args.extend([
-        url.clone(),
-        "-x".to_string(),
-        "--audio-format".to_string(),
-        "opus".to_string(),
-        "-o".to_string(),
-        out_arg.clone(),
-        "--no-warnings".to_string(),
-    ]);
-    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let output = run_ytdlp(&app, &arg_refs).await?;
-
-    if output.status.success() {
-        if let Some(path) = find_cached_file(&out_template) {
-            return Ok(path);
-        }
-    }
-
-    // Fallback: download bestaudio without conversion
-    let mut args2: Vec<String> = cookies_args(&app);
-    args2.extend([
-        url,
-        "-f".to_string(),
-        "bestaudio".to_string(),
-        "-o".to_string(),
-        out_arg,
-        "--no-warnings".to_string(),
-    ]);
-    let arg_refs2: Vec<&str> = args2.iter().map(|s| s.as_str()).collect();
-    let output = run_ytdlp(&app, &arg_refs2).await?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("download failed: {}", stderr));
-    }
-
-    find_cached_file(&out_template).ok_or_else(|| "file not found after download".into())
+    download_to_cache(&app, url, &base, &[]).await
 }
 
 fn fnv_hash(input: &str) -> u64 {
@@ -699,27 +652,86 @@ fn fnv_hash(input: &str) -> u64 {
     hash
 }
 
+/// Formats a cached track may be in, in the order they are looked for.
+const CACHED_EXTS: [&str; 8] = ["opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "mp4"];
+
 fn find_cached_file(base: &std::path::Path) -> Option<String> {
-    for ext in &["opus", "m4a", "mp3", "webm", "ogg", "wav"] {
-        let path = base.with_extension(ext);
-        if path.exists() {
-            return Some(path.to_string_lossy().to_string());
-        }
-    }
-    None
+    CACHED_EXTS
+        .iter()
+        .map(|ext| base.with_extension(ext))
+        .find(|p| p.exists())
+        .map(|p| p.to_string_lossy().to_string())
 }
 
 /// Return the path of an already-downloaded audio file for `video_id`, if any.
 /// Used by the goamp-audio:// streaming protocol for its instant-cache path.
 pub fn cached_audio_path(app: &tauri::AppHandle, video_id: &str) -> Option<String> {
-    let cache = cache_dir(app);
-    for ext in &["opus", "m4a", "webm", "ogg", "mp3", "wav"] {
-        let p = cache.join(format!("{}.{}", video_id, ext));
-        if p.exists() {
-            return Some(p.to_string_lossy().to_string());
-        }
+    find_cached_file(&cache_dir(app).join(video_id))
+}
+
+/// Puts a finished file into the cache in one step: the player looks there at
+/// any moment and must never find half a file.
+fn publish(finished: &std::path::Path, base: &std::path::Path) -> Result<String, String> {
+    if let Some(path) = find_cached_file(base) {
+        return Ok(path); // another download of the same track was faster
     }
-    None
+    let ext = finished
+        .extension()
+        .and_then(|e| e.to_str())
+        .ok_or("downloaded file has no extension")?;
+    let dest = base.with_extension(ext);
+    fs::rename(finished, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+/// A folder of its own for one download, removed with everything in it.
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn new(cache: &std::path::Path) -> Result<Self, String> {
+        let dir = cache
+            .join("unfinished")
+            .join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Downloads the sound of `url` into the cache as `base.<ext>`, in the format
+/// it is stored in: nothing is converted, so a track that is already playing
+/// from the network goes on from the file byte for byte.
+async fn download_to_cache<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    url: String,
+    base: &std::path::Path,
+    extra: &[&str],
+) -> Result<String, String> {
+    let work = WorkDir::new(&cache_dir(app))?;
+    let track = work.0.join("track");
+    let mut args: Vec<String> = cookies_args(app);
+    args.extend([
+        url,
+        "-f".to_string(),
+        "bestaudio/best".to_string(),
+        "-o".to_string(),
+        format!("{}.%(ext)s", track.display()),
+        "--no-warnings".to_string(),
+    ]);
+    args.extend(extra.iter().map(|a| a.to_string()));
+    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let output = run_ytdlp(app, &arg_refs).await?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("download failed: {}", stderr));
+    }
+    let finished = find_cached_file(&track).ok_or("file not found after download")?;
+    publish(std::path::Path::new(&finished), base)
 }
 
 #[tauri::command]
@@ -727,106 +739,16 @@ pub async fn extract_audio<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     video_id: String,
 ) -> Result<String, String> {
-    let cache = cache_dir(&app);
-    eprintln!(
-        "[GOAMP] extract_audio: video_id={}, cache={}",
-        video_id,
-        cache.display()
-    );
-
-    // Return cached file if exists (any format)
-    for ext in &["opus", "m4a", "webm", "ogg", "mp3", "wav"] {
-        let p = cache.join(format!("{}.{}", video_id, ext));
-        if p.exists() {
-            eprintln!("[GOAMP] cache hit: {}", p.display());
-            return Ok(p.to_string_lossy().to_string());
-        }
+    let base = cache_dir(&app).join(&video_id);
+    if let Some(path) = find_cached_file(&base) {
+        return Ok(path);
     }
-
     // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&content_id("youtube", &video_id), &cache.join(&video_id)).await {
+    if let Some(p) = node_fetch(&content_id("youtube", &video_id), &base).await {
         return Ok(p);
     }
-
-    let out_template = cache.join(format!("{}.%(ext)s", video_id));
-    let out_template_str = out_template.to_string_lossy().to_string();
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
-
-    // Try with audio extraction (needs ffmpeg)
-    let mut args: Vec<String> = cookies_args(&app);
-    args.extend([
-        "-x".to_string(),
-        "--audio-format".to_string(),
-        "opus".to_string(),
-        "--audio-quality".to_string(),
-        "5".to_string(),
-        "-o".to_string(),
-        out_template_str.clone(),
-        "--no-playlist".to_string(),
-        "--no-warnings".to_string(),
-        url.clone(),
-    ]);
-    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let output = run_ytdlp(&app, &arg_refs).await?;
-
-    // If -x failed (no ffmpeg), try downloading best audio directly
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!(
-            "[GOAMP] extract with -x failed, trying direct download: {}",
-            stderr
-        );
-
-        let mut args2: Vec<String> = cookies_args(&app);
-        args2.extend([
-            "-f".to_string(),
-            "bestaudio".to_string(),
-            "-o".to_string(),
-            out_template_str,
-            "--no-playlist".to_string(),
-            "--no-warnings".to_string(),
-            url,
-        ]);
-        let arg_refs2: Vec<&str> = args2.iter().map(|s| s.as_str()).collect();
-        let output2 = run_ytdlp(&app, &arg_refs2).await?;
-
-        if !output2.status.success() {
-            let stderr2 = String::from_utf8_lossy(&output2.stderr);
-            return Err(format!("yt-dlp extract error: {}", stderr2));
-        }
-    }
-
-    // Find the downloaded file
-    for ext in &["opus", "m4a", "webm", "ogg", "mp3", "wav"] {
-        let p = cache.join(format!("{}.{}", video_id, ext));
-        if p.exists() {
-            eprintln!("[GOAMP] downloaded: {}", p.display());
-            return Ok(p.to_string_lossy().to_string());
-        }
-    }
-
-    // List what's actually in cache dir for debugging
-    if let Ok(entries) = fs::read_dir(&cache) {
-        let files: Vec<String> = entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().to_string();
-                if name.starts_with(&video_id) {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        eprintln!("[GOAMP] files matching video_id in cache: {:?}", files);
-
-        if let Some(name) = files.first() {
-            let p = cache.join(name);
-            return Ok(p.to_string_lossy().to_string());
-        }
-    }
-
-    Err("Audio file not found after extraction".into())
+    download_to_cache(&app, url, &base, &["--no-playlist", "--fixup", "never"]).await
 }
 
 /// Extract a directly streamable audio URL WITHOUT downloading the file.
@@ -1175,6 +1097,30 @@ mod tests {
         assert_eq!(sanitize_filename("", ""), "track");
         // Only-illegal input collapses to the fallback, never empty.
         assert_eq!(sanitize_filename("///", "***"), "track");
+    }
+
+    #[test]
+    fn a_track_appears_in_the_cache_only_when_it_is_whole() {
+        let cache = std::env::temp_dir().join(format!("goamp-cache-{}", uuid::Uuid::new_v4()));
+        let base = cache.join("dQw4w9WgXcQ");
+        let work = WorkDir::new(&cache).unwrap();
+        let file = work.0.join("track.webm");
+        fs::write(&file, b"whole").unwrap();
+        assert_eq!(find_cached_file(&base), None);
+
+        let path = publish(&file, &base).unwrap();
+        assert!(path.ends_with("dQw4w9WgXcQ.webm"));
+        assert_eq!(fs::read(&path).unwrap(), b"whole");
+
+        // A second download of the same track leaves the first file alone.
+        let late = work.0.join("track.m4a");
+        fs::write(&late, b"late").unwrap();
+        assert_eq!(publish(&late, &base).unwrap(), path);
+
+        let dir = work.0.clone();
+        drop(work);
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&cache);
     }
 
     #[test]

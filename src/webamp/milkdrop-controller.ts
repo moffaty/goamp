@@ -1,5 +1,7 @@
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { PlayerStore } from '../player/PlayerStore'
 import { showStatus } from '../features/autoplay/autoplay-status'
+import { logEvent } from '../lib/event-log'
 import { t } from '../i18n'
 import { initPresetSwitch } from './preset-switch'
 import { initVisualizerIdle } from './visualizer-idle'
@@ -14,6 +16,7 @@ export function initMilkdropController(store: PlayerStore): void {
   initPresetSwitch(store)
   store.subscribe(checkFullscreen)
   document.addEventListener('fullscreenerror', leaveFailedFullscreen)
+  document.addEventListener('fullscreenchange', coverTaskbar)
   // Until full screen opens or is refused, the big picture stays inside its window.
   const style = document.createElement('style')
   style.textContent = '#webamp .gen-window:not(.goamp-skin-window) .gen-middle-center { overflow: hidden; }'
@@ -42,6 +45,17 @@ function leaveFailedFullscreen(): void {
   if (!_store?.isMilkdropFullscreen() || document.fullscreenElement) return
   _store.setMilkdropFullscreen(false)
   showStatus(t('Full screen did not open'))
+}
+
+/**
+ * On Windows a page's full screen only fills the app's window, and that one
+ * leaves the taskbar visible: the window has to go full screen as well.
+ */
+function coverTaskbar(): void {
+  if (!/Windows/.test(navigator.userAgent)) return
+  getCurrentWindow()
+    .setFullscreen(!!document.fullscreenElement)
+    .catch((error) => logEvent('error', 'window.fullscreen', { error }))
 }
 
 /** Whether an element belongs to the visualizer's window. */

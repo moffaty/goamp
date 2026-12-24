@@ -1,3 +1,4 @@
+import { showStatus } from "../features/autoplay/autoplay-status";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { playNext, playNow as playInQueue } from "../player/play-next";
 import { trackNames } from "../player/track-names";
@@ -264,7 +265,10 @@ async function doSearch(query: string) {
 let linkImport = false;
 async function doPlaylistLink(url: string, status: HTMLElement, results: HTMLElement) {
   // A second Enter would make a second playlist.
-  if (linkImport) return;
+  if (linkImport) {
+    showStatus(t("Another playlist is still being imported. Open this link when it is done"));
+    return;
+  }
   linkImport = true;
   setTone(status, "");
   results.innerHTML = "";

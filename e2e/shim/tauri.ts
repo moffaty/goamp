@@ -183,6 +183,7 @@ const windowCall = (command: string) => async () => void calls.push({ command })
 const noopWindow = {
   hide: windowCall('window:hide'),
   minimize: windowCall('window:minimize'),
+  setFullscreen: async (on: boolean) => void calls.push({ command: 'window:fullscreen', args: { on } }),
   setAlwaysOnTop: async () => {},
   setAlwaysOnBottom: async () => {},
   setIgnoreCursorEvents: async () => {},

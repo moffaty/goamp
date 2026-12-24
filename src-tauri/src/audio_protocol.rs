@@ -36,6 +36,8 @@ struct CachedUrl {
 /// Resolved direct CDN URLs — avoids re-running yt-dlp for every Range request.
 static URL_CACHE: Lazy<Mutex<HashMap<String, CachedUrl>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+/// Full sizes of the tracks streamed from the network, by video id.
+static STREAMED: Lazy<Mutex<HashMap<String, u64>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 /// Video ids whose background cache download is already in progress.
 static CACHING: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 
@@ -64,21 +66,62 @@ async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<
     }
 
     // 1. Fast path — a background download already cached the full file.
+    let streamed = STREAMED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&video_id)
+        .copied();
     if let Some(path) = crate::commands::youtube::cached_audio_path(app, &video_id) {
-        return serve_file(&path, range);
+        let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if file_fits(parse_range(range).0, streamed, len) {
+            return serve_file(&path, range);
+        }
     }
 
-    // 2. Resolve the direct CDN URL (in-memory cached; yt-dlp -g with retry).
-    let cdn = match resolve_url(app, &video_id).await {
-        Ok(u) => u,
-        Err(e) => return err(502, &format!("resolve failed: {e}")),
-    };
+    // A link may have expired or been refused: the second try gets a new one.
+    let mut last = err(502, "no answer");
+    for _ in 0..2 {
+        // 2. Resolve the direct CDN URL (in-memory cached; yt-dlp -g with retry).
+        let cdn = match resolve_url(app, &video_id).await {
+            Ok(u) => u,
+            Err(e) => return err(502, &format!("resolve failed: {e}")),
+        };
 
-    // 3. Kick off a one-off background download for future instant playback.
-    spawn_background_cache(app, &video_id);
+        // 3. Kick off a one-off background download for future instant playback.
+        spawn_background_cache(app, &video_id);
 
-    // Stream the requested range straight from googlevideo.
-    proxy_range(&cdn, range).await
+        // Stream the requested range straight from googlevideo.
+        last = proxy_range(&cdn, range).await;
+        if last.status().is_success() {
+            if let Some(total) = total_of(header_str(last.headers().get("content-range"))) {
+                STREAMED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(video_id, total);
+            }
+            return last;
+        }
+        if last.status().as_u16() == 416 {
+            return last;
+        }
+        URL_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&video_id);
+    }
+    last
+}
+
+/// Whether a request may be answered from the cached file. The player takes a
+/// file whose size changes on the way for a broken one, so what began as a
+/// stream goes on from a file only if the two are the same length.
+fn file_fits(start: u64, streamed: Option<u64>, file_len: u64) -> bool {
+    start == 0 || streamed.is_none_or(|total| total == file_len)
+}
+
+/// The full size out of `Content-Range: bytes 0-99/1234`.
+fn total_of(content_range: Option<String>) -> Option<u64> {
+    content_range?.rsplit('/').next()?.trim().parse().ok()
 }
 
 /// yt-dlp -g with an in-memory URL cache and one retry.
@@ -284,4 +327,24 @@ fn err(status: u16, msg: &str) -> Response<Cow<'static, [u8]>> {
                 .body(Cow::Owned(Vec::new()))
                 .expect("static empty response")
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_goes_on_from_the_file_only_when_they_are_the_same() {
+        assert!(file_fits(0, Some(10), 20)); // starts over: any file will do
+        assert!(file_fits(5, None, 20)); // played from the file all along
+        assert!(file_fits(5, Some(20), 20));
+        assert!(!file_fits(5, Some(10), 20));
+    }
+
+    #[test]
+    fn reads_the_full_size() {
+        assert_eq!(total_of(Some("bytes 0-99/1234".into())), Some(1234));
+        assert_eq!(total_of(Some("bytes 0-99/*".into())), None);
+        assert_eq!(total_of(None), None);
+    }
 }
