@@ -22,7 +22,10 @@ test('the Library panel lists, searches and plays tracks', async ({ page }) => {
 
   await list.getByText('Angel').click()
   await expect(page.locator('#playlist-window')).toContainText('Massive Attack - Angel')
-  await expect(page.locator('#playlist-window')).toContainText('GOAMP')
+  // The next pick joins the queue instead of replacing it.
+  await list.getByText('Roads').click()
+  await expect(page.locator('#playlist-window')).toContainText('Portishead - Roads')
+  await expect(page.locator('#playlist-window')).toContainText('Massive Attack - Angel')
 
   await page.screenshot({ path: 'e2e/artifacts/library-panel.png', fullPage: true })
 })

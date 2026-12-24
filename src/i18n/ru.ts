@@ -479,4 +479,7 @@ export const ru: Record<string, string> = {
   "Share": "Делиться",
   "Enable": "Включить",
   "Find this track": "Найти этот трек",
+  "Import by link": "Импорт по ссылке",
+  "Open the playlist": "Открыть плейлист",
+  "This site protects its music, so GOAMP cannot play it. Playlist links from Spotify and Yandex Music do work": "Этот сайт защищает музыку от копирования, поэтому GOAMP не может её играть. Ссылки на плейлисты Spotify и Яндекс Музыки работают",
 }

@@ -12,6 +12,7 @@ vi.mock("@tauri-apps/api/window", () => ({
     setAlwaysOnTop: vi.fn(() => Promise.resolve()),
     setAlwaysOnBottom: vi.fn(() => Promise.resolve()),
     setIgnoreCursorEvents: vi.fn(() => Promise.resolve()),
+    innerPosition: vi.fn(() => Promise.resolve({ x: 0, y: 0 })),
     outerPosition: vi.fn(() => Promise.resolve({ x: 0, y: 0 })),
     innerSize: vi.fn(() => Promise.resolve({ width: 275, height: 464 })),
     listen: vi.fn(() => Promise.resolve(() => {})),

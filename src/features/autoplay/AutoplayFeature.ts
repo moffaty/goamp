@@ -10,6 +10,7 @@ import { RecommendationService } from '../../services/RecommendationService'
 import { YouTubeSource } from '../../sources/youtube/YouTubeSource'
 import { getSleepTimer } from '../../audio/sleep-timer'
 import { chapterOfEntry } from '../../youtube/chapters'
+import { trackNames } from '../../player/track-names'
 import { t } from '../../i18n'
 import { hideAutoplayStatus, showAutoplayStatus } from './autoplay-status'
 import {
@@ -132,6 +133,8 @@ export class AutoplayFeature implements IFeature {
   private waiting = false
   /** Which of the user's tracks the pool was built from. */
   private poolFor = ''
+  /** The user's tracks the similar ones in the queue were picked for. */
+  private pickedFor = new Set<number>()
   /** Next of the user's tracks to look for similar music from. */
   private seedCursor = 0
   /** Last seen queue state, to react only when it changes. */
@@ -426,13 +429,19 @@ export class AutoplayFeature implements IFeature {
       // The user added tracks behind the similar ones: theirs come first.
       const ahead = this.upcoming() ?? []
       const firstOurs = ahead.findIndex((id) => this.isOurs(id))
-      if (firstOurs >= 0 && ahead.slice(firstOurs).some((id) => !this.isOurs(id))) this.dropUpcoming()
+      const behind = firstOurs >= 0 && ahead.slice(firstOurs).some((id) => !this.isOurs(id))
+      // Or they picked something else to play: what follows should be like it.
+      // (Songs split from a long video are not a new pick.)
+      const newPick =
+        firstOurs >= 0 && this.pickedFor.size > 0 &&
+        this.userRun().some((id) => !this.pickedFor.has(id) && !chapterOfEntry(id))
+      if (behind || newPick) this.dropUpcoming()
       void this.maybeRefill()
     })
   }
 
   private atEnd(id: number): boolean {
-    const end = chapterOfEntry(id)?.end ?? Number(this.state()?.tracks[id]?.duration ?? 0)
+    const end = Number(this.state()?.tracks[id]?.duration ?? 0)
     return end > 0 && this.lastPos >= end - 3
   }
 
@@ -483,6 +492,7 @@ export class AutoplayFeature implements IFeature {
         return
       }
 
+      this.pickedFor = new Set(this.userRun())
       const added = this.appendAll(ready)
       if (this.waiting && added.length > 0) {
         this.waiting = false
@@ -646,7 +656,7 @@ export class AutoplayFeature implements IFeature {
       seeds.map((s) => ({
         url: convertFileSrc(s.videoId, 'goampaudio'),
         duration: s.duration,
-        metaData: { artist: s.artist, title: s.title },
+        metaData: trackNames(s.artist, s.title),
       })),
     )
     const added = (this.state()?.playlist.trackOrder ?? []).filter((id) => !before.has(id))

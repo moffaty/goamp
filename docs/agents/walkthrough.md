@@ -61,7 +61,12 @@ from the walk. In a build, or ask a person to:
 - [ ] a YouTube search result starts within a few seconds
 - [ ] a real playlist import (YouTube, Spotify or Yandex Music) plays
 - [ ] a library folder with real files; M3U import and export
-- [ ] a long YouTube video with chapters splits into songs
+- [ ] a long YouTube video with chapters splits into songs: each has its own
+      length, the next one starts by itself, seeking stays inside the song
+- [ ] a music video with talking in it (kJQP7kiw5Fk) skips to the music and
+      says so
+- [ ] the ✕ of every window works by its very edge, the player maximized
+- [ ] the player opens where it was left
 - [ ] title and cover in the system media panel; media keys
 - [ ] no internet: search and radio say so
 - [ ] an update from the previous version installs

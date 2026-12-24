@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }))
 
-import { allNumbered, chapterTags, initChapters, shouldSplit, MIN_SPLIT_SECONDS, setChaptersEnabled } from './chapters'
+import { allNumbered, chapterTags, initChapters, shouldSplit, MIN_SPLIT_SECONDS, setChaptersEnabled, wholeVideoOfEntry } from './chapters'
 
 describe('chapterTags', () => {
   it('splits "Artist - Song" and drops track numbers', () => {
@@ -56,12 +56,16 @@ describe('initChapters', () => {
           state.tracks[a.id] = { id: a.id, url: a.url, duration: a.duration }
           state.playlist.trackOrder.splice(a.atIndex, 0, a.id)
         }
+        if (a.type === 'SET_MEDIA_DURATION') state.tracks[a.id].duration = a.duration
         if (a.type === 'SET_MEDIA_TAGS') Object.assign(state.tracks[a.id], { artist: a.artist, title: a.title })
       }),
     }
-    const webamp = { store, seekForward: vi.fn(), nextTrack: vi.fn() }
+    // The file as the <audio> element sees it.
+    const file = { at: 0, seekToTime: vi.fn((s: number) => { file.at = s }) }
+    const media = { timeElapsed: () => file.at, duration: () => 5040, seekToTime: file.seekToTime }
+    const webamp = { store, media, nextTrack: vi.fn() }
     const tick = () => subs.forEach((s) => s())
-    return { state, store, webamp, tick }
+    return { state, store, webamp, media, file, tick }
   }
 
   const CHAPTERS = [
@@ -82,11 +86,13 @@ describe('initChapters', () => {
     expect(w.state.playlist.trackOrder).toHaveLength(2)
     const second = w.state.playlist.trackOrder[1]
     expect(w.state.tracks[1].title).toBe('Robot Rock / Oh Yeah')
-    expect(w.state.tracks[second]).toMatchObject({ title: 'Touch It / Technologic', artist: 'Daft Punk', duration: 5040 })
+    expect(w.state.tracks[second]).toMatchObject({ title: 'Touch It / Technologic', artist: 'Daft Punk', duration: 330 })
+    expect(w.state.tracks[1].duration).toBe(387)
+    expect(wholeVideoOfEntry(1)).toMatchObject({ title: 'Alive 2007', duration: 5040 })
 
-    w.state.media.timeElapsed = 10
+    w.file.at = 10
     w.tick()
-    w.state.media.timeElapsed = 386.9
+    w.file.at = 386.9
     w.tick()
     expect(w.webamp.nextTrack).toHaveBeenCalledTimes(1)
 
@@ -95,17 +101,44 @@ describe('initChapters', () => {
     w.state.playlist.currentTrack = second
     w.tick()
     w.tick()
-    expect(w.webamp.seekForward).not.toHaveBeenCalled()
-    expect(w.webamp.nextTrack).toHaveBeenCalledTimes(1)
-    w.state.media.timeElapsed = 0
+    expect(w.file.seekToTime).not.toHaveBeenCalled()
+    expect(w.media.timeElapsed()).toBe(0)
+    w.file.at = 0
     w.tick()
-    expect(w.webamp.seekForward).toHaveBeenCalledWith(387)
-    // Once the jump lands it stops seeking.
-    w.state.media.timeElapsed = 387.2
+    expect(w.file.seekToTime).toHaveBeenCalledWith(387)
+
+    // From here on it looks like a file of its own.
+    w.file.at = 400
     w.tick()
-    w.state.media.timeElapsed = 390
-    w.tick()
-    expect(w.webamp.seekForward).toHaveBeenCalledTimes(1)
+    expect(w.media.timeElapsed()).toBe(13)
+    expect(w.media.duration()).toBe(330)
+    w.media.seekToTime(100)
+    expect(w.file.at).toBe(487)
+    w.media.seekToTime(9999)
+    expect(w.file.at).toBe(717)
+  })
+
+  it('plays the song again, not the start of the video, after Stop', async () => {
+    invoke.mockResolvedValue(CHAPTERS)
+    vi.useFakeTimers()
+    try {
+      const w = fakeWebamp()
+      initChapters(w.webamp as any)
+      w.state.playlist.currentTrack = 1
+      w.tick()
+      await Promise.resolve()
+      await Promise.resolve()
+      w.state.playlist.currentTrack = w.state.playlist.trackOrder[1]
+      w.tick()
+      w.tick()
+      expect(w.file.at).toBe(387)
+      vi.advanceTimersByTime(5000)
+      w.file.at = 0 // Stop, then Play
+      w.tick()
+      expect(w.file.at).toBe(387)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('leaves the video whole when splitting is off', async () => {

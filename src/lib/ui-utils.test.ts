@@ -168,6 +168,20 @@ describe("wireDismiss", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("one Escape closes only the window in front", () => {
+    document.body.innerHTML = `<div id="a" style="z-index:5"></div><div id="b" style="z-index:9"></div>`;
+    const closed: string[] = [];
+    for (const id of ["a", "b"]) {
+      const el = document.getElementById(id)!;
+      wireDismiss(el, () => { closed.push(id); el.style.display = "none"; });
+    }
+    const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    esc();
+    expect(closed).toEqual(["b"]);
+    esc();
+    expect(closed).toEqual(["b", "a"]);
+  });
+
   it("closes on Escape only while open", () => {
     const { panel, close } = setup();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));

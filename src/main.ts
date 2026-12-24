@@ -29,6 +29,8 @@ import { initLyrics } from './lyrics/LyricsPanel'
 import { initSponsorBlock } from './sponsorblock/skip'
 import { initChapters } from './youtube/chapters'
 import { initSkins } from './skins/SkinsPanel'
+import { HINT_URL, initHintTrack } from './player/hint-track'
+import { initPlayerPosition } from './webamp/player-position'
 import { t } from './i18n'
 
 // Install error handlers FIRST so any failure below is visible (no devtools in prod).
@@ -45,16 +47,14 @@ try {
     initialTracks: [
       {
         metaData: { artist: 'GOAMP', title: t('Ctrl+Y to search, Ctrl+O to open a folder') },
-        // ponytail: 44-byte silent WAV. An empty url makes webamp's <audio>
-        // raise MEDIA_ERR_SRC_NOT_SUPPORTED on every cold start; a valid
-        // zero-sample source keeps the placeholder row without the error.
-        url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=',
+        url: HINT_URL,
         duration: 0,
       },
     ],
     __butterchurnOptions: getButterchurnOptions(),
   } as any)
   applyEqLayout(webamp, eqOpen)
+  initHintTrack(webamp)
 
   const transport = new TauriTransport()
   const renderer = new WebampRenderer(webamp)
@@ -83,6 +83,7 @@ try {
     installTouchShim()
   } else if (webampEl) {
     applyPixelSnap(webampEl)
+    initPlayerPosition(webamp)
   }
 
   // First run: after the session restore, so a restored playlist skips it.

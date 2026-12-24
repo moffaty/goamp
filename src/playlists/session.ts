@@ -37,8 +37,7 @@ function autoplayVideos(): Set<string> {
 }
 
 /** The queue as it is saved, and the place of the current track in it. */
-export function queueOf(state: any): { tracks: TrackInput[]; index: number } {
-  const skip = autoplayVideos()
+export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInput[]; index: number } {
   const tracks: TrackInput[] = []
   let index = -1
   let lastWhole: object | null = null
@@ -54,7 +53,7 @@ export function queueOf(state: any): { tracks: TrackInput[]; index: number } {
       tracks.push({
         title: whole?.title ?? track.title ?? track.defaultName ?? '',
         artist: whole?.artist ?? track.artist ?? '',
-        duration: Number(track.duration) || 0,
+        duration: whole?.duration ?? (Number(track.duration) || 0),
         source: video ? 'youtube' : 'local',
         source_id: url,
       })
@@ -73,7 +72,8 @@ export function saveSessionNow(): Promise<void> {
 }
 
 async function restore(webamp: Webamp, store: Store, playlists: PlaylistService): Promise<void> {
-  const saved = await playlists.loadSession()
+  // Sessions saved by 0.1.2 and older also hold the hint of an empty player.
+  const saved = (await playlists.loadSession()).filter((s) => !/^(blob|data):/i.test(s.source_id))
   if (saved.length === 0) return
   store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
   webamp.appendTracks(

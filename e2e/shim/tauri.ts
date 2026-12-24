@@ -187,6 +187,7 @@ const noopWindow = {
   setAlwaysOnBottom: async () => {},
   setIgnoreCursorEvents: async () => {},
   outerPosition: async () => ({ x: 0, y: 0 }),
+  innerPosition: async () => ({ x: 0, y: 0 }),
   innerSize: async () => ({ width: 275, height: 464 }),
   listen: async () => () => {},
   destroy: () => {},

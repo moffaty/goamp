@@ -92,10 +92,16 @@ function setTags(store: Store, id: number, artist: string, title: string) {
 const chapterOf = new Map<number, Chapter>()
 
 /** Playlist entry id → the video it was split from; one object per split. */
-const wholeOf = new Map<number, { artist: string; title: string }>()
+const wholeOf = new Map<number, WholeVideo>()
+
+export interface WholeVideo {
+  artist: string
+  title: string
+  duration: number
+}
 
 /** The video a chapter entry belongs to, as it was named before the split. */
-export function wholeVideoOfEntry(id: number): { artist: string; title: string } | undefined {
+export function wholeVideoOfEntry(id: number): WholeVideo | undefined {
   return wholeOf.get(id)
 }
 
@@ -104,20 +110,53 @@ export function chapterOfEntry(id: number): Chapter | undefined {
   return chapterOf.get(id)
 }
 
+/** Webamp's player of the one file that is loaded. */
+interface Media {
+  timeElapsed(): number
+  duration(): number
+  seekToTime(seconds: number): void
+}
+
 /** Watch Webamp's player: split long videos and play chapters. */
 export function initChapters(webamp: Webamp): () => void {
-  const store = (webamp as unknown as { store?: Store }).store
-  if (!store) return () => {}
+  const { store, media } = webamp as unknown as { store?: Store; media?: Media }
+  if (!store || !media) return () => {}
 
   chapterOf.clear()
   wholeOf.clear()
   const asked = new Set<string>()
   let current: number | null = null
-  let sought = false
   let lastSeek = 0
   /** The new entry's file has started over: positions are its own now. */
   let restarted = false
   let leaving = false
+
+  // While a chapter plays, the player counts from its start and is as long as
+  // the chapter. The clock, the seek bar, lyrics, the system panel and the
+  // sleep timer then all work as for a separate file.
+  const file = {
+    timeElapsed: media.timeElapsed.bind(media),
+    duration: media.duration.bind(media),
+    seekToTime: media.seekToTime.bind(media),
+  }
+  const playing = () => {
+    const id = store.getState()?.playlist?.currentTrack
+    return id == null ? undefined : chapterOf.get(id)
+  }
+  const lengthOf = (ch: Chapter) => ch.end - ch.start
+  media.timeElapsed = () => {
+    const ch = playing()
+    if (!ch) return file.timeElapsed()
+    return restarted ? Math.max(0, file.timeElapsed() - ch.start) : 0
+  }
+  media.duration = () => {
+    const ch = playing()
+    return ch && file.duration() > 0 ? lengthOf(ch) : file.duration()
+  }
+  media.seekToTime = (seconds) => {
+    const ch = playing()
+    file.seekToTime(ch ? ch.start + Math.min(Math.max(0, seconds), lengthOf(ch)) : seconds)
+  }
 
   const split = (id: number, track: Track, chapters: Chapter[]) => {
     const state = store.getState()
@@ -125,7 +164,7 @@ export function initChapters(webamp: Webamp): () => void {
     if (at < 0 || chapterOf.has(id)) return
     const videoArtist = String(track.artist ?? '').trim() || 'YouTube'
     const numbered = allNumbered(chapters)
-    const whole = { artist: String(track.artist ?? ''), title: String(track.title ?? track.defaultName ?? '') }
+    const whole = { artist: String(track.artist ?? ''), title: String(track.title ?? track.defaultName ?? ''), duration: Number(track.duration) || 0 }
     chapters.forEach((ch, i) => {
       const { artist, title } = chapterTags(ch.title, videoArtist, numbered)
       let entry = id
@@ -136,16 +175,15 @@ export function initChapters(webamp: Webamp): () => void {
           id: entry,
           url: track.url,
           defaultName: `${artist} - ${title}`,
-          // The whole file's length: Webamp seeks by a share of it.
-          duration: track.duration ?? null,
+          duration: lengthOf(ch),
           atIndex: at + i,
         })
       }
       setTags(store, entry, artist, title)
+      store.dispatch({ type: 'SET_MEDIA_DURATION', id: entry, duration: lengthOf(ch) })
       chapterOf.set(entry, ch)
       wholeOf.set(entry, whole)
     })
-    sought = false
     // The file is already playing from its start: no reload to wait for.
     restarted = true
   }
@@ -156,7 +194,6 @@ export function initChapters(webamp: Webamp): () => void {
     const track: Track | null = id != null ? state?.tracks?.[id] : null
     if (id !== current) {
       current = id
-      sought = false
       lastSeek = 0
       restarted = false
       leaving = false
@@ -178,21 +215,19 @@ export function initChapters(webamp: Webamp): () => void {
 
     const ch = id != null ? chapterOf.get(id) : undefined
     if (!ch || state?.media?.status !== 'PLAYING') return
-    const pos = Number(state.media.timeElapsed ?? 0)
+    const pos = file.timeElapsed()
     // Right after a switch the position is still the previous entry's,
     // often the same file: wait for this one to start over.
     if (!restarted) {
       if (pos >= 1) return
       restarted = true
     }
-    // Started from the top of the file: jump to the chapter's start. The
-    // file may still be loading, so try again until the jump lands.
-    if (!sought) {
-      if (ch.start <= 1 || pos >= ch.start - 1) {
-        sought = true
-      } else if (Date.now() - lastSeek > 500) {
+    // The file starts from its top, also after Stop and Play: jump to the
+    // chapter's start. It may still be loading, so try until the jump lands.
+    if (pos < ch.start - 1) {
+      if (file.duration() > 0 && Date.now() - lastSeek > 500) {
         lastSeek = Date.now()
-        webamp.seekForward(ch.start - pos)
+        file.seekToTime(ch.start)
       }
       return
     }

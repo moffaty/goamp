@@ -30,6 +30,8 @@ vi.mock("../lib/ui-utils", () => ({
     bg: "#1d2439", fg: "#2a3555", text: "#00ff00", accent: "#ffcc00", textBg: "#0a0e1a",
   })),
   escapeHtml: vi.fn((s: string) => s),
+  closesOnEscape: vi.fn(),
+  isFrontWindow: vi.fn(() => true),
   formatDuration: vi.fn((s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`),
 }));
 
@@ -192,12 +194,16 @@ describe("SearchOverlay", () => {
     vi.mocked(searchYoutube).mockResolvedValue([
       { id: "dQw4w9WgXcQ", title: "Song A", channel: "Artist A", duration: 200, thumbnail: "", source: "youtube", webpage_url: "", genre: "" },
     ]);
-    const setTracksToPlay = vi.fn();
-    mod.initSearchOverlay({ setTracksToPlay } as any);
+    const dispatch = vi.fn();
+    const store = { dispatch, getState: () => ({ playlist: { trackOrder: [1, 2], currentTrack: 1 } }) };
+    mod.initSearchOverlay({ store } as any);
     mod.openSearch("song");
     await vi.waitFor(() => expect(document.querySelectorAll(".yt-result-row")).toHaveLength(1));
     (document.querySelector(".yt-result-row") as HTMLElement).click();
-    await vi.waitFor(() => expect(setTracksToPlay).toHaveBeenCalled());
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "PLAY_TRACK" })));
+    // The queue stays: the track goes in right after the current one.
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "ADD_TRACK_FROM_URL", atIndex: 1 }));
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "REMOVE_ALL_TRACKS" }));
     expect(extractAudio).not.toHaveBeenCalled();
   });
 

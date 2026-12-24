@@ -33,6 +33,21 @@ function ensureEl(): HTMLElement {
   return el
 }
 
+/** Under the player's windows, or over them when there is no room below. */
+function placeByPlayer(e: HTMLElement): void {
+  const boxes = ['main-window', 'equalizer-window', 'playlist-window']
+    .map((id) => document.getElementById(id)?.getBoundingClientRect())
+    .filter((r): r is DOMRect => !!r && r.width > 0)
+  if (boxes.length === 0) return
+  const main = boxes[0]!
+  const under = Math.max(...boxes.map((r) => r.bottom)) + 4
+  const over = Math.min(...boxes.map((r) => r.top)) - e.offsetHeight - 4
+  const top = under + e.offsetHeight <= window.innerHeight ? under : Math.max(4, over)
+  e.style.bottom = 'auto'
+  e.style.top = `${Math.round(top)}px`
+  e.style.left = `${Math.round(Math.max(4, Math.min(main.left, window.innerWidth - e.offsetWidth - 4)))}px`
+}
+
 /**
  * Show an autoplay status message. `sticky` keeps it visible (e.g. while a
  * refill is in progress); otherwise it auto-hides after a few seconds.
@@ -46,6 +61,7 @@ export function showStatus(text: string, sticky = false): void {
   const e = ensureEl()
   e.textContent = text
   e.style.display = 'block'
+  placeByPlayer(e)
   if (hideTimer) {
     clearTimeout(hideTimer)
     hideTimer = null

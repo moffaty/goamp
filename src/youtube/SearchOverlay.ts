@@ -1,5 +1,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { playNext } from "../player/play-next";
+import { playNext, playNow as playInQueue } from "../player/play-next";
+import { trackNames } from "../player/track-names";
+import { isExternalPlaylist } from "./external-import";
+import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 import {
   searchYoutube,
   extractAudio,
@@ -52,7 +55,10 @@ export function initSearchOverlay(webamp: Webamp) {
       if (e.key !== "Escape") return;
       // The track menu first, then the window it belongs to.
       if (closeCtxMenu()) e.stopImmediatePropagation();
-      else if (!document.querySelector("#goamp-context-menu, .goamp-ask")) closeOverlay();
+      else if (overlay && isFrontWindow(overlay) && !document.querySelector("#goamp-context-menu, .goamp-ask")) {
+        e.stopImmediatePropagation();
+        closeOverlay();
+      }
     }, true);
   }
   webampRef = webamp;
@@ -99,6 +105,7 @@ function openOverlay() {
     bodyClass: "gr-body--flush",
   });
   overlay = win.panel;
+  closesOnEscape(overlay);
   // Restore last source
   const savedSource = localStorage.getItem("goamp_search_source") as SearchSource | null;
   if (savedSource === "youtube" || savedSource === "soundcloud") {
@@ -227,6 +234,9 @@ async function doSearch(query: string) {
   if (!status || !results) return;
 
   // A pasted link loads that track, album or playlist from whatever site it is on.
+  if (isExternalPlaylist(currentQuery)) {
+    return doPlaylistLink(currentQuery, status, results);
+  }
   if (isLinkUrl(currentQuery)) {
     return doImport(currentQuery, status, results);
   }
@@ -248,6 +258,42 @@ async function doSearch(query: string) {
   } catch (e) {
     status.textContent = "";
     showLoadError(results, { what: t("Search failed"), error: e, context: "youtube_search", retry: () => void doSearch(query) });
+  }
+}
+
+/** A Spotify or Yandex Music link: its tracks become a GOAMP playlist. */
+let linkImport = false;
+async function doPlaylistLink(url: string, status: HTMLElement, results: HTMLElement) {
+  // A second Enter would make a second playlist.
+  if (linkImport) return;
+  linkImport = true;
+  setTone(status, "");
+  results.innerHTML = "";
+  allResults = [];
+  document.getElementById("yt-pagination")?.remove();
+  try {
+    // Loaded here: the Playlists window is not needed for a search.
+    const { importByLink } = await import("./import-link");
+    const r = await importByLink(url, (text) => setTone(status, text));
+    setTone(status, r.message, r.playlistId ? "ok" : "error");
+    track("playlist_import", { source: "link" });
+    if (!r.playlistId) return;
+    const id = r.playlistId;
+    const open = document.createElement("button");
+    open.className = "gr-btn gr-btn--primary";
+    open.style.margin = "8px";
+    open.textContent = t("Open the playlist");
+    open.addEventListener("click", async () => {
+      const { showPlaylist } = await import("../playlists/PlaylistPanel");
+      closeOverlay();
+      await showPlaylist(id);
+    });
+    results.replaceChildren(open);
+  } catch (e) {
+    status.textContent = "";
+    showLoadError(results, { what: t("Could not open the link"), error: e, context: "playlist_link", retry: () => void doSearch(url) });
+  } finally {
+    linkImport = false;
   }
 }
 
@@ -302,7 +348,7 @@ async function queueAll(items: YoutubeResult[], status: HTMLElement) {
         url = convertFileSrc(await extractForItem(item)); // eager cache file
       }
       webampRef?.appendTracks([
-        { metaData: { artist: item.channel, title: item.title }, url, duration: item.duration },
+        { metaData: trackNames(item.channel, item.title), url, duration: item.duration },
       ]);
     } catch (e) {
       failed++;
@@ -729,7 +775,7 @@ async function playNextItem(item: YoutubeResult) {
   const status = document.getElementById("yt-search-status");
   try {
     const url = await urlForItem(item);
-    playNext(webampRef, { url, duration: item.duration, metaData: { artist: item.channel, title: item.title } });
+    playNext(webampRef, { url, duration: item.duration, metaData: trackNames(item.channel, item.title) });
     if (status) status.textContent = t("Plays next: {title}", { title: item.title });
     track("youtube_play_next", { source: item.source });
   } catch (e) {
@@ -747,10 +793,7 @@ async function addToWebampQueue(item: YoutubeResult) {
     if (webampRef) {
       webampRef.appendTracks([
         {
-          metaData: {
-            artist: item.channel,
-            title: item.title,
-          },
+          metaData: trackNames(item.channel, item.title),
           url,
           duration: item.duration,
         },
@@ -773,18 +816,8 @@ async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
   try {
     const url = await urlForItem(item);
 
-    if (webampRef) {
-      webampRef.setTracksToPlay([
-        {
-          metaData: {
-            artist: item.channel,
-            title: item.title,
-          },
-          url,
-          duration: item.duration,
-        },
-      ]);
-    }
+    // Next to what is playing: a search must not wipe the queue.
+    playInQueue(webampRef, { url, duration: item.duration, metaData: trackNames(item.channel, item.title) });
 
     track("youtube_play", { source: item.source });
 
