@@ -139,6 +139,13 @@ test('a refused full screen puts the visualizer back into its window', async ({ 
   await expect(canvas).toBeVisible()
   const width = await canvas.getAttribute('width')
   await canvas.dblclick()
+  // Not for a moment does the picture hang out of the window.
+  await expect(canvas).not.toHaveAttribute('width', width!)
+  const leaks = await page.evaluate(() => {
+    const win = document.querySelector('#webamp .gen-window:not(.goamp-skin-window)')!.getBoundingClientRect()
+    return document.elementsFromPoint(win.x + win.width / 2, win.bottom + 15).some((e) => e.tagName === 'CANVAS')
+  })
+  expect(leaks).toBe(false)
   await expect(page.getByText('Full screen did not open')).toBeVisible()
   await expect(canvas).toHaveAttribute('width', width!)
 })

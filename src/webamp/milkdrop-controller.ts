@@ -14,6 +14,10 @@ export function initMilkdropController(store: PlayerStore): void {
   initPresetSwitch(store)
   store.subscribe(checkFullscreen)
   document.addEventListener('fullscreenerror', leaveFailedFullscreen)
+  // Until full screen opens or is refused, the big picture stays inside its window.
+  const style = document.createElement('style')
+  style.textContent = '#webamp .gen-window:not(.goamp-skin-window) .gen-middle-center { overflow: hidden; }'
+  document.head.appendChild(style)
 }
 
 /** Longer than any system takes to switch. */
