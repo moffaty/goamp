@@ -351,7 +351,7 @@ function showGoampMenu(x: number, y: number) {
     pick("Library"),
     pick("Recommendations"),
     {
-      label: t("Autoplay (Infinite Playlist)"),
+      label: t("Autoplay similar music"),
       checked: autoplayEnabled,
       action: () => toggleAutoplay(),
     },

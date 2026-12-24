@@ -5,6 +5,7 @@ import { retroIcon } from "../webamp/retro";
 import { isLevelerEnabled, setLevelerEnabled } from "../audio/leveler";
 import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../audio/crossfade";
 import { getFinishTrack, setFinishTrack } from "../audio/sleep-timer";
+import { isAutoplayEnabled, setAutoplayEnabled } from "../features/autoplay/AutoplayFeature";
 import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
@@ -31,6 +32,14 @@ export function mountAudioDevices(root: HTMLElement): () => void {
         </select>
       </label>
       <span class="gr-hint">${t("The end of a track fades out while the next one fades in")}</span>
+      <label class="gr-row-inline" style="gap:8px">
+        <span class="gr-label" style="white-space:nowrap">${t("When the queue ends")}</span>
+        <select id="ad-queue-end" class="gr-select" style="width:auto;flex:none">
+          <option value="stop">${t("Stop the music")}</option>
+          <option value="similar">${t("Play similar music")}</option>
+        </select>
+      </label>
+      <span class="gr-hint">${t("Your album or playlist always plays to the end first. The same switch is in the menu")}</span>
       <label class="gr-row gr-check">
         <input id="ad-sleep-finish" type="checkbox" />
         <span class="gr-check-text">
@@ -51,7 +60,12 @@ export function mountAudioDevices(root: HTMLElement): () => void {
   const finish = root.querySelector<HTMLInputElement>("#ad-sleep-finish")!;
   finish.checked = getFinishTrack();
   finish.addEventListener("change", () => setFinishTrack(finish.checked));
-  return () => void renderDevices();
+  const queueEnd = root.querySelector<HTMLSelectElement>("#ad-queue-end")!;
+  queueEnd.addEventListener("change", () => setAutoplayEnabled(queueEnd.value === "similar"));
+  return () => {
+    queueEnd.value = isAutoplayEnabled() ? "similar" : "stop";
+    void renderDevices();
+  };
 }
 
 async function renderDevices() {

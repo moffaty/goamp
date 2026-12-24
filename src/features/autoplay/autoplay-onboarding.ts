@@ -36,7 +36,7 @@ function render(): void {
   const body = document.createElement('div')
   body.className = 'gr-body'
   body.innerHTML = `
-    <div>${t("The queue fills itself with similar tracks. Rate what plays and GOAMP learns your taste.")}</div>
+    <div>${t("When your album or playlist ends, similar music keeps playing. Rate it and GOAMP learns your taste.")}</div>
     <div class="gr-list">
       <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">L</span><span class="gr-row-title">${t("Like: more tracks like this")}</span></div>
       <div class="gr-row"><span class="gr-btn gr-btn--sm gr-mono" style="width:24px;justify-content:center">D</span><span class="gr-row-title">${t("Dislike: this track never comes back")}</span></div>
