@@ -18,4 +18,11 @@ describe("errorReason", () => {
     expect(errorReason("")).toMatch(/Something went wrong/);
     expect(errorReason(undefined)).toMatch(/Something went wrong/);
   });
-});
+
+  it('explains what yt-dlp says', () => {
+    expect(errorReason('yt-dlp error: ERROR: [youtube] x: Sign in to confirm you’re not a bot')).toContain('cookies.txt')
+    expect(errorReason('download failed: ERROR: [youtube] x: Video unavailable')).toContain('not available')
+    expect(errorReason('yt-dlp error: Traceback (most recent call last)')).toBe('Could not get this from the site. Try again later')
+    expect(errorReason('No such file or directory (os error 2)')).toBe('The file or folder is not there any more')
+  })
+})

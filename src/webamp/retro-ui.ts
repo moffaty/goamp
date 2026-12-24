@@ -427,7 +427,7 @@ export function retroPanel(opts: {
       onClose: opts.onClose,
       dragTarget: panel,
       closeId: opts.closeId,
-      closeLabel: opts.closeLabel ?? `Close ${opts.title}`,
+      closeLabel: opts.closeLabel ?? t('Close {title}', { title: opts.title }),
       onDragEnd: (left, top) => {
         try {
           localStorage.setItem(`goamp-panel-pos:${opts.id}`, JSON.stringify(clampPos({ left, top })))
@@ -507,7 +507,7 @@ function skinPanel(
     title: opts.title,
     width: opts.width,
     closeId: opts.closeId,
-    closeLabel: opts.closeLabel ?? `Close ${opts.title}`,
+    closeLabel: opts.closeLabel ?? t('Close {title}', { title: opts.title }),
   })
   const panel = root.firstElementChild as HTMLDivElement
   const body = panel.querySelector<HTMLDivElement>('.goamp-skin-body')!

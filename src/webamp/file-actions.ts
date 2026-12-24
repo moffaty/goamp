@@ -4,8 +4,17 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { track, trackError } from '../lib/analytics'
 import { toWebampTracks } from './tracks'
 import { settings } from '../services/index'
+import { errorReason } from '../lib/errors'
+import { showStatus } from '../features/autoplay/autoplay-status'
+import { t } from '../i18n'
 import type Webamp from 'webamp'
 import { isMobile } from '../lib/platform'
+
+/** Says on screen what could not be done; the log gets the original error. */
+function failed(e: unknown, action: string, what: string): void {
+  trackError(e, { action })
+  showStatus(`${what}. ${errorReason(e)}`)
+}
 
 const AUDIO_EXTENSIONS = ['mp3', 'flac', 'ogg', 'wav', 'opus', 'm4a', 'aac']
 
@@ -43,41 +52,44 @@ async function openFilesOnPhone(webamp: Webamp, paths: string[]): Promise<void> 
 }
 
 export async function openFolder(webamp: Webamp): Promise<void> {
-  const selected = await open({ directory: true, multiple: false, title: 'Select music folder' })
+  const selected = await open({ directory: true, multiple: false, title: t('Choose a music folder') })
   if (!selected) return
   const path = typeof selected === 'string' ? selected : selected[0]
   if (!path) return
   try {
     const tracks = await settings.scanDirectory(path)
-    if (tracks.length === 0) return
+    if (tracks.length === 0) {
+      showStatus(t('No music in this folder'))
+      return
+    }
     webamp.setTracksToPlay(toWebampTracks(tracks))
     track('folder_opened', { track_count: tracks.length })
-  } catch (e) { trackError(e, { action: 'open_folder' }) }
+  } catch (e) { failed(e, 'open_folder', t('Could not open the folder')) }
 }
 
 export async function openFiles(webamp: Webamp): Promise<void> {
   const selected = await open({
-    multiple: true, title: 'Select audio files',
-    filters: [{ name: 'Audio', extensions: AUDIO_EXTENSIONS }],
+    multiple: true, title: t('Choose audio files'),
+    filters: [{ name: t('Audio'), extensions: AUDIO_EXTENSIONS }],
   })
   if (!selected) return
   const paths = Array.isArray(selected) ? selected : [selected]
   if (isMobile()) {
     try { await openFilesOnPhone(webamp, paths) }
-    catch (e) { trackError(e, { action: 'open_files' }) }
+    catch (e) { failed(e, 'open_files', t('Could not open the files')) }
     return
   }
   try {
     const metas = await Promise.all(paths.map((p) => settings.readMetadata(p)))
     webamp.setTracksToPlay(toWebampTracks(metas))
     track('files_opened', { track_count: metas.length })
-  } catch (e) { trackError(e, { action: 'open_files' }) }
+  } catch (e) { failed(e, 'open_files', t('Could not open the files')) }
 }
 
 export async function loadSkin(webamp: Webamp): Promise<void> {
   const selected = await open({
-    multiple: false, title: 'Select Winamp skin (.wsz)',
-    filters: [{ name: 'Winamp Skin', extensions: ['wsz', 'zip'] }],
+    multiple: false, title: t('Choose a Winamp skin (.wsz)'),
+    filters: [{ name: t('Winamp skin'), extensions: ['wsz', 'zip'] }],
   })
   if (!selected) return
   const path = typeof selected === 'string' ? selected : selected[0]
@@ -89,5 +101,5 @@ export async function loadSkin(webamp: Webamp): Promise<void> {
     if (!isMobile()) rememberSkin({ url, name: path.split(/[\\/]/).pop()?.replace(/\.(wsz|zip)$/i, '') ?? '' })
     track('skin_loaded')
   }
-  catch (e) { trackError(e, { action: 'load_skin' }) }
+  catch (e) { failed(e, 'load_skin', t('Could not load the skin')) }
 }

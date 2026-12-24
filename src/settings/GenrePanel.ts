@@ -12,7 +12,8 @@ import {
   youtubeGetPlaylist,
   type PlaylistTrack,
 } from "../lib/tauri-ipc";
-import { extractAudio, extractAudioUrl } from "../youtube/youtube-service";
+import { extractAudioUrl } from "../youtube/youtube-service";
+import { savedTrackUrl } from "../playlists/track-url";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
@@ -137,7 +138,7 @@ function sourceLabel(source: string): string {
     case "youtube": return "YT";
     case "soundcloud": return "SC";
     case "bandcamp": return "BC";
-    default: return "File";
+    default: return t("File");
   }
 }
 
@@ -148,14 +149,7 @@ async function playTracks(tracks: PlaylistTrack[]) {
     tracks.map(async (t) => {
       let url: string;
       if (t.source === "youtube") {
-        try {
-          const filePath = t.source_id.startsWith("/") || t.source_id.includes(":\\")
-            ? t.source_id
-            : await extractAudio(t.source_id);
-          url = convertFileSrc(filePath);
-        } catch {
-          url = "";
-        }
+        url = savedTrackUrl(t.source, t.source_id);
       } else if (t.source === "soundcloud") {
         try {
           const filePath = await extractAudioUrl(t.source_id);

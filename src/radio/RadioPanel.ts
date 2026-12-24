@@ -133,7 +133,7 @@ async function renderBrowse() {
     const popular = cachedTags.slice(0, 60);
 
     el.innerHTML = `
-      <span class="gr-meta">${cachedTags.length} genres. Pick one to see its stations</span>
+      <span class="gr-meta">${t("Genres: {n}. Pick one to see its stations", { n: cachedTags.length })}</span>
       <div class="gr-chips">
         ${popular.map((t) => `
           <button class="gr-btn gr-btn--sm radio-tag-btn" data-tag="${escapeHtml(t.name)}">
@@ -311,7 +311,7 @@ async function renderPlaying() {
     <div id="radio-save-msg" class="gr-msg"></div>
 
     ${segments.length > 0 ? `
-      <span class="gr-label">Heard on this station. Save one to keep it</span>
+      <span class="gr-label">${t("Heard on this station. Save one to keep it")}</span>
       <div id="radio-segments" class="gr-list" style="max-height:40vh">
         ${segments.map((s, i) => `
           <div class="gr-row radio-segment-row" data-idx="${i}">

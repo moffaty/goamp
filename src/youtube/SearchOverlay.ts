@@ -19,7 +19,7 @@ import {
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
 import type { getSkinColors } from "../lib/ui-utils";
-import { retroPanel, mountPanel } from "../webamp/retro-ui";
+import { retroPanel, mountPanel, setTone, errorText } from "../webamp/retro-ui";
 
 /**
  * Colors for the search window, as the shared panel variables. Inside a skin
@@ -70,6 +70,11 @@ export function openSearch(query?: string) {
   void doSearch(q);
 }
 
+/** The search field's hint for the chosen source. */
+function searchHint(): string {
+  return t("Search {source} or paste a link", { source: currentSource === "soundcloud" ? "SoundCloud" : "YouTube" });
+}
+
 function openOverlay() {
   if (overlay) return;
 
@@ -103,12 +108,12 @@ function openOverlay() {
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
           </svg>
         </div>
-        <input type="text" id="yt-search-input" placeholder="Search ${currentSource === "soundcloud" ? "SoundCloud" : "YouTube"} or paste a link" autocomplete="off"
+        <input type="text" id="yt-search-input" placeholder="${escapeHtml(searchHint())}" autocomplete="off"
                style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
       </div>
       <div id="yt-search-results" class="yt-search-results"></div>
       <div id="yt-search-status" class="yt-search-status" style="color:${c.text};border-color:${c.fg}">
-        Press Enter to search \u2022 Esc to close
+        ${t("Press Enter to search")} \u2022 ${t("Esc to close")}
       </div>
     </div>
   `;
@@ -133,7 +138,7 @@ function openOverlay() {
       });
       // Update placeholder
       const inp = document.getElementById("yt-search-input") as HTMLInputElement;
-      if (inp) inp.placeholder = `Search ${src === "soundcloud" ? "SoundCloud" : "YouTube"} or paste a link`;
+      if (inp) inp.placeholder = searchHint();
       // Clear results on source switch
       allResults = [];
       const results = document.getElementById("yt-search-results");
@@ -160,7 +165,7 @@ function openOverlay() {
         const statusEl = document.getElementById("yt-search-status");
         if (resultsContainer && items.length > 0) {
           renderResults(items, resultsContainer);
-          if (statusEl) statusEl.textContent = `${items.length} results (cached)`;
+          if (statusEl) statusEl.textContent = t("From your last search: {n}", { n: items.length });
         }
       } catch {}
     }
@@ -204,7 +209,7 @@ function hideSuggestions() {
 function formatTotal(secs: number): string {
   const h = Math.floor(secs / 3600);
   const m = Math.round((secs % 3600) / 60);
-  return h ? `${h}h ${m}m` : `${m}m`;
+  return h ? t("{h} h {m} min", { h, m }) : t("{m} min", { m });
 }
 
 async function doSearch(query: string) {
@@ -221,6 +226,7 @@ async function doSearch(query: string) {
     return doImport(currentQuery, status, results);
   }
 
+  setTone(status, "");
   status.innerHTML = `<span class="yt-loading">${t("Searching")}</span>`;
   results.innerHTML = "";
   allResults = [];
@@ -235,12 +241,13 @@ async function doSearch(query: string) {
     });
     showPage(results, 0, "none");
   } catch (e) {
-    status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_search" });
   }
 }
 
 async function doImport(url: string, status: HTMLElement, results: HTMLElement) {
+  setTone(status, "");
   status.innerHTML = `<span class="yt-loading">${t("Loading link")}</span>`;
   results.innerHTML = "";
   allResults = [];
@@ -253,7 +260,7 @@ async function doImport(url: string, status: HTMLElement, results: HTMLElement) 
     showPage(results, 0, "none");
     renderImportSummary(items, status);
   } catch (e) {
-    status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "import_playlist" });
   }
 }
@@ -261,10 +268,10 @@ async function doImport(url: string, status: HTMLElement, results: HTMLElement) 
 /** Status line with track count + total duration, plus a "Queue all" action. */
 function renderImportSummary(items: YoutubeResult[], status: HTMLElement) {
   const total = items.reduce((s, i) => s + (i.duration || 0), 0);
-  status.textContent = `${items.length} ${items.length === 1 ? "track" : "tracks"} • ${formatTotal(total)} • `;
+  status.textContent = `${t("Tracks: {n}", { n: items.length })} • ${formatTotal(total)} • `;
 
   const queueAllBtn = document.createElement("span");
-  queueAllBtn.textContent = "➕ Queue all";
+  queueAllBtn.textContent = t("Queue all");
   queueAllBtn.style.cssText = "cursor:pointer;text-decoration:underline;";
   queueAllBtn.addEventListener("click", () => queueAll(items, status));
   status.appendChild(queueAllBtn);
@@ -278,9 +285,10 @@ function renderImportSummary(items: YoutubeResult[], status: HTMLElement) {
  * scheme would make SC albums instant too; follow-up.
  */
 async function queueAll(items: YoutubeResult[], status: HTMLElement) {
+  let failed = 0;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    status.textContent = `Queuing ${i + 1}/${items.length}…`;
+    status.textContent = t("Adding to the queue: {i} of {n}", { i: i + 1, n: items.length });
     try {
       let url: string;
       if (item.source === "youtube") {
@@ -292,10 +300,13 @@ async function queueAll(items: YoutubeResult[], status: HTMLElement) {
         { metaData: { artist: item.channel, title: item.title }, url, duration: item.duration },
       ]);
     } catch (e) {
+      failed++;
       trackError(e, { action: "queue_all", video_id: item.id });
     }
   }
-  status.textContent = `Queued ${items.length} tracks`;
+  const added = t("Added to the queue: {n}", { n: items.length - failed });
+  if (failed) setTone(status, `${added}. ${t("Could not add: {n}", { n: failed })}`, "error");
+  else setTone(status, added);
 }
 
 async function ensureResultsForPage(page: number): Promise<boolean> {
@@ -312,7 +323,7 @@ async function ensureResultsForPage(page: number): Promise<boolean> {
     localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
     return true;
   } catch (e) {
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_load_page" });
     return false;
   }
@@ -342,8 +353,10 @@ function showPage(container: HTMLElement, page: number, direction: "left" | "rig
   }
 
   if (status) {
-    const pageInfo = totalPages > 1 ? ` \u2022 Page ${page + 1}/${totalPages}${hasMore ? "+" : ""}` : "";
-    status.textContent = `${allResults.length} results${pageInfo}`;
+    const pageInfo = totalPages > 1 ? ` \u2022 ${t("Page {p} of {n}", { p: page + 1, n: `${totalPages}${hasMore ? "+" : ""}` })}` : "";
+    status.textContent = allResults.length === 0
+      ? t("Nothing found. Try other words")
+      : `${t("Found: {n}", { n: allResults.length })}${pageInfo}`;
   }
 
   // Update pagination controls
@@ -467,28 +480,28 @@ function showContextMenu(
   `;
 
   // Play now
-  const playRow = createMenuItem("\u25b6 Play now", c, () => {
+  const playRow = createMenuItem(t("Play now"), c, () => {
     closeCtxMenu();
     playNow(item);
   });
   menu.appendChild(playRow);
 
   // Right after the track that is playing
-  const playNextRow = createMenuItem("\u23ed Play next", c, () => {
+  const playNextRow = createMenuItem(t("Play next"), c, () => {
     closeCtxMenu();
     void playNextItem(item);
   });
   menu.appendChild(playNextRow);
 
   // Add to current (Webamp) playlist
-  const addCurrentRow = createMenuItem("\u2795 Add to queue", c, () => {
+  const addCurrentRow = createMenuItem(t("Add to queue"), c, () => {
     closeCtxMenu();
     addToWebampQueue(item);
   });
   menu.appendChild(addCurrentRow);
 
   // Download to the OS Downloads folder as a named audio file
-  const downloadRow = createMenuItem("\u2b07 Download", c, () => {
+  const downloadRow = createMenuItem(t("Download"), c, () => {
     closeCtxMenu();
     void saveToDisk(item);
   });
@@ -512,7 +525,7 @@ function showContextMenu(
     }, 300);
   };
 
-  const addToPlRow = createMenuItem("\u{1f4c1} Add to playlist \u25b8", c, () => {});
+  const addToPlRow = createMenuItem(`${t("Add to playlist")} \u25b8`, c, () => {});
   addToPlRow.addEventListener("mouseenter", () => {
     cancelSubmenuClose();
     showPlaylistSubmenu(addToPlRow, item, c, cancelSubmenuClose, scheduleSubmenuClose);
@@ -583,13 +596,14 @@ async function showPlaylistSubmenu(
   `;
 
   // "New playlist..." option
-  const newRow = createMenuItem("\u2795 New playlist...", c, async () => {
-    const name = prompt("Playlist name:");
+  const newRow = createMenuItem(t("New playlist"), c, async () => {
+    const name = prompt(t("Playlist name"));
     if (!name?.trim()) return;
     try {
       const pl = await createPlaylist(name.trim());
       await downloadAndAddToPlaylist(item, pl.id);
     } catch (e) {
+      setTone(document.getElementById("yt-search-status"), errorText(e), "error");
       trackError(e, { action: "ctx_new_playlist" });
     }
     document.getElementById("yt-ctx-menu")?.remove();
@@ -650,10 +664,10 @@ async function downloadAndAddToPlaylist(item: YoutubeResult, playlistId: string)
     };
     await addTrackToPlaylist(playlistId, trackInput);
 
-    if (status) status.textContent = `Added to playlist: ${item.title}`;
+    if (status) status.textContent = t("Added to the playlist: {title}", { title: item.title });
     track("youtube_add_to_saved_playlist", { source: item.source });
   } catch (e) {
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "add_to_playlist", video_id: item.id });
   }
 }
@@ -692,10 +706,10 @@ async function saveToDisk(item: YoutubeResult) {
   try {
     const path = await downloadTrack(item);
     const name = path.split(/[\\/]/).pop() ?? path;
-    if (status) status.textContent = `Saved: ${name}`;
+    if (status) status.textContent = t("Saved to Downloads: {name}", { name });
     track("track_download", { source: item.source });
   } catch (e) {
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "download_track", video_id: item.id });
   }
 }
@@ -705,10 +719,10 @@ async function playNextItem(item: YoutubeResult) {
   try {
     const url = await urlForItem(item);
     playNext(webampRef, { url, duration: item.duration, metaData: { artist: item.channel, title: item.title } });
-    if (status) status.textContent = `Plays next: ${item.title}`;
+    if (status) status.textContent = t("Plays next: {title}", { title: item.title });
     track("youtube_play_next", { source: item.source });
   } catch (e) {
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "play_next", video_id: item.id });
   }
 }
@@ -732,11 +746,11 @@ async function addToWebampQueue(item: YoutubeResult) {
       ]);
     }
 
-    if (status) status.textContent = `Added: ${item.title}`;
+    if (status) status.textContent = t("Added to the queue: {title}", { title: item.title });
 
     track("youtube_add_to_playlist", { source: item.source });
   } catch (e) {
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_add", video_id: item.id });
   }
 }
@@ -766,7 +780,7 @@ async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
     closeOverlay();
   } catch (e) {
     row.classList.remove("yt-downloading");
-    if (status) status.textContent = `Error: ${e}`;
+    setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_extract", video_id: item.id });
   }
 }
@@ -878,7 +892,6 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
       font-family: inherit;
       font-size: 11px;
       outline: none;
-      letter-spacing: 0.5px;
     }
     #yt-search-input::placeholder {
       opacity: 0.5;
@@ -940,7 +953,7 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
       letter-spacing: 0.3px;
     }
     .yt-result-meta {
-      font-size: 10px;
+      font-size: 11px;
       margin-top: 1px;
       white-space: nowrap;
       overflow: hidden;
@@ -998,7 +1011,6 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
       font-size: 10px;
       border-top: 1px solid;
       letter-spacing: 0.5px;
-      text-transform: uppercase;
     }
     .yt-loading::after {
       content: "";

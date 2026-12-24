@@ -1,7 +1,7 @@
 import { recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
 import { escapeHtml } from '../lib/ui-utils';
-import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui';
+import { retroPanel, setTone, errorText, mountPanel, showLoadError } from '../webamp/retro-ui';
 import { askTasteSharing, getTasteSharing, setTasteSharing } from './taste-sharing';
 import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
@@ -72,11 +72,17 @@ function buildPanel(): HTMLElement {
   }
 
   async function loadRecommendations() {
-    listEl.innerHTML = '<div class="gr-lcd-dim">Loading</div>';
-    const recs = await recommendations.getRecommendations(30);
+    listEl.innerHTML = `<div class="gr-lcd-dim">${t("Loading")}</div>`;
+    let recs: Awaited<ReturnType<typeof recommendations.getRecommendations>>;
+    try {
+      recs = await recommendations.getRecommendations(30);
+    } catch (error) {
+      showLoadError(listEl, { what: t("Could not load the recommendations"), error, context: 'recommendations.load', retry: () => void loadRecommendations() });
+      return;
+    }
     listEl.innerHTML = '';
     if (recs.length === 0) {
-      listEl.innerHTML = '<div class="gr-lcd-dim">Nothing yet. Picks show up after a few listens</div>';
+      listEl.innerHTML = `<div class="gr-lcd-dim">${t("Nothing yet. Picks show up after a few listens")}</div>`;
       return;
     }
     recs.forEach((rec, i) => {

@@ -382,7 +382,7 @@ async function renderTracks(playlistId: string) {
       const t = tracks[i];
       const hasOriginal = t.original_title || t.original_artist;
       const originalInfo = hasOriginal
-        ? `<span class="gr-meta" title="Original: ${escapeHtml(t.original_artist || t.artist)} · ${escapeHtml(t.original_title || t.title)}"> · was ${escapeHtml(t.original_title || t.title)}</span>`
+        ? `<span class="gr-meta" title="${escapeHtml(tr("Original: {v}", { v: `${t.original_artist || t.artist} · ${t.original_title || t.title}` }))}"> · ${escapeHtml(tr("was {v}", { v: t.original_title || t.title }))}</span>`
         : "";
       const albumInfo = t.album ? `<span class="gr-meta"> · ${escapeHtml(t.album)}</span>` : "";
 
