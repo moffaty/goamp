@@ -65,7 +65,7 @@ try {
     .source(new LocalSource(transport))
     .source(new YouTubeSource(transport))
     .feature(new WebampUIFeature(renderer, webamp))
-    .feature(new PlaylistFeature(transport))
+    .feature(new PlaylistFeature(transport, webamp))
     .feature(new HistoryFeature(transport))
     .feature(new ScrobbleFeature(transport))
     .feature(new RadioFeature(transport))

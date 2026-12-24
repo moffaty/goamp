@@ -80,6 +80,8 @@ const WRITE_COMMANDS = new Set([
   'rename_track',
   'update_track_source',
   'update_tray_tooltip',
+  'set_tray_labels',
+  'set_taste_sharing',
   'update_media_metadata',
   'update_media_playback',
   'track_event',
@@ -150,6 +152,7 @@ const local: Record<string, unknown> = {
 //   to decide click-through and tolerates any coordinate.
 const BOOT_STUBS: Record<string, unknown> = {
   cursor_position: [0, 0],
+  get_taste_sharing: false,
 }
 
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -172,7 +175,10 @@ export function convertFileSrc(path: string): string {
   return `/fixtures/${path.split('/').pop()}`
 }
 
+const windowCall = (command: string) => async () => void calls.push({ command })
 const noopWindow = {
+  hide: windowCall('window:hide'),
+  minimize: windowCall('window:minimize'),
   setAlwaysOnTop: async () => {},
   setAlwaysOnBottom: async () => {},
   setIgnoreCursorEvents: async () => {},
@@ -206,6 +212,7 @@ export const revealItemInDir = async () => {}
 export const getVersion = async () => "0.0.0-e2e"
 export const check = async () => null
 export const relaunch = async () => {}
+export const exit = async (_code?: number) => {}
 
 // Android back button (@tauri-apps/api/app). The app listens only while a
 // GOAMP window is open in mobile mode; specs press back with

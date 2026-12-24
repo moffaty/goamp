@@ -2,6 +2,7 @@ import { recommendations } from '../services/index';
 import { createSurveyWidget } from './SurveyWidget';
 import { escapeHtml } from '../lib/ui-utils';
 import { retroPanel, setTone, errorText, mountPanel } from '../webamp/retro-ui';
+import { askTasteSharing, getTasteSharing, setTasteSharing } from './taste-sharing';
 import { retroIcon } from '../webamp/retro';
 import type Webamp from 'webamp';
 import { t } from '../i18n'
@@ -94,6 +95,15 @@ function buildPanel(): HTMLElement {
   }
 
   syncBtn.onclick = async () => {
+    try {
+      if (!(await getTasteSharing())) {
+        if (!askTasteSharing()) return;
+        await setTasteSharing(true);
+      }
+    } catch (e) {
+      setTone(syncMsg, t("Sync failed: {v}", { v: errorText(e) }), 'error');
+      return;
+    }
     syncBtn.disabled = true;
     setTone(syncMsg, t("Syncing"), 'muted');
     try {

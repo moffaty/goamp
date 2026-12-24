@@ -181,7 +181,7 @@ async function promptNewPlaylist() {
 
   try {
     await createPlaylist(name.trim());
-    track("playlist_created", { name: name.slice(0, 50) });
+    track("playlist_created");
     await renderPlaylists();
   } catch (e) {
     trackError(e, { action: "create_playlist" });

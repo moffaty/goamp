@@ -133,6 +133,6 @@ export class GoampCore {
     r.onUserPrev(() => player.prev())
     r.onUserSeek((s) => player.seek(s))
     r.onUserAddTracks((tracks) => player.loadTracks(tracks))
-    r.onUserClose(() => events.emit(EVENTS.APP_CLOSE, undefined))
+    r.onUserClose(() => events.emit(EVENTS.APP_HIDE, undefined))
   }
 }

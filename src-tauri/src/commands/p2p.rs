@@ -94,7 +94,11 @@ pub async fn p2p_catalog_search(
 }
 
 #[tauri::command]
-pub async fn p2p_catalog_announce(track_id: String) -> Result<(), String> {
+pub async fn p2p_catalog_announce(app: tauri::AppHandle, track_id: String) -> Result<(), String> {
+    // Telling peers what is playing is part of seeding, which is opt-in.
+    if !crate::commands::youtube::seed_enabled(&app) {
+        return Ok(());
+    }
     let resp = crate::http::CLIENT
         .post(node_url("/catalog/announce"))
         .json(&serde_json::json!({ "track_id": track_id }))

@@ -463,7 +463,7 @@ fn parse_seed_enabled(v: Option<String>) -> bool {
     matches!(v.as_deref(), Some("1"))
 }
 
-fn seed_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+pub(crate) fn seed_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     let db = app.state::<Db>();
     parse_seed_enabled(db.get_setting(SEED_ENABLED_SETTING))
 }

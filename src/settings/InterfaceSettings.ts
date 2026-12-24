@@ -9,6 +9,8 @@ import { setTone, errorText } from "../webamp/retro-ui";
 import { t, getLang, setLang, LANGS, type Lang } from "../i18n";
 import { isOnTop, setOnTop, sendToBack } from "../webamp/window-layer";
 import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
+import { askTasteSharing, getTasteSharing, setTasteSharing } from "../recommendations/taste-sharing";
+import { isAnalyticsEnabled, setAnalyticsEnabled } from "../lib/analytics";
 import { toggleGenrePanel } from "./GenrePanel";
 import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
 import { isMobile } from "../lib/platform";
@@ -44,6 +46,20 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         <span class="gr-check-text">
           <span>${t("Seed downloads (P2P)")}</span>
           <span class="gr-hint">${t("Shares your downloaded tracks with other GOAMP users and shows Peers in the menu")}</span>
+        </span>
+      </label>
+      <label class="gr-row gr-check">
+        <input id="if-taste" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Share my taste (P2P)")}</span>
+          <span class="gr-hint">${t("Sends your liked and most played tracks to other GOAMP users for shared charts and recommendations")}</span>
+        </span>
+      </label>
+      <label class="gr-row gr-check">
+        <input id="if-stats" type="checkbox" ${isAnalyticsEnabled() ? "checked" : ""} />
+        <span class="gr-check-text">
+          <span>${t("Send usage statistics")}</span>
+          <span class="gr-hint">${t("Which features are used and which errors happen. Never what you play or search for")}</span>
         </span>
       </label>
     </section>
@@ -94,6 +110,18 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
     setSeedEnabled(seed.checked).catch(() => {});
   });
 
+  const taste = root.querySelector<HTMLInputElement>("#if-taste")!;
+  taste.addEventListener("change", () => {
+    if (taste.checked && !askTasteSharing()) {
+      taste.checked = false;
+      return;
+    }
+    const on = taste.checked;
+    setTasteSharing(on).catch(() => { taste.checked = !on; });
+  });
+  const stats = root.querySelector<HTMLInputElement>("#if-stats")!;
+  stats.addEventListener("change", () => setAnalyticsEnabled(stats.checked));
+
   root.querySelector("#if-genres")?.addEventListener("click", () => toggleGenrePanel());
   root.querySelector("#if-flags")?.addEventListener("click", () => toggleFeatureFlagsPanel());
   const discord = root.querySelector<HTMLInputElement>("#if-discord")!;
@@ -116,5 +144,6 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
   return () => {
     if (onTop) onTop.checked = isOnTop();
     getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
+    getTasteSharing().then((v) => { taste.checked = v; }).catch(() => {});
   };
 }

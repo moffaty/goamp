@@ -236,7 +236,17 @@ goamp-node/           Go P2P sidecar (libp2p, mDNS, GossipSub)
 
 | Var | Purpose |
 |-----|---------|
-| `GOAMP_SENTRY_DSN` | Sentry DSN. Set at *build* time to enable telemetry. Unset = no telemetry. |
+| `GOAMP_SENTRY_DSN` | Sentry DSN for crash reports, set at *build* time. Unset = no crash reports. |
+
+## Privacy
+
+GOAMP sends usage statistics to Aptabase: which features are used and which
+errors happen, without track names, searches, playlist names or file paths.
+Turn it off in Settings → Interface.
+
+Nothing goes to other GOAMP users until you allow it there: seeding your
+downloads and sharing your taste (liked and most played tracks, with names)
+are two separate switches, both off by default.
 
 ## License
 

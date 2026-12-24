@@ -26,7 +26,7 @@ interface WebampLike {
 
 /** URLs of everything in the Webamp playlist. */
 export function playlistUrls(webamp: WebampLike): string[] {
-  const tracks = webamp.store?.getState()?.playlist?.tracks ?? {}
+  const tracks = webamp.store?.getState()?.tracks ?? {}
   return Object.values(tracks).map((t: any) => String(t?.url ?? ''))
 }
 

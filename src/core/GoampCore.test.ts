@@ -205,12 +205,12 @@ describe('GoampCore', () => {
     expect(cb).toHaveBeenCalledWith(tracks)
   })
 
-  it('onUserClose emits app:close', async () => {
+  it('onUserClose emits app:hide', async () => {
     const core = new GoampCore().renderer(renderer).transport(transport)
     await core.start(container)
     const ctx: ModuleContext = (renderer.mount as any).mock.calls[0][1]
     const cb = vi.fn()
-    ctx.events.on(EVENTS.APP_CLOSE, cb)
+    ctx.events.on(EVENTS.APP_HIDE, cb)
 
     ;(renderer as any)._trigger('close')
     expect(cb).toHaveBeenCalled()

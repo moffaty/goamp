@@ -28,6 +28,8 @@ import { initRecommendationPanel } from '../../recommendations/RecommendationPan
 import { checkForUpdates } from '../../updater/UpdateNotification'
 import { renderMoodTabs } from '../../webamp/bridge'
 import { isMobile } from '../../lib/platform'
+import { hideToTray, initWindowButtons, labelTray } from '../../webamp/app-window'
+import { saveSessionNow } from '../../playlists/session'
 import type { WebampRenderer } from './WebampRenderer'
 import type Webamp from 'webamp'
 
@@ -82,6 +84,9 @@ export class WebampUIFeature implements IFeature {
     if (!mobile) {
       setupWindowDrag()
       this.cleanups.push(setupClickThrough())
+      this.cleanups.push(ctx.events.on(EVENTS.APP_HIDE, hideToTray))
+      initWindowButtons(this.webamp)
+      labelTray()
     }
 
     // Track analytics on track start
@@ -90,10 +95,8 @@ export class WebampUIFeature implements IFeature {
         const url = t.streamUrl ?? t.sourceId
         const ext = url.split('.').pop()?.toLowerCase() || 'unknown'
         analyticsTrack('track_played', { source: t.source, format: t.source === 'local' ? ext : 'stream' })
-        const artist = t.artist.slice(0, 100)
-        const title = t.title.slice(0, 100)
-        analyticsTrack('track_info', { artist, title, source: t.source })
-        invoke('update_tray_tooltip', { text: `${artist} — ${title}` }).catch(() => {})
+        // Windows cuts a tray tooltip at 127 characters.
+        invoke('update_tray_tooltip', { text: `${t.artist} — ${t.title}`.slice(0, 120) }).catch(() => {})
       }),
     )
 
@@ -123,6 +126,9 @@ export class WebampUIFeature implements IFeature {
         case 'toggle_bottom':
           void sendToBack()
           break
+        case 'quit':
+          void saveSessionNow()
+          break
       }
     })
 
@@ -132,8 +138,6 @@ export class WebampUIFeature implements IFeature {
     this.cleanups.push(initDiscordPresence(this.webamp))
 
     webview.listen<number>('goamp-node:profile-synced', ({ payload: peerCount }) => {
-      const text = `${peerCount} peer${peerCount !== 1 ? 's' : ''} · synced just now`
-      invoke('update_tray_tooltip', { text }).catch(() => {})
       // Relay onto the module bus so P2PFeature (single source of truth) picks it up.
       ctx.events.emit(EVENTS.PEERS_UPDATED, peerCount)
     })

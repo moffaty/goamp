@@ -21,7 +21,7 @@ function track(over: Partial<Track>): Track {
 function makeWebamp(urls: string[] = []) {
   let cb: ((t: { url?: string } | null) => void) | null = null
   return {
-    store: { getState: () => ({ playlist: { tracks: Object.fromEntries(urls.map((url, i) => [i, { url }])) } }) },
+    store: { getState: () => ({ tracks: Object.fromEntries(urls.map((url, i) => [i, { url }])) }) },
     setTracksToPlay: vi.fn(),
     onTrackDidChange: vi.fn((fn) => { cb = fn; return () => { cb = null } }),
     emitTrack: (t: { url?: string } | null) => cb?.(t),

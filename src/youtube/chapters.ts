@@ -91,6 +91,14 @@ function setTags(store: Store, id: number, artist: string, title: string) {
 /** Playlist entry id → the part of the file it plays. */
 const chapterOf = new Map<number, Chapter>()
 
+/** Playlist entry id → the video it was split from; one object per split. */
+const wholeOf = new Map<number, { artist: string; title: string }>()
+
+/** The video a chapter entry belongs to, as it was named before the split. */
+export function wholeVideoOfEntry(id: number): { artist: string; title: string } | undefined {
+  return wholeOf.get(id)
+}
+
 /** The part of a long video a playlist entry plays, if it is one. */
 export function chapterOfEntry(id: number): Chapter | undefined {
   return chapterOf.get(id)
@@ -102,6 +110,7 @@ export function initChapters(webamp: Webamp): () => void {
   if (!store) return () => {}
 
   chapterOf.clear()
+  wholeOf.clear()
   const asked = new Set<string>()
   let current: number | null = null
   let sought = false
@@ -116,6 +125,7 @@ export function initChapters(webamp: Webamp): () => void {
     if (at < 0 || chapterOf.has(id)) return
     const videoArtist = String(track.artist ?? '').trim() || 'YouTube'
     const numbered = allNumbered(chapters)
+    const whole = { artist: String(track.artist ?? ''), title: String(track.title ?? track.defaultName ?? '') }
     chapters.forEach((ch, i) => {
       const { artist, title } = chapterTags(ch.title, videoArtist, numbered)
       let entry = id
@@ -133,6 +143,7 @@ export function initChapters(webamp: Webamp): () => void {
       }
       setTags(store, entry, artist, title)
       chapterOf.set(entry, ch)
+      wholeOf.set(entry, whole)
     })
     sought = false
     // The file is already playing from its start: no reload to wait for.

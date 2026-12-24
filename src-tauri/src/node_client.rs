@@ -1,5 +1,5 @@
 // Runs two background tasks after the goamp-node sidecar is ready:
-//   1. 5-minute timer: build TasteProfile → POST /profiles/sync
+//   1. 5-minute timer, if the user shares their taste: build TasteProfile → POST /profiles/sync
 //   2. WS listener on ws://localhost:7472/events:
 //      on "profile:synced" → GET /profiles/peers → INSERT INTO peer_profiles → emit to frontend
 
@@ -22,6 +22,10 @@ pub fn start(app: AppHandle) {
             interval.tick().await;
             let profile = {
                 let db = app1.state::<crate::db::Db>();
+                // Only with the user's consent (Settings → Interface).
+                if !crate::aggregator::taste_sharing(&db) {
+                    continue;
+                }
                 let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
                 crate::taste_profile::build_taste_profile(&conn, 200)
             };

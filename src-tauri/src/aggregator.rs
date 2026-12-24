@@ -116,11 +116,37 @@ pub async fn fetch_peer_profiles() -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
+/// Setting that gates sending the taste profile (liked tracks, top tracks with
+/// their names) to other GOAMP users. OFF unless "1".
+const TASTE_SHARING_SETTING: &str = "p2p_share_taste";
+
+pub fn taste_sharing(db: &crate::db::Db) -> bool {
+    db.get_setting(TASTE_SHARING_SETTING).as_deref() == Some("1")
+}
+
 // ─── Tauri commands ───
+
+#[tauri::command]
+pub fn get_taste_sharing<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
+    Ok(taste_sharing(&app.state::<crate::db::Db>()))
+}
+
+#[tauri::command]
+pub fn set_taste_sharing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    enabled: bool,
+) -> Result<(), String> {
+    app.state::<crate::db::Db>()
+        .set_setting(TASTE_SHARING_SETTING, if enabled { "1" } else { "0" });
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn sync_profile<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<u32, String> {
     let db = app.state::<crate::db::Db>();
+    if !taste_sharing(&db) {
+        return Err("Taste sharing is off".into());
+    }
     let profile = {
         let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
         crate::taste_profile::build_taste_profile(&conn, 200)
@@ -149,6 +175,16 @@ pub fn get_recommendations<R: tauri::Runtime>(
 mod tests {
     use super::*;
     use crate::db::test_db;
+
+    #[test]
+    fn taste_sharing_needs_consent() {
+        let db = test_db();
+        assert!(!taste_sharing(&db));
+        db.set_setting(TASTE_SHARING_SETTING, "1");
+        assert!(taste_sharing(&db));
+        db.set_setting(TASTE_SHARING_SETTING, "0");
+        assert!(!taste_sharing(&db));
+    }
 
     #[test]
     fn test_store_peer_profile() {

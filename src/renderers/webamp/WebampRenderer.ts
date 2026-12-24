@@ -43,6 +43,16 @@ export class WebampRenderer implements IRenderer {
       return length > 0 ? { ...track, duration: length } : track
     }
     const meter = new HeardMeter(() => store?.getState())
+    // The loaded track. A restored queue loads one without playing it: that is
+    // no listen yet, and Webamp does not report the track again on Play.
+    let loaded: { info: TrackInfo; entry: unknown } | null = null
+    const startIfPlaying = () => {
+      if (activeTrack || !loaded || loaded.entry !== entry() || this.ps!.getStatus() !== 'PLAYING') return
+      activeEntry = loaded.entry
+      activeTrack = withLength(webampInfoToTrack(loaded.info))
+      meter.begin()
+      ctx.events.emit(EVENTS.TRACK_START, activeTrack)
+    }
     const endIfOver = () => {
       if (!activeTrack) return
       if (entry() === activeEntry && this.ps!.getStatus() !== 'STOPPED') return
@@ -59,16 +69,15 @@ export class WebampRenderer implements IRenderer {
       store?.subscribe(() => {
         meter.update()
         endIfOver()
+        startIfPlaying()
       }) ?? (() => {}),
     )
     this.cleanups.push(
       this.pe.onTrackChange((info) => {
         endIfOver()
-        if (!info || activeTrack) return
-        activeEntry = entry()
-        activeTrack = withLength(webampInfoToTrack(info))
-        meter.begin()
-        ctx.events.emit(EVENTS.TRACK_START, activeTrack)
+        if (!info) return
+        loaded = { info, entry: entry() }
+        startIfPlaying()
       }),
     )
 
@@ -81,8 +90,11 @@ export class WebampRenderer implements IRenderer {
       }),
     )
 
-    // Close handler
-    this.webamp.onWillClose(() => this._onClose?.())
+    // Closing would unmount the player for good; the app hides instead.
+    this.webamp.onWillClose((cancel) => {
+      cancel()
+      this._onClose?.()
+    })
   }
 
   destroy(): void {

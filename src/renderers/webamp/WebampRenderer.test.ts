@@ -5,7 +5,7 @@ import type { Track, PlaybackState } from '../../core/types'
 function makeWebamp(initialStatus: 'STOPPED' | 'PLAYING' | 'PAUSED' = 'STOPPED') {
   let statusCb: (() => void) | null = null
   let trackCb: ((t: any) => void) | null = null
-  let closeCb: (() => void) | null = null
+  let closeCb: ((cancel: () => void) => void) | null = null
 
   const storeState: any = {
     media: { status: initialStatus, timeElapsed: 0 },
@@ -28,13 +28,13 @@ function makeWebamp(initialStatus: 'STOPPED' | 'PLAYING' | 'PAUSED' = 'STOPPED')
     renderWhenReady: vi.fn(async () => {}),
     setTracksToPlay: vi.fn(),
     onTrackDidChange: vi.fn((cb: any) => { trackCb = cb; return () => {} }),
-    onWillClose: vi.fn((cb: () => void) => { closeCb = cb }),
+    onWillClose: vi.fn((cb: any) => { closeCb = cb }),
     _simulateStatus: (s: string) => {
       storeState.media.status = s
       statusCb?.()
     },
     _simulateTrackChange: (t: any) => trackCb?.(t),
-    _simulateClose: () => closeCb?.(),
+    _simulateClose: () => { const cancel = vi.fn(); closeCb?.(cancel); return cancel },
   }
   return webamp
 }
@@ -137,8 +137,10 @@ describe('WebampRenderer', () => {
     await renderer.mount(container, {} as any)
     const cb = vi.fn()
     renderer.onUserClose(cb)
-    webamp._simulateClose()
+    const cancel = webamp._simulateClose()
     expect(cb).toHaveBeenCalled()
+    // Webamp must not unmount itself: nothing could bring it back.
+    expect(cancel).toHaveBeenCalled()
   })
 
   it('destroy cleans up status subscription', async () => {
@@ -179,6 +181,14 @@ describe('WebampRenderer', () => {
       return { log, go }
     }
 
+    it('a track loaded without playing starts only on Play', async () => {
+      const { log, go } = await playing()
+      go('STOPPED', 2, info('two'))
+      expect(log).toEqual(['track:start one', 'track:end one'])
+      go('PLAYING', 2)
+      expect(log).toEqual(['track:start one', 'track:end one', 'track:start two'])
+    })
+
     it('a pause and a resume are the same listen', async () => {
       const { log, go } = await playing()
       go('PAUSED', 1, null)
@@ -199,6 +209,7 @@ describe('WebampRenderer', () => {
       const state = webamp.store.getState()
       state.playlist.currentTrack = 1
       state.tracks = { 1: { duration: 60.6 } }
+      state.media.status = 'PLAYING'
       webamp._simulateTrackChange({ url: 'u' })
       state.playlist.currentTrack = 2
       webamp._simulateTrackChange(null)

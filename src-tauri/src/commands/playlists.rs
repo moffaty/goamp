@@ -248,8 +248,9 @@ pub fn delete_playlist(db: State<'_, Db>, playlist_id: String) -> Result<(), Str
 #[tauri::command]
 pub fn save_session(db: State<'_, Db>, tracks: Vec<TrackInput>) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    // Clear old session
-    conn.execute(
+    // One transaction: the queue is saved often and may hold hundreds of tracks.
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "DELETE FROM playlist_tracks WHERE playlist_id = '__last_session__'",
         [],
     )
@@ -257,7 +258,7 @@ pub fn save_session(db: State<'_, Db>, tracks: Vec<TrackInput>) -> Result<(), St
 
     for (i, track) in tracks.iter().enumerate() {
         let id = uuid::Uuid::new_v4().to_string();
-        conn.execute(
+        tx.execute(
             "INSERT INTO playlist_tracks (id, playlist_id, position, title, artist, duration, source, source_id, album, original_title, original_artist, cover, genre)
              VALUES (?1, '__last_session__', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
@@ -278,7 +279,7 @@ pub fn save_session(db: State<'_, Db>, tracks: Vec<TrackInput>) -> Result<(), St
         .map_err(|e| e.to_string())?;
     }
 
-    Ok(())
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
