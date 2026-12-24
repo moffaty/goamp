@@ -13,7 +13,7 @@ WIN_OUT        := /mnt/c/Users/Moffaty/Desktop/goamp-dev
 
 # ─── Development ──────────────────────────────────────────────
 
-node-sidecar: ## Build goamp-node sidecar bigfgkljhfsklhfs'klj; nary for current platform
+node-sidecar: ## Build goamp-node sidecar binary for current platform
 	cd goamp-node && go build -o ../$(NODE_BIN) ./cmd/goamp-node
 	@echo "Built sidecar: $(NODE_BIN)"
 

@@ -17,7 +17,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
-    "e2e:ui": "playwright test --ui"
+    "e2e:ui": "playwright test --ui",
+    "walk": "node e2e/walk/walk.mjs"
   },
   "dependencies": {
     "@aptabase/web": "^0.5.0",

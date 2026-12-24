@@ -4,8 +4,6 @@ import {
   featureFlagsList,
   featureFlagsSet,
   featureFlagGet,
-  refreshFlagCache,
-  isFeatureEnabled,
 } from "./feature-flags-service";
 
 const mockInvoke = vi.mocked(invoke);
@@ -47,21 +45,5 @@ describe("featureFlagGet", () => {
     const result = await featureFlagGet("beta");
     expect(mockInvoke).toHaveBeenCalledWith("feature_flag_get", { key: "beta" });
     expect(result).toBe(true);
-  });
-});
-
-describe("flag cache", () => {
-  it("refreshFlagCache populates cache from backend", async () => {
-    mockInvoke.mockResolvedValue([
-      { key: "feat_a", enabled: true, description: "" },
-      { key: "feat_b", enabled: false, description: "" },
-    ]);
-    await refreshFlagCache();
-    expect(isFeatureEnabled("feat_a")).toBe(true);
-    expect(isFeatureEnabled("feat_b")).toBe(false);
-  });
-
-  it("isFeatureEnabled returns true for unknown keys (default)", () => {
-    expect(isFeatureEnabled("nonexistent_flag")).toBe(true);
   });
 });

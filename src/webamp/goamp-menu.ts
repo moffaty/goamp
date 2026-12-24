@@ -288,7 +288,7 @@ function allShortcutCommands(): MenuItem[] {
       action: () => { if (webampRef) openFiles(webampRef); },
       icon: "folder",
       // The first Files item on a phone, where Open Folder is hidden.
-      section: isMobile() ? "Files" : undefined,
+      section: isMobile() ? t("Files") : undefined,
     },
     { label: t("Visualizer"), shortcut: "Ctrl+M", action: () => toggleMilkdrop(), section: t("View") },
     { label: t("Visualizer Presets"), shortcut: "Ctrl+Shift+M", action: () => toggleVisualizerPanel() },
@@ -336,7 +336,8 @@ function showGoampMenu(x: number, y: number) {
   // What is playing comes first: rating it is the most frequent action.
   const state = (webampRef as any)?.store?.getState?.();
   const currentTrack = state?.tracks?.[state?.playlist?.currentTrack];
-  if (currentTrack) {
+  // The row a fresh player shows is a hint, not music.
+  if (currentTrack && !String(currentTrack.url ?? "").startsWith("data:")) {
     const canonicalId = `${currentTrack.artist ?? ""}:${currentTrack.defaultName ?? ""}:${currentTrack.url ?? ""}`;
     const signals = buildSignalMenuItems(canonicalId, currentTrack.artist ?? "", currentTrack.defaultName ?? "");
     signals[0].section = t("Now playing");

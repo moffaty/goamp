@@ -21,17 +21,5 @@ export async function featureFlagGet(key: string): Promise<boolean> {
   return invoke("feature_flag_get", { key });
 }
 
-// Cached flags for synchronous access (refreshed on panel open)
-const cache: Map<string, boolean> = new Map();
-
-export async function refreshFlagCache(): Promise<void> {
-  const flags = await featureFlagsList();
-  cache.clear();
-  for (const f of flags) {
-    cache.set(f.key, f.enabled);
-  }
-}
-
-export function isFeatureEnabled(key: string): boolean {
-  return cache.get(key) ?? true; // default: enabled
-}
+/** Sent on `window` after a switch changed, so running features read it again. */
+export const FLAGS_CHANGED = "goamp:flags-changed";

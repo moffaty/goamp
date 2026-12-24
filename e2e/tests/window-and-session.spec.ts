@@ -39,3 +39,16 @@ test('the last queue comes back quietly, on the same track, and plays on', async
     await expect(page.locator('#main-window #marquee')).toContainText(/second/i)
   })
 })
+
+test('the menu rates a track only once there is one', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
+  await page.locator('#main-window #option').click()
+  await expect(page.locator('#goamp-context-menu')).toContainText('Search')
+  await expect(page.locator('#goamp-context-menu')).not.toContainText('Now playing')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+KeyO')
+  await expect(page.locator('#playlist-window')).toContainText('Sample Tone')
+  await page.locator('#main-window #option').click()
+  await expect(page.locator('#goamp-context-menu')).toContainText('Now playing')
+})

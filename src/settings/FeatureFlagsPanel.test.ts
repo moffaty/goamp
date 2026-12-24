@@ -4,9 +4,11 @@ vi.mock("./feature-flags-service", () => ({
   featureFlagsList: vi.fn().mockResolvedValue([
     { key: "auto_scrobble", enabled: true, description: "Auto-scrobble tracks" },
     { key: "lastfm_scrobble", enabled: false, description: "Last.fm scrobbling" },
+    // Nothing reads this one, so it is not offered.
+    { key: "system_tray", enabled: true, description: "System tray icon" },
   ]),
   featureFlagsSet: vi.fn().mockResolvedValue(undefined),
-  refreshFlagCache: vi.fn().mockResolvedValue(undefined),
+  FLAGS_CHANGED: "goamp:flags-changed",
 }));
 async function freshModule() {
   vi.resetModules();
@@ -72,5 +74,16 @@ describe("FeatureFlagsPanel", () => {
 
     document.getElementById("ff-close")!.click();
     expect(document.getElementById("feature-flags-overlay")!.style.display).toBe("none");
+  });
+
+  it("tells running features that a switch changed", async () => {
+    const { toggleFeatureFlagsPanel } = await freshModule();
+    const changed = vi.fn();
+    window.addEventListener("goamp:flags-changed", changed);
+    toggleFeatureFlagsPanel();
+    await vi.waitFor(() => expect(document.querySelectorAll(".ff-toggle").length).toBe(2));
+    (document.querySelector(".ff-toggle") as HTMLInputElement).click();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+    window.removeEventListener("goamp:flags-changed", changed);
   });
 });
