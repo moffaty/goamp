@@ -74,7 +74,7 @@ const MUSIC_JOB = /music|singer|composer|rapper|songwriter|guitar|pianist|DJ|dis
 const mbByName = new Map(mbGenres.map((m) => [m.name, m.id]))
 const countryByName = new Map([...countries.values()].map((c) => [c.en, c.c]))
 const cpop = genreNamed('c-pop')
-const isChina = (a) => /^(CN|TW|HK|MO)$/.test(countries.get(a.country)?.iso ?? '')
+const isChina = (a) => /^(CN|TW|HK|MO)$/.test(a.home ?? countries.get(a.country)?.iso ?? '')
 const people = []
 for (const [mbid, raw] of Object.entries(read('artists'))) {
   const vote = votes[mbid]
@@ -100,8 +100,9 @@ for (const [mbid, raw] of Object.entries(read('artists'))) {
     const g = ofMusicBrainz.get(mbByName.get(name))
     if (g && !a.sure[g]) a.sure[g] = n >= 3 ? 0.6 : 0.4
   }
-  if (!Object.keys(a.sure).length && chinese.has(a.id)) a.sure[cpop] = 0.4
   const work = (jobs[a.id] ?? []).filter((w) => w !== 'writer') // said of whole bands too
+  // Singers from there with no genre written down: "C-pop" is the one thing to say of them.
+  if (!Object.keys(a.sure).length && (chinese.has(a.id) || (isChina(a) && (a.home || work.some((w) => MUSIC_JOB.test(w)))))) a.sure[cpop] = 0.4
   // A DJ without any genre: this much is certain.
   if (!Object.keys(a.sure).length && work.some((w) => /disc jockey|^DJ/.test(w))) a.sure[genreNamed('electronic music')] = 0.4
   a.doubtful = work.length > 0 && !work.some((w) => MUSIC_JOB.test(w)) && total < 3

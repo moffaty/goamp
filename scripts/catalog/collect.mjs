@@ -109,10 +109,14 @@ await pool(queries, 3, ([name, query]) => add(name, query))
 // Whoever is in the catalogue now is looked at again, so that nobody drops out
 // only because no query happened to bring them this time.
 const OLD = 'catalog/catalog.json'
-const old = existsSync(OLD) ? JSON.parse(readFileSync(OLD, 'utf8')).artists.filter(([, mbid]) => !artists.has(mbid)) : []
+const before = existsSync(OLD) ? JSON.parse(readFileSync(OLD, 'utf8')).artists : []
+const old = before.filter(([, mbid]) => !artists.has(mbid))
 await pool(chunks(old.map(([id]) => id).filter(Boolean), 500).map((part, i) => [part, i]), 3, ([part, i]) => add(`artists-before-${i}`,
   `SELECT ?a ?g ?mb ?l ?img ?or ?ci WHERE { VALUES ?a { ${ids(part)} } ?a wdt:P434 ?mb; wikibase:sitelinks ?l. OPTIONAL { ?a wdt:P136 ?g } ${ABOUT} }`))
 for (const [id, mbid] of old) if (!id && !artists.has(mbid)) artists.set(mbid, { id: `mb:${mbid}`, links: 0, image: null, country: null, genres: [] })
+// Where Wikidata does not say it, the catalogue remembers where they are from;
+// a star of Hong Kong or Taiwan born elsewhere stays one of theirs.
+for (const [, mbid, , , , home] of before) { const a = artists.get(mbid); if (home && a && (!a.country || CHINA[home])) a.home = home }
 // Singers and groups from there with no genre written down: "C-pop" is the one thing to say of them.
 await cached('c-pop', async () => (await wikidata(`SELECT DISTINCT ?a WHERE { VALUES ?c { ${ids(Object.values(CHINA))} }
   { ?a wdt:P27 ?c; wdt:P106 wd:Q177220 } UNION { ?a wdt:P495 ?c; wdt:P31 ?k. VALUES ?k { wd:Q215380 wd:Q216337 wd:Q641066 wd:Q9212979 wd:Q2088357 } }
@@ -156,7 +160,7 @@ async function collectVotes(mbids) {
   write('votes', votes)
 }
 const HOME = new Set(Object.values(CHINA))
-const known = [...artists].filter(([m, a]) => listeners[m] >= 600 || a.links >= 12 || (HOME.has(a.country) && (listeners[m] >= 60 || a.links >= 4)))
+const known = [...artists].filter(([m, a]) => listeners[m] >= 600 || a.links >= 12 || ((HOME.has(a.country) || CHINA[a.home]) && (listeners[m] >= 60 || a.links >= 4)))
   .map(([m]) => m).sort((a, b) => listeners[b] - listeners[a])
 step(`Votes for ${known.length} artists`)
 await collectVotes(known)
