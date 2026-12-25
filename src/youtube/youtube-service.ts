@@ -1,6 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type SearchSource = "youtube" | "soundcloud";
+export type SearchSource = "youtube" | "soundcloud" | "audius";
+
+export const SEARCH_SOURCES: Record<SearchSource, string> = {
+  youtube: "YouTube",
+  soundcloud: "SoundCloud",
+  audius: "Audius",
+};
+
+/** Where an Audius track plays from. The address does not expire. */
+export function audiusStreamUrl(id: string): string {
+  return `https://api.audius.co/v1/tracks/${encodeURIComponent(id)}/stream?app_name=GOAMP`;
+}
 
 export interface YoutubeResult {
   id: string;
