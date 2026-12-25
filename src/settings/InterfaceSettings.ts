@@ -62,14 +62,14 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         <input id="if-seed" type="checkbox" />
         <span class="gr-check-text">
           <span>${t("Seed downloads (P2P)")}</span>
-          <span class="gr-hint">${t("Shares your downloaded tracks with other GOAMP users and shows Peers in the menu")}</span>
+          <span class="gr-hint">${t("Shares your downloaded tracks with GOAMP users on your local network and shows Peers in the menu")}</span>
         </span>
       </label>
       <label class="gr-row gr-check">
         <input id="if-taste" type="checkbox" />
         <span class="gr-check-text">
           <span>${t("Share my taste (P2P)")}</span>
-          <span class="gr-hint">${t("Sends your liked and most played tracks to other GOAMP users for shared charts and recommendations")}</span>
+          <span class="gr-hint">${t("Sends your liked and most played tracks to GOAMP users on your local network for shared charts and recommendations")}</span>
         </span>
       </label>
       <label class="gr-row gr-check">
@@ -134,7 +134,7 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
     // Informed consent before sharing any downloaded audio with peers.
     if (seed.checked) {
       seed.checked = false;
-      if (!(await askYes(t("Seeding shares your downloaded tracks with other GOAMP users over P2P. You are responsible for the content you share. Enable seeding?"), t("Enable")))) return;
+      if (!(await askYes(t("Seeding shares your downloaded tracks with GOAMP users on your local network. You are responsible for the content you share. Enable seeding?"), t("Enable")))) return;
       seed.checked = true;
     }
     setSeedEnabled(seed.checked).catch(() => {});

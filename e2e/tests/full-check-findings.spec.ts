@@ -182,14 +182,22 @@ test('windows and the playlist are monospaced, and the skin font is one switch a
 
 test.describe('on Windows', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140' })
-  test('full screen takes the app window along, over the taskbar', async ({ page }) => {
+  test('full screen covers the taskbar and leaves the player where it was', async ({ page }) => {
     await start(page)
-    const calls = () => page.evaluate(() => (window as any).__E2E_CALLS__?.filter((c: any) => c.command === 'window:fullscreen').map((c: any) => c.args.on))
+    const calls = () => page.evaluate(() => (window as any).__E2E_CALLS__.filter((c: any) => c.command === 'cover_taskbar').length)
+    const place = () => page.locator('#main-window').boundingBox()
     await page.keyboard.press('Control+m')
+    await page.waitForTimeout(500)
+    const before = await place()
     await page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas').dblclick()
-    await expect.poll(calls).toEqual([true])
+    await expect.poll(calls).toBe(1)
+    // The app's window is small for a moment on the way back.
+    const size = page.viewportSize()!
     await page.evaluate(() => document.exitFullscreen())
-    await expect.poll(calls).toEqual([true, false])
+    await page.setViewportSize({ width: 700, height: 420 })
+    await page.setViewportSize(size)
+    await expect.poll(place).toEqual(before)
+    expect(await calls()).toBe(1)
   })
 })
 
