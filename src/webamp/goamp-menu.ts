@@ -29,6 +29,8 @@ import { bindShortcuts } from "./shortcuts";
 import { hideToTray, quitApp } from "./app-window";
 import { isMobile } from "../lib/platform";
 import { t } from "../i18n";
+import { loadTaste } from "../onboarding/taste";
+import { showTaste } from "../onboarding/welcome";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
@@ -366,6 +368,8 @@ function showGoampMenu(x: number, y: number) {
     pick("Playlists"),
     pick("Library"),
     pick("Recommendations"),
+    // Only for those who follow somebody.
+    ...(loadTaste().followed.length ? [{ label: t("New releases"), action: () => showTaste({ start: "releases" }) }] : []),
     {
       label: t("Autoplay similar music"),
       checked: autoplayEnabled,

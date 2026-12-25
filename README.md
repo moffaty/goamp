@@ -23,6 +23,7 @@ files, learns your taste, and pretends it's 1999.
   tab that sums in the taste profiles gossiped from peers
 - **Download to disk** — save a track as a real, human-named file in Downloads
   instead of leaving it in the opaque cache
+- **Your music**: pick genres and artists at the first start or in Settings; the radio starts from them, their new releases show up
 - **Internet radio**, **playlists**, **scrobbling** (Last.fm / ListenBrainz)
 - **P2P node** — Go-based libp2p sidecar for peer-based recommendations, taste
   gossip, and peer-to-peer transfer of downloaded track audio. Seeding is
@@ -257,4 +258,5 @@ are two separate switches, both off by default.
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see `LICENSE`. The catalogue of genres and artists in `catalog/` has its
+own licence, CC BY-NC-SA 3.0 — see `catalog/README.md`.

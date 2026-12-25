@@ -21,6 +21,7 @@ export default defineConfig({
       '@aptabase/web': resolve(__dirname, 'e2e/shim/analytics.ts'),
     },
   },
-  server: { port: 5199, strictPort: true },
+  // Build output is huge: watching it uses up the system limit of watchers.
+  server: { port: 5199, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/goamp-node/**', '**/e2e/artifacts/**'] } },
   publicDir: resolve(__dirname, 'e2e/fixtures-public'),
 })

@@ -8,10 +8,11 @@ vi.mock('../features/autoplay/AutoplayFeature', () => ({
   toggleAutoplay: autoplay.toggle,
 }))
 vi.mock('../youtube/SearchOverlay', () => ({ openSearch: vi.fn() }))
+const taste = vi.hoisted(() => ({ open: vi.fn(async (_a: unknown, _o: any) => {}), close: vi.fn() }))
+vi.mock('./TasteWindow', () => ({ openTaste: taste.open, closeTaste: taste.close, isTasteOpen: () => true }))
 vi.mock('../webamp/file-actions', () => ({ openFolder: vi.fn() }))
 
-import { initWelcome, pickSeed, playlistUrls, startRadio } from './welcome'
-import { WELCOME_ID } from './welcome-card'
+import { WELCOME_KEY, initWelcome, pickSeed, playlistUrls, shouldShowWelcome, startRadio } from './welcome'
 import { MockTransport } from '../services/transport'
 
 function track(over: Partial<Track>): Track {
@@ -33,6 +34,8 @@ beforeEach(() => {
   document.body.innerHTML = ''
   autoplay.enabled = false
   autoplay.toggle.mockClear()
+  taste.open.mockClear()
+  taste.close.mockClear()
 })
 
 describe('pickSeed', () => {
@@ -96,24 +99,44 @@ describe('startRadio', () => {
   })
 })
 
-describe('initWelcome', () => {
-  it('shows the card on a fresh start', () => {
-    initWelcome(makeWebamp(['data:audio/wav;base64,AAAA']) as any, new MockTransport())
-    expect(document.getElementById(WELCOME_ID)).not.toBeNull()
+describe('first start', () => {
+  it('opens the choice only on a fresh start', () => {
+    expect(shouldShowWelcome(['data:hint'])).toBe(true)
+    expect(shouldShowWelcome(['file:///a.mp3'])).toBe(false)
+    localStorage.setItem(WELCOME_KEY, '1')
+    expect(shouldShowWelcome([])).toBe(false)
   })
 
-  it('skips the card when the session restored real tracks', () => {
-    initWelcome(makeWebamp(['data:x', 'goampaudio://localhost/abc']) as any, new MockTransport())
-    expect(document.getElementById(WELCOME_ID)).toBeNull()
+  it('does not come back once closed', () => {
+    initWelcome(makeWebamp() as any, new MockTransport() as any)
+    expect(taste.open).toHaveBeenCalledTimes(1)
+    taste.open.mock.calls[0][1].onClose()
+    initWelcome(makeWebamp() as any, new MockTransport() as any)
+    expect(taste.open).toHaveBeenCalledTimes(1)
   })
 
-  it('dismisses the card once real music starts some other way', () => {
-    const webamp = makeWebamp(['data:x'])
-    initWelcome(webamp as any, new MockTransport())
-    webamp.emitTrack({ url: 'data:x' })
-    expect(document.getElementById(WELCOME_ID)).not.toBeNull()
-    webamp.emitTrack({ url: 'goampaudio://localhost/abc' })
-    expect(document.getElementById(WELCOME_ID)).toBeNull()
-    expect(localStorage.getItem('goamp:welcomed')).toBe('1')
+  it('steps aside when music starts, unless something was picked already', () => {
+    const webamp = makeWebamp()
+    initWelcome(webamp as any, new MockTransport() as any)
+    webamp.emitTrack({ url: 'data:hint' })
+    expect(taste.close).not.toHaveBeenCalled()
+    localStorage.setItem('goamp:taste', JSON.stringify({ genres: [{ id: 'g', en: 'jazz' }] }))
+    webamp.emitTrack({ url: 'file:///a.mp3' })
+    expect(taste.close).not.toHaveBeenCalled()
+    localStorage.removeItem('goamp:taste')
+    webamp.emitTrack({ url: 'file:///a.mp3' })
+    expect(taste.close).toHaveBeenCalled()
+  })
+
+  it('keeps what is in the playlist and plays the new tracks after it', async () => {
+    const order = [1]
+    const dispatch = vi.fn()
+    const webamp = {
+      store: { getState: () => ({ tracks: { 1: { url: 'file:///mine.mp3' } }, playlist: { trackOrder: [...order] } }), dispatch },
+      setTracksToPlay: vi.fn(), appendTracks: vi.fn(() => { order.push(2) }), onTrackDidChange: vi.fn(),
+    }
+    await startRadio(webamp as any, { search: async () => [{ track: track({}) }] } as any, ['Jazz'])
+    expect(webamp.setTracksToPlay).not.toHaveBeenCalled()
+    expect(dispatch).toHaveBeenCalledWith({ type: 'PLAY_TRACK', id: 2 })
   })
 })

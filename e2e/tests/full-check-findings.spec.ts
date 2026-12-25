@@ -12,6 +12,7 @@ async function start(page: Page, overrides: Record<string, unknown> = {}) {
 }
 
 test('Escape closes Welcome, Genres, Lyrics and the presets', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // with the falling code the first Escape skips that
   await start(page, { keepWelcome: true })
   await expect(page.locator('#goamp-welcome')).toBeVisible()
   await page.keyboard.press('Escape')

@@ -73,6 +73,9 @@ from the walk. In a build, or ask a person to:
       and goes on live after a pause; the next station does not mix with it
 - [ ] with sharing off, a second `goamp-node` gets no file and no catalog, and
       nothing outside this computer reaches the node's port
+- [ ] first start: the falling code, genres, artists with photos, new releases;
+      Skip works on every step, the player is back in its place afterwards
+- [ ] Settings > Interface > Choose genres and artists shows the earlier choice
 - [ ] Next pressed right after a long video starts plays the second song
 - [ ] the visualizer on the full screen covers the taskbar
 - [ ] a radio station is still in the queue after a restart

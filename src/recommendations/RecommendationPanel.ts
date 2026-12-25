@@ -11,6 +11,8 @@ import { isLiveStream } from '../player/live';
 import { videoIdFromUrl } from '../sponsorblock/skip';
 import type Webamp from 'webamp';
 import { t } from '../i18n'
+import { tasteSeeds } from '../onboarding/taste'
+import { playTasteRadio, showTaste } from '../onboarding/welcome'
 import { moodName } from '../i18n/moods'
 
 let panelContainer: HTMLElement | null = null;
@@ -49,6 +51,25 @@ export function toggleRecommendationPanel() {
   visible = !visible;
   panelContainer.style.display = visible ? 'flex' : 'none';
   if (visible) refresh();
+}
+
+/** Nothing to recommend yet: start from what the user has chosen, or let them choose. */
+function tasteButton(msg: HTMLElement): HTMLElement {
+  const b = document.createElement('button');
+  b.className = 'gr-btn gr-btn--sm rec-taste';
+  const chosen = tasteSeeds().length > 0;
+  b.textContent = chosen ? t('Radio for my taste') : t('Choose genres and artists');
+  b.onclick = async () => {
+    if (!chosen) return showTaste();
+    setTone(msg, t('Finding tracks'), 'info');
+    try {
+      await playTasteRadio();
+      setTone(msg, t('Playing. Rate tracks with L (like), D (dislike), N (no opinion): the radio learns from it'), 'info');
+    } catch (e) {
+      setTone(msg, errorText(e), 'error');
+    }
+  };
+  return b;
 }
 
 function buildPanel(): HTMLElement {
@@ -139,6 +160,7 @@ function buildPanel(): HTMLElement {
     listEl.innerHTML = '';
     if (recs.length === 0) {
       listEl.innerHTML = `<div class="gr-lcd-dim">${mood ? t("Nothing yet. Play a track that suits this mood and press the button below: it and more of its artist will be here") : t("Nothing yet. Picks show up after a few listens")}</div>`;
+      if (!mood) listEl.append(tasteButton(syncMsg));
       return;
     }
     recs.forEach((rec, i) => {
