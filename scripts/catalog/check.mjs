@@ -2,7 +2,12 @@
 // everybody knows. `--against old.json` also prints what changed since.
 import { readFileSync } from 'node:fs'
 
-const FILE = process.argv.slice(2).find((a) => a.endsWith('.json')) ?? 'catalog/catalog.json'
+const args = process.argv.slice(2)
+const at = args.indexOf('--against')
+const OLD = at < 0 ? null : args.splice(at, 2)[1]
+if (at >= 0 && !OLD) throw new Error('--against needs a file')
+const FILE = args[0] ?? 'catalog/catalog.json'
+console.log(`Checking ${FILE}`)
 const open = (file) => {
   const c = JSON.parse(readFileSync(file, 'utf8'))
   const genres = c.genres.map(([id, en, ru, count, up]) => ({ id, en, ru, count, up }))
@@ -46,9 +51,8 @@ check('all parts of the world', [['EA', 2000], ['EE', 2000], ['LA', 1000], ['SA'
 check('China and Taiwan', share((a) => /^(CN|TW|HK|MO)$/.test(a.country)) >= 800 ? [] : [String(share((a) => /^(CN|TW|HK|MO)$/.test(a.country)))])
 console.log(`     ${genres.length} genres, ${artists.length} artists, without a photo ${share((a) => !a.photo)}, genres without a Russian name ${genres.filter((g) => !g.ru).length}`)
 
-const i = process.argv.indexOf('--against')
-if (i > 0) {
-  const old = open(process.argv[i + 1])
+if (OLD) {
+  const old = open(OLD)
   const diff = (a, b, k, n) => { const had = new Set(a.map(k)); return b.filter((x) => !had.has(k(x))).map(n) }
   const say = (what, l) => console.log(`${what}: ${l.length}${l.length ? ` (${l.slice(0, 40).join(', ')}${l.length > 40 ? ', …' : ''})` : ''}`)
   console.log(`\nSince ${old.made}:`)

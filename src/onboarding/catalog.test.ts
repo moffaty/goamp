@@ -49,7 +49,8 @@ describe('catalogue file', () => {
     expect(await refreshCatalog(now + 8 * DAY, get)).toBe(true)
     expect(stored.value).toMatchObject({ made: '2027-01-01' })
     expect(await refreshCatalog(now + 16 * DAY, answer({ format: 5 }))).toBe(false)
-    expect(await refreshCatalog(now + 24 * DAY, answer('gone', 404))).toBe(false)
+    expect(await refreshCatalog(now + 17 * DAY, answer('gone', 404))).toBe(false)
+    expect(await refreshCatalog(now + 17.5 * DAY, answer(small('2027-02-01')))).toBe(false) // a failure waits a day
     expect(stored.value).toMatchObject({ made: '2027-01-01' })
   })
 })
@@ -92,5 +93,16 @@ describe('the real catalogue', () => {
     const all = [...ru.around(genre('breakcore'))]
     expect(all.length).toBeGreaterThan(500)
     expect(new Set(all).size).toBe(all.length)
+  })
+})
+
+describe('a choice made with an older catalogue', () => {
+  const cat = buildCatalog(unpack(small('2026-12-01')), 'en')
+  it('is found again when ids have changed', () => {
+    expect(cat.find('mb:m9')).toBe('Q9') // the artist has got a Wikidata entry since
+    expect(cat.find('Q9', 'm8')).toBe('mb:m8') // the old id belongs to somebody else now
+    expect(cat.find('Q404', 'nobody')).toBeNull()
+    expect(cat.findGenre('mb-old', 'grunge')).toBe('Q2')
+    expect(cat.findGenre('Q404', 'polka')).toBeNull()
   })
 })

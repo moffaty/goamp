@@ -200,6 +200,6 @@ const artistRow = (a) => [a.id.startsWith('mb:') ? 0 : a.id, a.mbid, a.name, a.a
   a.region ?? 0, a.genres.map((g) => at.get(g)), Number((a.fame * (a.doubtful ? 0.3 : 1)).toFixed(1))]
 kept.sort((a, b) => b.fame - a.fame || (a.mbid < b.mbid ? -1 : 1))
 const rows = (l) => l.map((r) => JSON.stringify(r)).join(',\n')
-const text = `{"format":1,"made":"${new Date().toISOString().slice(0, 10)}",\n"genres":[\n${rows(list.map(genreRow))}\n],\n"artists":[\n${rows(kept.map(artistRow))}\n]}\n`
+const text = `{"format":1,"made":"${read('started', { at: new Date().toISOString() }).at.slice(0, 10)}",\n"genres":[\n${rows(list.map(genreRow))}\n],\n"artists":[\n${rows(kept.map(artistRow))}\n]}\n`
 writeFileSync(OUT, text)
 console.log(`${list.length} genres, ${kept.length} artists, ${(text.length / 1e6).toFixed(1)} M characters`)

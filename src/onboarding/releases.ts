@@ -1,7 +1,8 @@
 /**
  * New albums and singles of the last month, from ListenBrainz. The service is
  * asked for everything at once and the user's artists are picked out here, so
- * nobody learns whom they follow.
+ * it does not learn whom they follow. Covers and photos are loaded one by one,
+ * like any picture on the wall.
  */
 export interface Release { artists: string[]; title: string; date: string; type: string; cover: string | null }
 

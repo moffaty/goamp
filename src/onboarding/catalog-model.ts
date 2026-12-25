@@ -247,6 +247,17 @@ export function buildCatalog(src: CatalogData, lang: Lang = getLang()) {
     used.add(id)
     faces.set(g, artists.get(id)!)
   }
-  return { artists, genres, order, byFame, idOf, listOf, listNear, near, around, similar, findGenres, findArtists, index, byMbid, faces }
+  /** An artist kept since an older catalogue. The MusicBrainz id stays the same
+   *  from month to month, the other one may not. */
+  const find = (id: string, mbid?: string): string | null => {
+    const now = byMbid.get(mbid ?? id.replace(/^mb:/, '')) ?? idOf(id)
+    return artists.has(now) ? now : null
+  }
+  /** The same for a genre, known by its English name if the id has changed. */
+  const findGenre = (id: string, en: string): string | null => {
+    const now = same.get(id) ?? src.genres.find((g) => g.en === en)?.id ?? id
+    return genres.has(same.get(now) ?? now) ? same.get(now) ?? now : null
+  }
+  return { find, findGenre, artists, genres, order, byFame, idOf, listOf, listNear, near, around, similar, findGenres, findArtists, index, byMbid, faces }
 }
 export type Catalog = ReturnType<typeof buildCatalog>

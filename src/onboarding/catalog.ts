@@ -28,7 +28,8 @@ const FORMAT = 1
 const LATEST = 'https://raw.githubusercontent.com/moffaty/goamp/master/catalog/catalog.json'
 const CHECKED = 'goamp:catalog-checked'
 const STORED = 'catalog'
-const WEEK = 7 * 24 * 60 * 60 * 1000
+const DAY = 24 * 60 * 60 * 1000
+const WEEK = 7 * DAY
 
 const thumb = (stored: string) => {
   const name = encodeURIComponent(stored.slice(2).replace(/ /g, '_'))
@@ -67,13 +68,14 @@ export async function refreshCatalog(now = Date.now(), fetchFn: typeof fetch = f
     if (!last) localStorage.setItem(CHECKED, String(now))
     return false
   }
-  localStorage.setItem(CHECKED, String(now))
+  localStorage.setItem(CHECKED, String(now - WEEK + DAY)) // tomorrow again, if this fails
   try {
     const r = await fetchFn(LATEST)
     if (!r.ok) throw new Error(`catalogue update: ${r.status}`)
     const raw = await r.json()
     unpack(raw)
     await putStored(STORED, raw)
+    localStorage.setItem(CHECKED, String(now))
     return true
   } catch (e) {
     logError(e, 'catalog.refresh')

@@ -17,6 +17,29 @@ export function write(name, value) {
 }
 export const chunks = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
 
+const DAYS = 14
+/** Notes when the collection began. An old cache would pass for new data. */
+export function begin() {
+  const at = read('started')?.at
+  if (!at) return write('started', { at: new Date().toISOString() })
+  if (Date.now() - Date.parse(at) > DAYS * 86_400_000) throw new Error(`The answers in ${CACHE} are from ${at.slice(0, 10)}. Delete that folder to collect anew`)
+}
+
+/** Asks about many things at once. A refused batch is halved until the bad one
+ *  is alone; `null` for a whole batch means the service is wrong, not the ids. */
+export async function batch(list, ask) {
+  const tryAll = async (part) => {
+    const answer = await ask(part)
+    if (answer || part.length === 1) return answer
+    const half = Math.ceil(part.length / 2)
+    const both = [await tryAll(part.slice(0, half)), await tryAll(part.slice(half))].filter(Boolean)
+    return both.length ? both.flat() : null
+  }
+  const answer = await tryAll(list)
+  if (!answer && list.length > 1) throw new Error(`the service knows none of ${list.length} ids`)
+  return answer ?? []
+}
+
 /** JSON from `url`; waits and tries again when the service is busy. `null` for "no such thing". */
 export async function json(url, { tries = 6, timeout = 60_000, ...init } = {}) {
   let why = ''
@@ -36,12 +59,13 @@ export async function json(url, { tries = 6, timeout = 60_000, ...init } = {}) {
 }
 
 /** Rows of a Wikidata query, with entity addresses cut to their ids. */
-export async function wikidata(query) {
+export async function wikidata(query, tries) {
   const answer = await json('https://query.wikidata.org/sparql', {
     method: 'POST',
     body: new URLSearchParams({ query }),
     headers: { Accept: 'application/sparql-results+json' },
     timeout: 70_000,
+    ...(tries && { tries }),
   })
   if (!answer) throw new Error('Wikidata refused the query')
   return answer.results.bindings.map((row) =>
@@ -51,7 +75,6 @@ export async function wikidata(query) {
 /** The same, asked once and then read from the cache. */
 export async function cached(name, get) {
   if (has(name)) return read(name)
-  // Wikidata cuts an answer short when it runs out of time: then the query is too big.
   const value = await get().catch((e) => { throw new Error(`${name}: ${e.message}`) })
   write(name, value)
   console.log(`  ${name}: ${Array.isArray(value) ? value.length : Object.keys(value).length}`)

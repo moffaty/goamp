@@ -1,5 +1,6 @@
 /** The player steps aside when no side of it is wide enough for our window. */
 import { isMobile } from '../lib/platform'
+import { rememberInstead } from '../webamp/player-position'
 import { layerRoom, webampLayer, windowBoxes } from '../webamp/skin-window'
 
 export const WIDTH = 496
@@ -17,6 +18,7 @@ export interface Room { width: number; /** Less than usual when the window goes 
 /** Width for our window. Moves the player left when no side of it is wide enough.
  *  `home` is where the player stood before an earlier move. */
 export function makeRoom(store: Store | undefined, own: Element | null, home?: Positions): Room {
+  rememberInstead(null)
   const layer = webampLayer()
   if (layer && isMobile()) return { width: Math.floor(layerRoom(layer).width) } // there a window takes the whole screen
   const boxes = windowBoxes(own ?? undefined)
@@ -49,6 +51,8 @@ export function makeRoom(store: Store | undefined, own: Element | null, home?: P
   const moved = JSON.stringify(positions(store))
   // Back to its place afterwards, unless the user has moved it since.
   const still = () => JSON.stringify(positions(store)) === moved
-  return { width, undo: () => { if (still()) put(store, was) }, home: () => (still() ? was : undefined) }
+  const stood = () => (still() ? was : undefined)
+  rememberInstead(stood) // closing the app now must not leave the player aside
+  return { width, undo: () => { rememberInstead(null); if (still()) put(store, was) }, home: stood }
 }
 

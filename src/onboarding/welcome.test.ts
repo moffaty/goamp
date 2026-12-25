@@ -93,7 +93,7 @@ describe('startRadio', () => {
   it('rejects with a readable message when nothing is found', async () => {
     const webamp = makeWebamp()
     const search = vi.fn(async () => { throw new Error('sidecar down') })
-    await expect(startRadio(webamp, { search } as any, ['Jazz'])).rejects.toThrow(/not reachable/)
+    await expect(startRadio(webamp, { search } as any, ['Jazz'])).rejects.toThrow("sidecar down")
     expect(webamp.setTracksToPlay).not.toHaveBeenCalled()
     expect(autoplay.toggle).not.toHaveBeenCalled()
   })
@@ -138,5 +138,14 @@ describe('first start', () => {
     await startRadio(webamp as any, { search: async () => [{ track: track({}) }] } as any, ['Jazz'])
     expect(webamp.setTracksToPlay).not.toHaveBeenCalled()
     expect(dispatch).toHaveBeenCalledWith({ type: 'PLAY_TRACK', id: 2 })
+  })
+})
+
+describe('radio that cannot start', () => {
+  const empty = () => ({ setTracksToPlay: vi.fn(), onTrackDidChange: vi.fn() })
+  it('gives the real reason, and says when there is simply nothing', async () => {
+    const down = { search: async () => { throw new Error('failed to run yt-dlp') } }
+    await expect(startRadio(empty() as any, down as any, ['Jazz', 'Rock'])).rejects.toThrow('yt-dlp')
+    await expect(startRadio(empty() as any, { search: async () => [] } as any, ['Jazz'])).rejects.toThrow('Nothing found on YouTube')
   })
 })

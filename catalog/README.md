@@ -2,7 +2,7 @@
 
 `catalog.json` is what the first-run screens offer: about 1,150 genres and
 30,000 artists from all over the world. It comes with the app, and installed
-apps fetch a newer one from `master` once a week.
+apps look for a newer one on `master` once a week and use it from the next start.
 
 ## Licence
 
@@ -20,10 +20,13 @@ This file is not under GOAMP's MIT licence.
 ## Updating
 
 `.github/workflows/catalog.yml` does this on the 2nd of every month and opens a
-pull request. By hand:
+pull request. The repository setting "Allow GitHub Actions to create and approve
+pull requests" (Settings, Actions, General) has to be on for that. CI does not
+start by itself on such a pull request, so the job runs the catalogue's tests
+before opening it. By hand:
 
 ```
-node scripts/catalog/collect.mjs   # an hour or more; goes on where it stopped (.catalog-cache/)
+node scripts/catalog/collect.mjs   # an hour or more; goes on where it stopped (.catalog-cache/, delete it to start anew)
 node scripts/catalog/build.mjs
 node scripts/catalog/check.mjs     # fails when known artists or genres are lost
 ```

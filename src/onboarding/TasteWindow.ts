@@ -13,14 +13,14 @@ import { titleLetters } from '../webamp/skin-window'
 import { escapeHtml as esc, wireEscape } from '../lib/ui-utils'
 import { isMobile } from '../lib/platform'
 import { hideAutoplayStatus, showStatus } from '../features/autoplay/autoplay-status'
-import { loadCatalog, refreshCatalog } from './catalog'
+import { loadCatalog } from './catalog'
 import { BIG, buildCatalog, type Artist, type Catalog } from './catalog-model'
 import { Feed, type Chunk } from './feed'
 import { intro } from './intro'
 import { HEIGHT, makeRoom, type Store } from './make-room'
 import { CHECK, CROSS, PLAY, codeTexture, pic } from './pictures'
 import { allReleases, releasesOf, type Release } from './releases'
-import { loadTaste, saveTaste, tasteSeeds } from './taste'
+import { loadTaste, saveTaste, tasteSeeds, type FollowedArtist } from './taste'
 import { GREEN, TASTE_ID as ID, ensureTasteStyles } from './taste-styles'
 
 /** What the screens can do with the player; each play rejects with a reason. */
@@ -81,12 +81,15 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
   if (closed) return
 
   let stopIntro: (() => void) | null = null
+  let offEscape = () => {}
   const close = () => {
     if (closed) return
     closed = true
     closeOpen = null
     stopIntro?.()
     window.removeEventListener('resize', onResize)
+    offEscape()
+    panel.style.display = 'none' // hidden first: the phone's Back button counts open windows
     ;(panel.closest('[data-goamp-skin]') ?? panel).remove()
     room.undo?.()
     opts.onClose?.()
@@ -181,6 +184,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
   }
   /** Closes onboarding and says where to find it again. */
   const leave = () => {
+    if (closed) return
     const onboarding = now === 'genres' || now === 'picker'
     close()
     // After the player is back in its place: the line stands under it.
@@ -212,7 +216,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
 
   // Escape clears the search, then goes one step back; from the first step it skips.
   let escape = () => leave()
-  wireEscape(panel, () => escape())
+  offEscape = wireEscape(panel, () => escape())
   mountPanel(panel)
   panel.style.display = 'flex'
 
@@ -241,18 +245,18 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
   }
   if (closed) return
   m('wait').remove()
-  void refreshCatalog()
 
   // --- what the user has picked, kept between openings ---
   const taste = loadTaste()
-  const genres = new Set(taste.genres.map((g) => g.id).filter((g) => cat.genres.has(g)))
-  const known = (list: string[]) => list.map(cat.idOf).filter((a) => cat.artists.has(a))
-  let saved = new Set(known(taste.followed.map((a) => a.id))) // followed artists
-  let picks = new Set(taste.picks.length ? known(taste.picks) : saved) // marked on the wall, kept until saved
-  // Followed once and gone from the catalogue since: still followed.
-  const gone = taste.followed.filter((a) => !cat.artists.has(cat.idOf(a.id)))
+  const here = (list: (string | null)[]) => new Set(list.filter((x): x is string => x !== null))
+  const genres = here(taste.genres.map((g) => cat.findGenre(g.id, g.en)))
+  let saved = here(taste.followed.map((a) => cat.find(a.id, a.mbid))) // followed artists
+  let picks = taste.picks.length ? here(taste.picks.map((id) => cat.find(id))) : new Set(saved) // marked on the wall, kept until saved
+  // Chosen once and gone from the catalogue since: still chosen.
+  const goneGenres = taste.genres.filter((g) => !cat.findGenre(g.id, g.en))
+  let gone: FollowedArtist[] = taste.followed.filter((a) => !cat.find(a.id, a.mbid))
   const remember = () => saveTaste({
-    genres: [...genres].map((id) => ({ id, en: cat.genres.get(id)!.en })),
+    genres: [...goneGenres, ...[...genres].map((id) => ({ id, en: cat.genres.get(id)!.en }))],
     picks: [...picks],
     followed: [...gone, ...[...saved].map((id) => { const a = cat.artists.get(id)!; return { id, mbid: a.mbid, name: a.name, names: a.alt } })],
   })
@@ -662,7 +666,8 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
       box.innerHTML = `<h2>${t('New releases of your artists')}</h2><div class="tw-empty"><span>${t('You do not follow anyone yet. Pick some artists, and their new albums and singles will be here')}</span><button type="button" class="gr-btn" data-a="more">${t('Choose artists')}</button></div>`
     } else {
       box.innerHTML = `<h2 style="padding-bottom:8px">${t('New in the last month')}</h2><div data-m="fresh"></div>
-        <h3 class="tw-sub">${t('Artists you follow: {n}', { n: total })}</h3><div class="tw-wall">${[...saved].map(cardTile).join('')}</div>`
+        <h3 class="tw-sub">${t('Artists you follow: {n}', { n: total })}</h3><div class="tw-wall">${[...saved].map(cardTile).join('')}</div>${
+        gone.length ? `<div class="gr-chips" style="padding-top:8px">${gone.map((a) => `<button type="button" class="gr-btn gr-btn--sm" data-gone="${esc(a.mbid)}" title="${t('Unfollow')}" aria-label="${t('Unfollow')}: ${esc(a.name)}">${esc(a.name)} ×</button>`).join('')}</div>` : ''}`
       const mbids = [...gone.map((a) => a.mbid), ...[...saved].map((id) => cat.artists.get(id)!.mbid)]
       fillReleases(m('fresh'), () => releasesOf(mbids), true, t('Your artists have released nothing in the last month. When they do, it will be here'))
     }
@@ -705,7 +710,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
   const clearGenres = () => { gsearch.value = gquery = ''; startGenres(); gsearch.focus() }
   body.addEventListener('click', (e) => {
     const link = (e.target as HTMLElement).closest('a')
-    if (link) { e.preventDefault(); void openUrl(link.href); return } // in the browser, not in the player
+    if (link) { e.preventDefault(); openUrl(link.href).catch((err) => say('cardmsg', errorText(err))); return } // in the browser, not in the player
     const b = (e.target as HTMLElement).closest<HTMLElement>('button')
     if (!b) return
     const d = b.dataset
@@ -719,6 +724,10 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
       else { genres.delete(g); boxes.delete(g); gfeed.chunks.forEach(syncBoxes); syncGenres() }
       ghint(t('{name}: no longer picked', { name: nameOf(g) }))
       ;(m('tray').querySelector<HTMLElement>('button') ?? gsearch).focus({ preventScroll: true })
+    } else if (d.gone) {
+      gone = gone.filter((a) => a.mbid !== d.gone)
+      remember()
+      drawReleases()
     } else if (d.card) {
       if (now !== 'card') cardFrom = now
       drawCard(d.card)

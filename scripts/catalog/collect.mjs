@@ -5,12 +5,14 @@
 //   ListenBrainz  how many people listen to an artist, tracks tagged with rare genres
 //
 // About an hour from nothing. Answers stay in the cache folder (see net.mjs).
-import { cached, chunks, json, pool, read, sleep, wikidata, write } from './net.mjs'
+import { batch, begin, cached, chunks, json, pool, read, sleep, wikidata, write } from './net.mjs'
 
 const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const ids = (list) => list.map((q) => `wd:${q}`).join(' ')
 const label = (of, as, lang) => `OPTIONAL { ${of} rdfs:label ${as} FILTER(LANG(${as})="${lang}") }`
 const step = (text) => console.log(`${text} (${Math.round(process.uptime() / 60)} min)`)
+
+begin()
 
 // --- genres ---
 step('Genres')
@@ -59,9 +61,19 @@ for (const g of [...genres].sort((a, b) => b.c - a.c)) {
   group.push(g); size += Number(g.c)
 }
 if (group.length) groups.push(group)
-groups.forEach((list, i) => queries.push([`artists-genres-${i}`, `SELECT ?a ?g ?mb ?img ?l ?or ?ci WHERE {
+const ofGenres = (list) => `SELECT ?a ?g ?mb ?img ?l ?or ?ci WHERE {
   VALUES ?g { ${ids(list.map((g) => g.g))} } ?a wdt:P136 ?g; wdt:P434 ?mb; wdt:P18 ?img; wikibase:sitelinks ?l.
-  ${Number(list[0].c) > 1500 ? 'FILTER(?l>5)' : ''} OPTIONAL { ?a wdt:P495 ?or } OPTIONAL { ?a wdt:P27 ?ci } }`]))
+  ${Number(list[0].c) > 1500 ? 'FILTER(?l>5)' : ''} OPTIONAL { ?a wdt:P495 ?or } OPTIONAL { ?a wdt:P27 ?ci } }`
+// Wikidata cuts an answer short in the middle when it runs out of time: then by halves.
+async function byHalves(list) {
+  if (list.length === 1) return wikidata(ofGenres(list))
+  try { return await wikidata(ofGenres(list), 2) } catch (e) {
+    console.log(`  ${list.length} genres are too many at once: ${e.message}`)
+    const half = Math.ceil(list.length / 2)
+    return [...await byHalves(list.slice(0, half)), ...await byHalves(list.slice(half))]
+  }
+}
+groups.forEach((list, i) => queries.push([`artists-genres-${i}`, () => byHalves(list)]))
 // Countries whose stars few other languages write about. China and its
 // neighbours are taken whole, with or without a genre: hardly anybody there
 // uses ListenBrainz, so nothing else would bring them in.
@@ -79,7 +91,7 @@ for (const [name, q] of Object.entries(CHINA)) for (const p of ['P27', 'P495', '
 }
 const artists = new Map()
 await pool(queries, 3, async ([name, query]) => {
-  for (const r of await cached(name, () => wikidata(query))) {
+  for (const r of await cached(name, typeof query === 'function' ? query : () => wikidata(query))) {
     if (!MBID.test(r.mb)) continue
     let a = artists.get(r.mb)
     if (!a) artists.set(r.mb, (a = { id: r.a, links: 0, image: null, country: null, genres: [] }))
@@ -105,10 +117,10 @@ const listeners = read('listeners', {})
 async function countListeners(mbids) {
   const todo = mbids.filter((m) => !(m in listeners))
   for (const part of chunks(todo, 900)) {
-    const answer = await json('https://api.listenbrainz.org/1/popularity/artist', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist_mbids: part }) })
+    const answer = await batch(part, (some) => json('https://api.listenbrainz.org/1/popularity/artist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist_mbids: some }) }))
     for (const m of part) listeners[m] = 0
-    for (const x of answer ?? []) listeners[x.artist_mbid] = x.total_user_count ?? 0
+    for (const x of answer) listeners[x.artist_mbid] = x.total_user_count ?? 0
     write('listeners', listeners)
     await sleep(3000)
   }
@@ -122,9 +134,9 @@ async function collectVotes(mbids) {
   const todo = mbids.filter((m) => !(m in votes))
   let n = 0
   for (const part of chunks(todo, 100)) {
-    const answer = await json(`https://api.listenbrainz.org/1/metadata/artist/?inc=tag&artist_mbids=${part.join(',')}`)
+    const answer = await batch(part, (some) => json(`https://api.listenbrainz.org/1/metadata/artist/?inc=tag&artist_mbids=${some.join(',')}`))
     for (const m of part) votes[m] = null
-    for (const a of answer ?? []) {
+    for (const a of answer) {
       votes[a.artist_mbid] = { name: a.name, area: a.area ?? null,
         tags: (a.tag?.artist ?? []).filter((t) => t.count > 0).map((t) => [t.tag, t.count, t.genre_mbid ?? 0]) }
     }

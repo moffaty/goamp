@@ -576,4 +576,5 @@ export const ru: Record<string, string> = {
   "Data": "Данные",
   "Playing. Rate tracks with L (like), D (dislike), N (no opinion): the radio learns from it":
     "Играет. Оценивайте треки: L нравится, D не нравится, N без мнения. Радио на этом учится",
+  "Nothing found on YouTube": "На YouTube ничего не нашлось",
 }

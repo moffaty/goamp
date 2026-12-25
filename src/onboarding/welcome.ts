@@ -15,6 +15,8 @@ import { isMobile } from '../lib/platform'
 import { isAutoplayEnabled, toggleAutoplay } from '../features/autoplay/AutoplayFeature'
 import { dismissOnboarding } from '../features/autoplay/autoplay-onboarding'
 import { t } from '../i18n'
+import { logError } from '../lib/errors'
+import { refreshCatalog } from './catalog'
 import type { Store } from './make-room'
 import { loadTaste, tasteSeeds } from './taste'
 import { closeTaste, isTasteOpen, openTaste, type TasteActions, type TasteOptions } from './TasteWindow'
@@ -23,6 +25,8 @@ export const WELCOME_KEY = 'goamp:welcomed'
 /** Longest song we take: hour-long mixes make a poor radio seed. */
 const MAX_SONG_SECONDS = 15 * 60
 const ARTIST_SONGS = 10
+/** The start has enough to do without a new catalogue. */
+const CATALOG_DELAY = 60_000
 
 interface WebampLike {
   store?: Store
@@ -51,7 +55,7 @@ function playNow(webamp: WebampLike, found: Track[]): void {
     duration: t.duration,
     metaData: { artist: t.artist, title: t.title },
   }))
-  if (tracks.length === 0) throw new Error('Search is not reachable right now. Try again in a moment')
+  if (tracks.length === 0) throw new Error(t('Nothing found on YouTube'))
   if (!webamp.appendTracks || playlistUrls(webamp).every((u) => u.startsWith('data:'))) {
     webamp.setTracksToPlay(tracks)
     return
@@ -69,15 +73,15 @@ function playNow(webamp: WebampLike, found: Track[]): void {
  */
 export async function startRadio(webamp: WebampLike, youtube: YouTubeSource, seeds: string[]): Promise<void> {
   if (seeds.length === 0) throw new Error(t('Choose genres or artists first'))
-  const hits = await Promise.all(
-    seeds.map((s) =>
-      youtube
-        .search(`${s} music`)
-        .then((r) => pickSeed(r.map((x) => x.track)))
-        .catch(() => undefined),
-    ),
-  )
-  playNow(webamp, hits.filter((t): t is Track => Boolean(t)))
+  const answers = await Promise.allSettled(seeds.map((s) => youtube.search(`${s} music`)))
+  const hits = answers.map((a) => (a.status === 'fulfilled' ? pickSeed(a.value.map((x) => x.track)) : undefined))
+    .filter((t): t is Track => Boolean(t))
+  const failed = answers.find((a) => a.status === 'rejected')
+  if (failed) {
+    if (!hits.length) throw failed.reason // the user is told why
+    logError(failed.reason, 'taste.radio')
+  }
+  playNow(webamp, hits)
   // Whoever starts the radio explains the rating keys; no second window on top.
   dismissOnboarding()
   if (!isAutoplayEnabled()) toggleAutoplay()
@@ -126,6 +130,7 @@ export function initWelcome(webamp: Webamp, transport: ITransport): void {
     },
     radio: (seeds) => startRadio(w, youtube, seeds),
   }
+  setTimeout(() => void refreshCatalog(), CATALOG_DELAY)
   if (!shouldShowWelcome(playlistUrls(w))) return
 
   let off = () => {}
