@@ -138,6 +138,7 @@ function sourceLabel(source: string): string {
     case "youtube": return "YT";
     case "soundcloud": return "SC";
     case "bandcamp": return "BC";
+    case "audius": return "AU";
     default: return t("File");
   }
 }
@@ -148,9 +149,7 @@ async function playTracks(tracks: PlaylistTrack[]) {
   const webampTracks = await Promise.all(
     tracks.map(async (t) => {
       let url: string;
-      if (t.source === "youtube") {
-        url = savedTrackUrl(t.source, t.source_id);
-      } else if (t.source === "soundcloud") {
+      if (t.source === "soundcloud") {
         try {
           const filePath = await extractAudioUrl(t.source_id);
           url = convertFileSrc(filePath);
@@ -158,7 +157,7 @@ async function playTracks(tracks: PlaylistTrack[]) {
           url = "";
         }
       } else {
-        url = convertFileSrc(t.source_id);
+        url = savedTrackUrl(t.source, t.source_id);
       }
       return {
         metaData: { artist: t.artist || "Unknown", title: t.title },

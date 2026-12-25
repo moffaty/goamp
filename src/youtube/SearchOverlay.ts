@@ -13,6 +13,8 @@ import {
   downloadTrack,
   type YoutubeResult,
   type SearchSource,
+  SEARCH_SOURCES,
+  audiusStreamUrl,
 } from "./youtube-service";
 import {
   listPlaylists,
@@ -38,6 +40,7 @@ function skinVars(): ReturnType<typeof getSkinColors> {
     textBg: "var(--gr-deep)",
   };
 }
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type Webamp from "webamp";
 import { t } from "../i18n";
 import { askText } from "../webamp/ask";
@@ -87,7 +90,7 @@ export function openSearch(query?: string) {
 
 /** The search field's hint for the chosen source. */
 function searchHint(): string {
-  return t("Search {source} or paste a link", { source: currentSource === "soundcloud" ? "SoundCloud" : "YouTube" });
+  return t("Search {source} or paste a link", { source: SEARCH_SOURCES[currentSource] });
 }
 
 function openOverlay() {
@@ -108,15 +111,14 @@ function openOverlay() {
   closesOnEscape(overlay);
   // Restore last source
   const savedSource = localStorage.getItem("goamp_search_source") as SearchSource | null;
-  if (savedSource === "youtube" || savedSource === "soundcloud") {
+  if (savedSource && savedSource in SEARCH_SOURCES) {
     currentSource = savedSource;
   }
 
   win.body.innerHTML = `
     <div class="yt-search-container">
       <div class="yt-source-tabs" style="border-color:${c.fg}">
-        <div class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">${t("YouTube")}</div>
-        <div class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">${t("SoundCloud")}</div>
+        ${(Object.keys(SEARCH_SOURCES) as SearchSource[]).map((id) => `<div class="yt-source-tab${currentSource === id ? " yt-source-active" : ""}" data-source="${id}" style="color:${currentSource === id ? c.accent : c.text}">${SEARCH_SOURCES[id]}</div>`).join("")}
       </div>
       <div class="yt-search-header" style="border-color:${c.fg}">
         <div class="yt-search-icon">
@@ -573,12 +575,22 @@ function showContextMenu(
   });
   menu.appendChild(addCurrentRow);
 
-  // Download to the OS Downloads folder as a named audio file
-  const downloadRow = createMenuItem(t("Download"), () => {
-    closeCtxMenu();
-    void saveToDisk(item);
-  });
-  menu.appendChild(downloadRow);
+  if (item.source === "audius") {
+    // Artists decide there whether a track may be downloaded; their page also
+    // has the ways to support them.
+    const pageRow = createMenuItem(t("Open on Audius"), () => {
+      closeCtxMenu();
+      void openUrl(item.webpage_url).catch((e) => trackError(e, { action: "open_audius" }));
+    });
+    if (item.webpage_url) menu.appendChild(pageRow);
+  } else {
+    // Download to the OS Downloads folder as a named audio file
+    const downloadRow = createMenuItem(t("Download"), () => {
+      closeCtxMenu();
+      void saveToDisk(item);
+    });
+    menu.appendChild(downloadRow);
+  }
 
   // Add to playlist → submenu with delayed close
   let submenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -713,15 +725,17 @@ async function addToSavedPlaylist(item: YoutubeResult, playlistId: string) {
   const status = () => document.getElementById("yt-search-status");
   try {
     let sourceId = item.id;
-    // YouTube plays by its id. Other sites have to be downloaded first.
-    if (item.source !== "youtube") {
+    // YouTube plays by its id, Audius by its address. Other sites have to be downloaded first.
+    if (item.source === "audius") {
+      sourceId = audiusStreamUrl(item.id);
+    } else if (item.source !== "youtube") {
       setDownloading(item);
       sourceId = await extractForItem(item);
     }
     await addTrackToPlaylist(playlistId, {
       ...trackNames(item.channel, item.title),
       duration: item.duration,
-      source: item.source === "youtube" ? "youtube" : "local",
+      source: item.source === "youtube" || item.source === "audius" ? item.source : "local",
       source_id: sourceId,
       genre: item.genre || "",
     });
@@ -743,10 +757,12 @@ async function extractForItem(item: YoutubeResult): Promise<string> {
 
 /**
  * The address a result plays from. YouTube streams at once through
- * goampaudio:// and is cached meanwhile; other sites are downloaded first.
+ * goampaudio:// and is cached meanwhile, Audius from its own address; other
+ * sites are downloaded first.
  */
 async function urlForItem(item: YoutubeResult): Promise<string> {
   if (item.source === "youtube") return convertFileSrc(item.id, "goampaudio");
+  if (item.source === "audius") return audiusStreamUrl(item.id);
   setDownloading(item);
   return convertFileSrc(await extractForItem(item));
 }

@@ -4,6 +4,7 @@ use tauri::{Listener, Manager};
 pub mod account;
 mod aggregator;
 mod audio_protocol;
+mod audius;
 mod charts;
 mod commands;
 mod db;
