@@ -25,7 +25,8 @@ files, learns your taste, and pretends it's 1999.
   instead of leaving it in the opaque cache
 - **Internet radio**, **playlists**, **scrobbling** (Last.fm / ListenBrainz)
 - **P2P node** — Go-based libp2p sidecar for peer-based recommendations, taste
-  gossip, and peer-to-peer transfer of downloaded track audio. Seeding is
+  gossip, and peer-to-peer transfer of downloaded track audio. Peers are found
+  on the local network only, not over the internet yet. Seeding is
   **off by default** and takes explicit consent; the archive stays within quota
 - **Modular architecture** — sources, renderers, features all plug in via
   `IFeature` / `ISource` / `IRenderer` interfaces
