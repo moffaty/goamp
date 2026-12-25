@@ -83,3 +83,19 @@ test('a station that goes away stops with a word about it', async ({ page }) => 
   await expect(page.getByText('One FM is off the air')).toBeVisible({ timeout: 10_000 })
   await expect(page.locator('#main-window')).toHaveClass(/stop/)
 })
+
+test('a station stays in the queue after a restart and plays only when asked', async ({ page }) => {
+  await start(page)
+  const saved = { id: '1', position: 0, title: 'Radio Stream', artist: 'One FM', duration: 0, source: 'radio', source_id: JSON.stringify({ station: station('One FM'), type: 'audio/mpeg' }) }
+  await page.addInitScript((row) => {
+    ;(window as any).__E2E_OVERRIDES__.load_session = [row]
+  }, saved)
+  let connections = 0
+  server.on('request', () => connections++)
+  await page.reload()
+  await expect.poll(async () => (await titles(page)).some((x) => /One FM/.test(x))).toBe(true)
+  await page.waitForTimeout(1000)
+  expect(connections).toBe(0)
+  await page.locator('#main-window #play').click()
+  await expect.poll(() => seconds(page), { timeout: 10_000 }).toBeGreaterThan(1)
+})

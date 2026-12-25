@@ -6,6 +6,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { initSession, queueOf, saveSessionNow } from './session'
+import { setStationReviver } from '../radio/radio-queue'
 import { _resetChaptersForTests, chapterOfEntry, restoreChapter } from '../youtube/chapters'
 
 const url = (n: string) => `http://asset.localhost/${n}.mp3`
@@ -61,6 +62,17 @@ describe('session', () => {
     expect(p.state.tracks[p.state.playlist.currentTrack].title).toBe('B')
     expect(p.actions.map((a) => a.type)).toEqual(['REMOVE_ALL_TRACKS', 'BUFFER_TRACK'])
     expect(p.webamp.setTracksToPlay).not.toHaveBeenCalled()
+  })
+
+  it('keeps radio stations, and drops one that cannot be played again', async () => {
+    const queued = (id: string) => JSON.stringify({ station: { stationuuid: id, name: id }, type: 'audio/mpeg' })
+    setStationReviver(({ station }) => (station.stationuuid === 'dead' ? null : `blob:${station.stationuuid}`))
+    localStorage.setItem('goamp:session-index', '2')
+    const p = makePlayer()
+    stop = await initSession(p.webamp, service([row(queued('dead'), 'X', 'radio'), row(queued('one'), 'One', 'radio'), row(url('b'), 'B')]))
+    expect(p.state.playlist.trackOrder.map((id: number) => p.state.tracks[id].url)).toEqual(['blob:one', url('b')])
+    expect(p.state.tracks[p.state.playlist.currentTrack].title).toBe('B')
+    expect(queueOf(p.state).tracks[0]).toMatchObject({ source: 'radio', source_id: queued('one') })
   })
 
   it('leaves the player alone when nothing was saved', async () => {

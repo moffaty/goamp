@@ -26,7 +26,8 @@ import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../we
 import { retroIcon } from "../webamp/retro";
 import { playNow } from "../player/play-next";
 import { showStatus } from "../features/autoplay/autoplay-status";
-import { bindRadioElement, openRadioStream } from "./radio-stream";
+import { bindRadioElement, openRadioStream, reviveRadioStream, type StreamDeps } from "./radio-stream";
+import { rememberStation, setStationReviver } from "./radio-queue";
 import type Webamp from "webamp";
 import { t } from '../i18n'
 
@@ -487,30 +488,45 @@ function renderStationList(
 /** Counts stations asked for: a slow one must not play over a later pick. */
 let asked = 0;
 
-async function doPlay(station: RadioStation) {
-  const mine = ++asked;
-  showRadioMessage(t("Connecting to {name}", { name: station.name }), "muted");
+/** What the player and the window do as a station comes and goes. */
+function onAirAs(station: RadioStation) {
+  let mine = 0;
+  const current = () => mine === asked;
   const nameIt = () => {
     nowPlaying = { title: "", station_name: station.name, station_uuid: station.stationuuid };
     setOnAir(true);
   };
+  const deps: StreamDeps = {
+    start: () => {
+      // Also when the player comes back to an older entry: that one is on air now.
+      mine = ++asked;
+      return radioPlay(station);
+    },
+    onBack: () => { if (current()) nameIt(); },
+    onLeft: () => {
+      // Another station may be on air already: that one goes on.
+      if (nowPlaying?.station_uuid === station.stationuuid && current()) void doStop();
+    },
+    onLost: (error) => {
+      if (!current()) return;
+      stopPlayer();
+      void doStop();
+      showStatus(t("{name} is off the air: {v}", { name: station.name, v: errorText(error) }));
+    },
+  };
+  return { deps, current, nameIt };
+}
+
+setStationReviver(({ station, type }) => reviveRadioStream(onAirAs(station).deps, type));
+
+async function doPlay(station: RadioStation) {
+  const { deps, current, nameIt } = onAirAs(station);
+  showRadioMessage(t("Connecting to {name}", { name: station.name }), "muted");
   try {
-    const stream = await openRadioStream({
-      start: () => radioPlay(station),
-      onBack: nameIt,
-      onLeft: () => {
-        // Another station may be on air already: that one goes on.
-        if (nowPlaying?.station_uuid === station.stationuuid && mine === asked) void doStop();
-      },
-      onLost: (error) => {
-        if (mine !== asked) return;
-        stopPlayer();
-        void doStop();
-        showStatus(t("{name} is off the air: {v}", { name: station.name, v: errorText(error) }));
-      },
-    });
-    if (mine !== asked) return;
+    const stream = await openRadioStream(deps);
+    if (!current()) return;
     nameIt();
+    if (stream.type) rememberStation(stream.url, { station, type: stream.type });
     playNow(webampRef, {
       metaData: { artist: station.name, title: t("Radio Stream") },
       url: stream.url,
@@ -519,7 +535,7 @@ async function doPlay(station: RadioStation) {
     });
     await renderPlaying();
   } catch (e) {
-    if (mine !== asked) return;
+    if (!current()) return;
     logError(e, "radio.play");
     setOnAir(false);
     showRadioMessage(t("Could not play {name}: {v}", { name: station.name, v: errorText(e) }), "error");
