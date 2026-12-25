@@ -5,6 +5,7 @@
 //   ListenBrainz  how many people listen to an artist, tracks tagged with rare genres
 //
 // About an hour from nothing. Answers stay in the cache folder (see net.mjs).
+import { existsSync, readFileSync } from 'node:fs'
 import { batch, begin, cached, chunks, json, pool, read, sleep, wikidata, write } from './net.mjs'
 
 const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -53,7 +54,8 @@ for (const [from, to] of [[19, 999], [11, 19], [7, 11]]) {
   queries.push([`artists-no-genre-${from}`, `SELECT ?a ?mb ?l ?img ?or ?ci WHERE { ?a wdt:P434 ?mb; wikibase:sitelinks ?l.
     FILTER(?l>${from} && ?l<=${to}) MINUS { ?a wdt:P136 ?g } ${ABOUT} }`])
 }
-// Everybody with a photo, by genre: a big genre alone, small ones together.
+// By genre, a big one alone, small ones together: everybody with a photo, and
+// whoever has none but an article in a few languages.
 let group = [], size = 0
 const groups = []
 for (const g of [...genres].sort((a, b) => b.c - a.c)) {
@@ -61,19 +63,19 @@ for (const g of [...genres].sort((a, b) => b.c - a.c)) {
   group.push(g); size += Number(g.c)
 }
 if (group.length) groups.push(group)
-const ofGenres = (list) => `SELECT ?a ?g ?mb ?img ?l ?or ?ci WHERE {
-  VALUES ?g { ${ids(list.map((g) => g.g))} } ?a wdt:P136 ?g; wdt:P434 ?mb; wdt:P18 ?img; wikibase:sitelinks ?l.
-  ${Number(list[0].c) > 1500 ? 'FILTER(?l>5)' : ''} OPTIONAL { ?a wdt:P495 ?or } OPTIONAL { ?a wdt:P27 ?ci } }`
+const ofGenres = (list, photo) => `SELECT ?a ?g ?mb ${photo ? '?img ' : ''}?l ?or ?ci WHERE {
+  VALUES ?g { ${ids(list.map((g) => g.g))} } ?a wdt:P136 ?g; wdt:P434 ?mb; ${photo ? 'wdt:P18 ?img; ' : ''}wikibase:sitelinks ?l.
+  ${Number(list[0].c) > 1500 ? 'FILTER(?l>5)' : photo ? '' : 'FILTER(?l>1)'} ${photo ? '' : 'FILTER NOT EXISTS { ?a wdt:P18 ?i }'} OPTIONAL { ?a wdt:P495 ?or } OPTIONAL { ?a wdt:P27 ?ci } }`
 // Wikidata cuts an answer short in the middle when it runs out of time: then by halves.
-async function byHalves(list) {
-  if (list.length === 1) return wikidata(ofGenres(list))
-  try { return await wikidata(ofGenres(list), 2) } catch (e) {
+async function byHalves(list, photo) {
+  if (list.length === 1) return wikidata(ofGenres(list, photo))
+  try { return await wikidata(ofGenres(list, photo), 2) } catch (e) {
     console.log(`  ${list.length} genres are too many at once: ${e.message}`)
     const half = Math.ceil(list.length / 2)
-    return [...await byHalves(list.slice(0, half)), ...await byHalves(list.slice(half))]
+    return [...await byHalves(list.slice(0, half), photo), ...await byHalves(list.slice(half), photo)]
   }
 }
-groups.forEach((list, i) => queries.push([`artists-genres-${i}`, () => byHalves(list)]))
+groups.forEach((list, i) => queries.push([`artists-genres-${i}`, () => byHalves(list, true)], [`artists-genres-no-photo-${i}`, () => byHalves(list, false)]))
 // Countries whose stars few other languages write about. China and its
 // neighbours are taken whole, with or without a genre: hardly anybody there
 // uses ListenBrainz, so nothing else would bring them in.
@@ -90,7 +92,7 @@ for (const [name, q] of Object.entries(CHINA)) for (const p of ['P27', 'P495', '
     OPTIONAL { ?a wdt:P136 ?g } OPTIONAL { ?a wdt:P18 ?img } }`])
 }
 const artists = new Map()
-await pool(queries, 3, async ([name, query]) => {
+async function add(name, query) {
   for (const r of await cached(name, typeof query === 'function' ? query : () => wikidata(query))) {
     if (!MBID.test(r.mb)) continue
     let a = artists.get(r.mb)
@@ -102,7 +104,15 @@ await pool(queries, 3, async ([name, query]) => {
     if (!a.country && /^Q\d+$/.test(country ?? '')) a.country = country
     if (r.g && !a.genres.includes(r.g)) a.genres.push(r.g)
   }
-})
+}
+await pool(queries, 3, ([name, query]) => add(name, query))
+// Whoever is in the catalogue now is looked at again, so that nobody drops out
+// only because no query happened to bring them this time.
+const OLD = 'catalog/catalog.json'
+const old = existsSync(OLD) ? JSON.parse(readFileSync(OLD, 'utf8')).artists.filter(([, mbid]) => !artists.has(mbid)) : []
+await pool(chunks(old.map(([id]) => id).filter(Boolean), 500).map((part, i) => [part, i]), 3, ([part, i]) => add(`artists-before-${i}`,
+  `SELECT ?a ?g ?mb ?l ?img ?or ?ci WHERE { VALUES ?a { ${ids(part)} } ?a wdt:P434 ?mb; wikibase:sitelinks ?l. OPTIONAL { ?a wdt:P136 ?g } ${ABOUT} }`))
+for (const [id, mbid] of old) if (!id && !artists.has(mbid)) artists.set(mbid, { id: `mb:${mbid}`, links: 0, image: null, country: null, genres: [] })
 // Singers and groups from there with no genre written down: "C-pop" is the one thing to say of them.
 await cached('c-pop', async () => (await wikidata(`SELECT DISTINCT ?a WHERE { VALUES ?c { ${ids(Object.values(CHINA))} }
   { ?a wdt:P27 ?c; wdt:P106 wd:Q177220 } UNION { ?a wdt:P495 ?c; wdt:P31 ?k. VALUES ?k { wd:Q215380 wd:Q216337 wd:Q641066 wd:Q9212979 wd:Q2088357 } }

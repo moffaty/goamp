@@ -89,6 +89,11 @@ describe('the real catalogue', () => {
     expect(like.every((a) => a.genres.some((g) => /metal/i.test(ru.genres.get(g)!.en)))).toBe(true)
   })
 
+  it('does not take a side genre for the main one', () => {
+    const like = ru.similar(ru.findArtists('Venetian Snares').sure[0], 12, () => false).map((x) => ru.artists.get(x)!.name)
+    expect(like.join()).not.toMatch(/orchestra/i)
+  })
+
   it('walks through the close genres of a small genre without repeats', () => {
     const all = [...ru.around(genre('breakcore'))]
     expect(all.length).toBeGreaterThan(500)

@@ -199,9 +199,14 @@ export function buildCatalog(src: CatalogData, lang: Lang = getLang()) {
     const me = artists.get(id)!
     const score = new Map<Artist, number>()
     traits.get(me)!.forEach((v, k) => holders.get(k)!.forEach((o) => { if (o !== me) score.set(o, (score.get(o) ?? 0) + weight(k) * v * traits.get(o)!.get(k)!) }))
-    return [...score].filter(([o]) => !skip(o.id) && !(o.photo && o.photo === me.photo))
+    const all = [...score].filter(([o]) => !skip(o.id) && !(o.photo && o.photo === me.photo))
       .map(([o, s]) => [o.id, (s / (norms.get(me)! * norms.get(o)!)) * (1 + o.fame) ** 0.3] as const)
-      .sort((a, b) => b[1] - a[1]).filter(([o]) => related(me, artists.get(o)!)).slice(0, n).map(([o]) => o)
+      .sort((a, b) => b[1] - a[1]).filter(([o]) => related(me, artists.get(o)!)).map(([o]) => o)
+    // First those who share what the artist is known for (genres go from the surest
+    // on): one symphonic album does not make an orchestra similar to breakcore.
+    const main = new Set(me.genres.slice(0, 3))
+    const close = all.filter((o) => artists.get(o)!.genres.some((g) => main.has(g))).slice(0, n)
+    return close.length < n ? uniq([...close, ...all]).slice(0, n) : close
   }
 
   /** "qqqq" boils down to one letter: that is not a question. */
