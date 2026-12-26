@@ -6,7 +6,6 @@
   const text = (row, part) =>
     (row.querySelector(`[data-testid="MusicTrackRow_${part}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
   const seen = new Map()
-  let opened = false
   let still = 0
   let empty = 0
 
@@ -42,11 +41,10 @@
       return
     }
 
-    const more = [...document.querySelectorAll('button')].find((b) => /^(Показать все|Show all)$/.test(b.innerText.trim()))
-    if (more && !opened) {
-      opened = true
-      more.click()
-    }
+    // The first click may come before VK's page is ready for it.
+    const more = document.querySelector('[data-testid="audiolistitems-expandbutton"]')
+      ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(Показать все|Show all)$/.test(b.innerText.trim()))
+    if (more && still % 3 === 0) more.click()
     rows.at(-1).scrollIntoView()
     window.scrollTo(0, document.documentElement.scrollHeight)
   }, 700)
