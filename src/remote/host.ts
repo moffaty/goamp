@@ -100,7 +100,12 @@ export function initRemoteHost(webamp: Webamp): void {
   let asking = 0
   void listen<{ id: number; name: string; code: string }>('lan-remote-ask', async ({ payload: { id, name, code } }) => {
     asking = id
-    const answer = askYes(t('{name} wants to control this player and see what plays. Allow it only if the phone shows {code}', { name, code: `${code.slice(0, 3)} ${code.slice(3)}` }), t('Allow'))
+    const answer = askYes(t('{name} wants to control this player and see what plays', { name }), t('Allow'), {
+      title: t('Control from a phone'),
+      code: `${code.slice(0, 3)} ${code.slice(3)}`,
+      note: t('Allow it only if the phone shows the same number'),
+      no: t('Do not allow'),
+    })
     // It comes unasked: a key pressed at that moment must not allow anything.
     document.querySelector<HTMLElement>('dialog.goamp-ask button[type="button"]')?.focus()
     const allow = await answer

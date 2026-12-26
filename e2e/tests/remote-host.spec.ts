@@ -12,9 +12,11 @@ test('the computer asks about a phone, then does what it wants', async ({ page }
   await emit('lan-remote-ask', { id: 7, name: 'Pixel 8', code: '482913' })
   const ask = page.locator('dialog.goamp-ask')
   await expect(ask).toContainText('Pixel 8')
-  await expect(ask).toContainText('482 913')
+  await expect(ask.locator('.goamp-ask-code')).toHaveText('482 913')
+  // It comes unasked: Enter must not let anyone in.
+  await expect(ask.getByRole('button', { name: 'Do not allow' })).toBeFocused()
   await page.screenshot({ path: 'e2e/artifacts/remote-ask.png' })
-  await ask.getByRole('button', { name: 'Allow' }).click()
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click()
   expect(await sent('lan_remote_answer')).toEqual([{ id: 7, allow: true }])
 
   // The phone gives up: the question goes with it.
