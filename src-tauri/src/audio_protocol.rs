@@ -15,6 +15,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,9 @@ pub fn handle(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
+    if !crate::asset_protocol::is_player(ctx.webview_label()) {
+        return responder.respond(err(403, "forbidden"));
+    }
     let app = ctx.app_handle().clone();
     let uri = request.uri().to_string();
     let range = request
@@ -74,7 +78,12 @@ async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<
     if let Some(path) = crate::commands::youtube::cached_audio_path(app, &video_id) {
         let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         if file_fits(parse_range(range).0, streamed, len) {
-            return serve_file(&path, range);
+            let range = range.map(String::from);
+            return tauri::async_runtime::spawn_blocking(move || {
+                serve_file(&path, range.as_deref())
+            })
+            .await
+            .unwrap_or_else(|e| err(500, &format!("cache read: {e}")));
         }
     }
 
@@ -222,43 +231,40 @@ async fn proxy_range(cdn_url: &str, range: Option<&str>) -> Response<Cow<'static
         .unwrap_or_else(|_| err(500, "failed to build response"))
 }
 
-/// Serve a cached file from disk, honouring Range.
-fn serve_file(path: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
-    let data = match std::fs::read(path) {
-        Ok(d) => d,
-        Err(e) => return err(404, &format!("cache read: {e}")),
-    };
-    let total = data.len() as u64;
-    let ct = content_type(path);
-
-    let Some(raw) = range else {
-        return Response::builder()
-            .status(200)
-            .header("Content-Type", ct)
+/// Serve a file from disk. With a Range only that part is read: the player
+/// asks for a long recording piece by piece.
+pub(crate) fn serve_file(path: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
+    let read = || -> std::io::Result<Response<Cow<'static, [u8]>>> {
+        let mut file = std::fs::File::open(path)?;
+        let total = file.metadata()?.len();
+        let builder = Response::builder()
+            .header("Content-Type", content_type(path))
             .header("Accept-Ranges", "bytes")
-            .header("Access-Control-Allow-Origin", "*")
-            .body(Cow::Owned(data))
-            .unwrap_or_else(|_| err(500, "build"));
+            .header("Access-Control-Allow-Origin", "*");
+        let mut data = Vec::new();
+        let built = if range.is_none() {
+            file.read_to_end(&mut data)?;
+            builder.status(200).body(Cow::Owned(data))
+        } else {
+            let (start, end_opt) = parse_range(range);
+            if start >= total {
+                return Ok(err(416, "range not satisfiable"));
+            }
+            let end = end_opt
+                .unwrap_or(u64::MAX)
+                .min(start.saturating_add(CHUNK - 1))
+                .min(total - 1);
+            file.seek(SeekFrom::Start(start))?;
+            file.take((end + 1).saturating_sub(start))
+                .read_to_end(&mut data)?;
+            builder
+                .status(206)
+                .header("Content-Range", format!("bytes {start}-{end}/{total}"))
+                .body(Cow::Owned(data))
+        };
+        Ok(built.unwrap_or_else(|_| err(500, "build")))
     };
-
-    let (start, end_opt) = parse_range(Some(raw));
-    if start >= total {
-        return err(416, "range not satisfiable");
-    }
-    let end = end_opt
-        .unwrap_or(u64::MAX)
-        .min(start.saturating_add(CHUNK - 1))
-        .min(total - 1);
-    let slice = data[start as usize..=end as usize].to_vec();
-
-    Response::builder()
-        .status(206)
-        .header("Content-Type", ct)
-        .header("Accept-Ranges", "bytes")
-        .header("Access-Control-Allow-Origin", "*")
-        .header("Content-Range", format!("bytes {start}-{end}/{total}"))
-        .body(Cow::Owned(slice))
-        .unwrap_or_else(|_| err(500, "build"))
+    read().unwrap_or_else(|e| err(404, &format!("file read: {e}")))
 }
 
 /// Parse `Range: bytes=START-END` → (start, optional end).
@@ -310,12 +316,20 @@ fn content_type(path: &str) -> &'static str {
         "audio/mpeg"
     } else if p.ends_with(".wav") {
         "audio/wav"
+    } else if p.ends_with(".flac") {
+        "audio/flac"
+    } else if p.ends_with(".png") {
+        "image/png"
+    } else if p.ends_with(".jpg") || p.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if p.ends_with(".webp") {
+        "image/webp"
     } else {
         "application/octet-stream"
     }
 }
 
-fn err(status: u16, msg: &str) -> Response<Cow<'static, [u8]>> {
+pub(crate) fn err(status: u16, msg: &str) -> Response<Cow<'static, [u8]>> {
     Response::builder()
         .status(status)
         .header("Access-Control-Allow-Origin", "*")
