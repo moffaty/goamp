@@ -31,8 +31,8 @@ const joined = (s: string) => words(s).join('')
 
 /** The title without "(feat. …)", "[Remastered]" and the like. */
 function core(title: string): string {
-  // "Song - From the film" loses its tail, "Letter from Home" does not.
-  const cut = title.replace(/[([].*$/, '').replace(/\s[-–—]\s*from\b.*$/i, '').replace(/\s(feat|ft)\b\.?\s.*$/i, '').trim()
+  // "Song - From the film" and "Song From "Film"" lose the tail, "Letter from Home" does not.
+  const cut = title.replace(/[([].*$/, '').replace(/\s[-–—]\s*from\b.*$/i, '').replace(/\sfrom\s+["“«'].*$/i, '').replace(/\s(feat|ft)\b\.?\s.*$/i, '').trim()
   return words(cut).length ? cut : title
 }
 

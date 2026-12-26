@@ -14,6 +14,13 @@ describe('matching a track with search results', () => {
     expect(pick('ЩЕНКИ', 'Квитанция за воздух', 0, [r('Movie Lab', 'КАЖДОМУ ИЗ СЕМЕРЫХ ЩЕНЯТ ВЫПАЛА СВОЯ СУДЬБА! Семейное Кино', 13013)])).toBeNull()
   })
 
+  it('drops the film from a title, but not a "from" of its own', () => {
+    expect(pick('Ryan Gosling', 'A Lovely Night From "La La Land" Soundtrack', 236, [
+      r('Ryan Gosling - Topic', 'A Lovely Night', 236),
+    ])).toContain('A Lovely Night')
+    expect(pick('Pat Metheny', 'Letter from Home', 153, [r('Pat Metheny - Topic', 'Letter', 153)])).toBeNull()
+  })
+
   it('prefers the sound to the video', () => {
     expect(pick('Adele', 'Chasing Pavements', 210, [
       r('Adele', 'Adele - Chasing Pavements (Official Music Video)', 221),

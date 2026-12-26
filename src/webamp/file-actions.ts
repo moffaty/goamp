@@ -5,7 +5,7 @@ import { track, trackError } from '../lib/analytics'
 import { toWebampTracks } from './tracks'
 import { settings } from '../services/index'
 import { errorReason } from '../lib/errors'
-import { showStatus } from '../features/autoplay/autoplay-status'
+import { hideAutoplayStatus, showStatus } from '../features/autoplay/autoplay-status'
 import { t } from '../i18n'
 import type Webamp from 'webamp'
 import { isMobile } from '../lib/platform'
@@ -63,6 +63,7 @@ export async function openFolder(webamp: Webamp): Promise<void> {
       showStatus(t('No music in this folder'))
       return
     }
+    hideAutoplayStatus()
     webamp.setTracksToPlay(toWebampTracks(tracks))
     track('folder_opened', { track_count: tracks.length })
   } catch (e) { failed(e, 'open_folder', t('Could not open the folder')) }
