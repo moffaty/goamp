@@ -229,6 +229,28 @@ async fn export<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<String, St
     Ok(res.location)
 }
 
+/// Computers with GOAMP's phone remote on, found in this network.
+pub async fn find_computers<R: Runtime>(app: &AppHandle<R>) -> Result<serde_json::Value, String> {
+    let res: serde_json::Value = plugin(app)?
+        .0
+        .run_mobile_plugin_async("findComputers", ())
+        .await
+        .map_err(|e| format!("Search in the network failed: {e}"))?;
+    Ok(res.get("found").cloned().unwrap_or_default())
+}
+
+/// The phone's model, which the computer shows.
+pub async fn device_name<R: Runtime>(app: &AppHandle<R>) -> String {
+    let Ok(p) = plugin(app) else {
+        return "Android".into();
+    };
+    p.0.run_mobile_plugin_async::<serde_json::Value>("deviceName", ())
+        .await
+        .ok()
+        .and_then(|v| v.get("name")?.as_str().map(str::to_string))
+        .unwrap_or_else(|| "Android".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

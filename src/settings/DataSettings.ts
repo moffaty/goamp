@@ -38,6 +38,17 @@ export function mountDataSettings(root: HTMLElement): () => void {
     </section>
     <span id="if-share-msg" class="gr-msg" role="status"></span>
     <section class="gr-section">
+      <label class="gr-row gr-check">
+        <input id="if-remote" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Control from a phone")}</span>
+          <span class="gr-hint">${t("GOAMP on a phone in the same network finds this computer. You allow each phone once. It can only press the player's buttons and see the queue")}</span>
+        </span>
+      </label>
+      <span id="if-remote-msg" class="gr-msg" role="status"></span>
+      <div id="if-remote-phones"></div>
+    </section>
+    <section class="gr-section">
       <label class="gr-check">
         <input id="if-discord" type="checkbox" ${isDiscordEnabled() ? "checked" : ""} />
         <span class="gr-check-text">${t("Show what I listen to in Discord")}</span>
@@ -104,6 +115,8 @@ export function mountDataSettings(root: HTMLElement): () => void {
     }
   });
 
+  const drawRemote = mountPhones(root);
+
   const cacheMsg = root.querySelector<HTMLElement>("#if-cache-msg");
   const showCache = (command: "audio_cache_size" | "audio_cache_clear") =>
     invoke<number>(command)
@@ -113,7 +126,66 @@ export function mountDataSettings(root: HTMLElement): () => void {
 
   return () => {
     void showCache("audio_cache_size");
+    void drawRemote();
     getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
     getTasteSharing().then((v) => { taste.checked = v; }).catch(() => {});
   };
+}
+
+interface RemoteStatus {
+  enabled: boolean;
+  name: string;
+  address: string | null;
+  phones: { id: string; name: string; connected: boolean }[];
+}
+
+/** "Control from a phone": the switch, the address and the allowed phones. */
+function mountPhones(root: HTMLElement): () => Promise<void> {
+  const box = root.querySelector<HTMLInputElement>("#if-remote")!;
+  const msg = root.querySelector<HTMLElement>("#if-remote-msg")!;
+  const list = root.querySelector<HTMLElement>("#if-remote-phones")!;
+  const draw = async () => {
+    try {
+      const s = await invoke<RemoteStatus>("lan_remote_status");
+      box.checked = s.enabled;
+      setTone(msg, s.enabled && s.address ? t("{name}, address {address}", { name: s.name, address: s.address }) : "");
+      list.replaceChildren(...s.phones.map((p) => {
+        const row = document.createElement("div");
+        row.className = "gr-row-inline";
+        const name = document.createElement("span");
+        name.className = "gr-grow";
+        name.textContent = p.connected ? `${p.name} · ${t("connected")}` : p.name;
+        const remove = document.createElement("button");
+        remove.className = "gr-btn";
+        remove.textContent = t("Remove");
+        remove.addEventListener("click", async () => {
+          try {
+            await invoke("lan_remote_forget", { id: p.id });
+            await draw();
+          } catch (e) {
+            setTone(msg, errorText(e), "error");
+          }
+        });
+        row.append(name, remove);
+        return row;
+      }));
+    } catch (e) {
+      setTone(msg, errorText(e), "error");
+    }
+  };
+  box.addEventListener("change", async () => {
+    const on = box.checked;
+    if (on && !(await askYes(t("Phones in the same network will be able to ask for control. Windows may ask whether to let GOAMP use the network: allow it for private networks. Turn on?"), t("Turn on")))) {
+      box.checked = false;
+      return;
+    }
+    try {
+      await invoke("lan_remote_set_enabled", { enabled: on });
+      await draw();
+    } catch (e) {
+      await draw();
+      setTone(msg, errorText(e), "error");
+    }
+  });
+  return draw;
 }

@@ -356,7 +356,7 @@ export function registerSkinSource(webamp: Webamp): void {
 /** Puts the skin's colors and font on everything on screen again. */
 function refreshSkinColors(): void {
   applyPlaylistFont(skinStyle().font)
-  document.querySelectorAll<HTMLElement>('.gr-skin').forEach(applySkinColors)
+  document.querySelectorAll<HTMLElement>('.gr-skin, .phone-ui, .empty-queue').forEach(applySkinColors)
 }
 
 /** Monospaced text in the playlist and every GOAMP window, or the skin's font. */

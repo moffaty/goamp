@@ -1,3 +1,4 @@
+import { isMobile } from "../lib/platform";
 import { listKeys } from "../lib/list-keys";
 import {
   radioSearch,
@@ -23,7 +24,7 @@ import {
 import { logError } from "../lib/errors";
 import { escapeHtml, formatDuration, wireDismiss } from "../lib/ui-utils";
 import { listen } from "@tauri-apps/api/event";
-import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError, mobileStack } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
 import { playNow } from "../player/play-next";
 import { showStatus } from "../features/autoplay/autoplay-status";
@@ -110,8 +111,11 @@ function createPanel() {
 /** Grows with every view: a slower answer to an earlier one is not drawn. */
 let turn = 0;
 
+const STATIONS = "radio-stations";
+
 function setActiveTab(view: typeof currentView) {
   turn++;
+  mobileStack.remove(STATIONS);
   currentView = view;
   panel?.querySelectorAll(".radio-nav-btn").forEach((btn) => {
     const v = (btn as HTMLElement).dataset.view;
@@ -172,6 +176,8 @@ async function renderStationsByTag(tag: string) {
   if (!el) return;
 
   const mine = ++turn;
+  // On a phone back returns to the genres, not to the player.
+  if (isMobile()) mobileStack.push({ id: STATIONS, close: () => void renderBrowse() });
   el.innerHTML = `<div class="gr-empty">${t("Loading stations")}</div>`;
 
   try {
@@ -195,10 +201,10 @@ async function renderSearch() {
 
   el.innerHTML = `
     <div class="gr-row-inline">
-      <input id="radio-search-input" class="gr-input" type="text" placeholder="${t("Station name")}" value="${escapeHtml(lastQuery)}" />
+      <input id="radio-search-input" class="gr-input" type="text" enterkeyhint="search" placeholder="${t("Station name")}" value="${escapeHtml(lastQuery)}" />
       <button id="radio-search-btn" class="gr-btn gr-btn--primary">${t("Search")}</button>
     </div>
-    <div id="radio-search-results" class="gr-section"><span class="gr-hint">${t("Type a station name and press Enter")}</span></div>
+    <div id="radio-search-results" class="gr-section"><span class="gr-hint">${isMobile() ? t("Type a station name") : t("Type a station name and press Enter")}</span></div>
   `;
 
   const input = el.querySelector("#radio-search-input") as HTMLInputElement;

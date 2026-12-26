@@ -1,3 +1,5 @@
+import { openSheet } from "../phone/sheet";
+import { chooseSavedPlaylist } from "../phone/queue";
 import { showStatus } from "../features/autoplay/autoplay-status";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { playNext, playNow as playInQueue } from "../player/play-next";
@@ -106,6 +108,11 @@ export function openSearch(query?: string) {
   void doSearch(q);
 }
 
+/** What to do with an empty window. */
+function startHint(): string {
+  return isMobile() ? t("Type a song or paste a link") : `${t("Press Enter to search")} \u2022 ${t("Esc to close")}`;
+}
+
 /** The search field's hint for the chosen source. */
 function searchHint(): string {
   return t("Search {source} or paste a link", { source: currentSource === "soundcloud" ? "SoundCloud" : "YouTube" });
@@ -147,11 +154,12 @@ function openOverlay() {
           </svg>
         </div>
         <input type="text" id="yt-search-input" placeholder="${escapeHtml(searchHint())}" autocomplete="off"
-               style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
+               enterkeyhint="search" style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
+        ${isMobile() ? `<button type="button" id="yt-search-go" class="gr-btn">${t("Search")}</button>` : ""}
       </div>
       <div id="yt-search-results" class="yt-search-results"></div>
       <div id="yt-search-status" class="yt-search-status" style="color:${c.text};border-color:${c.fg}">
-        ${t("Press Enter to search")} \u2022 ${t("Esc to close")}
+        ${startHint()}
       </div>
     </div>
   `;
@@ -184,7 +192,7 @@ function openOverlay() {
       if (results) results.innerHTML = "";
       document.getElementById("yt-pagination")?.remove();
       const status = document.getElementById("yt-search-status");
-      if (status) status.textContent = t("Press Enter to search");
+      if (status) status.textContent = isMobile() ? startHint() : t("Press Enter to search");
     });
   });
 
@@ -217,12 +225,14 @@ function openOverlay() {
   input.focus();
   input.select();
 
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      hideSuggestions();
-      doSearch(input.value);
-    }
-  });
+  const go = () => {
+    hideSuggestions();
+    // The phone's keyboard would cover the results.
+    if (isMobile()) input.blur();
+    doSearch(input.value);
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  document.getElementById("yt-search-go")?.addEventListener("click", go);
 
 }
 
@@ -233,6 +243,7 @@ function closeOverlay() {
     overlay.classList.add("yt-closing");
     const closing = overlay;
     overlay = null;
+    if (isMobile()) closing.style.display = "none";
     setTimeout(() => {
       // A skin window lives in a positioned wrapper of its own.
       if (closing.classList.contains("gr-skin")) closing.parentElement?.remove();
@@ -279,7 +290,7 @@ function showRecent() {
   document.getElementById("yt-pagination")?.remove();
   allResults = [];
   results.replaceChildren();
-  setTone(document.getElementById("yt-search-status"), `${t("Press Enter to search")} \u2022 ${t("Esc to close")}`);
+  setTone(document.getElementById("yt-search-status"), startHint());
   const recent = recentSearches();
   if (!recent.length) return;
   const box = document.createElement("div");
@@ -657,6 +668,16 @@ function showContextMenu(
   e: { clientX: number; clientY: number },
   item: YoutubeResult,
 ) {
+  if (isMobile()) {
+    openSheet(item.title, [
+      { label: t("Play now"), icon: "play", run: () => void playNow(item) },
+      { label: t("Play next"), icon: "note", run: () => void playNextItem(item) },
+      { label: t("Add to queue"), icon: "plus", run: () => void addToWebampQueue(item) },
+      { label: t("Add to playlist"), icon: "star", run: () => void chooseSavedPlaylist((id) => addToSavedPlaylist(item, id)) },
+      { label: t("Download"), icon: "down", run: () => void saveToDisk(item) },
+    ]);
+    return;
+  }
   // Remove existing context menu & submenu
   closeCtxMenu();
 

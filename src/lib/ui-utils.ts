@@ -87,7 +87,7 @@ export function formatDuration(secs: number): string {
  * open, and the right-click that opens the menu must not close the panel —
  * otherwise the menu entry that toggles it would re-open it instead.
  */
-const DISMISS_IGNORED = ["#webamp", "#goamp-context-menu"];
+const DISMISS_IGNORED = ["#webamp", "#goamp-context-menu", ".phone-ui"];
 
 /** Windows that close on Escape. */
 const ESCAPABLE = "data-goamp-escape";

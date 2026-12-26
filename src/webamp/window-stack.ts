@@ -32,6 +32,11 @@ export class WindowStack {
     return this.entries[this.entries.length - 1]
   }
 
+  /** What is open, the first opened first. */
+  ids(): string[] {
+    return this.entries.map((e) => e.id)
+  }
+
   get size(): number {
     return this.entries.length
   }

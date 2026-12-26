@@ -18,12 +18,11 @@ describe('autoplay onboarding', () => {
     expect(document.getElementById(OVERLAY)).not.toBeNull()
   })
 
-  it('mentions the L / D / N hotkeys', () => {
+  it('says what happens, without a list of keys', () => {
     showOnboardingOnce()
-    const text = document.getElementById(OVERLAY)?.textContent?.toLowerCase() ?? ''
-    expect(text).toContain('like')
-    expect(text).toContain('dislike')
-    expect(text).toContain('normal')
+    const text = document.getElementById(OVERLAY)?.textContent ?? ''
+    expect(text).toContain('similar music')
+    expect(document.querySelectorAll(`#${OVERLAY} .gr-row`)).toHaveLength(0)
   })
 
   it('does NOT render again after the user has been onboarded', () => {

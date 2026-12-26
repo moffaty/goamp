@@ -7,6 +7,8 @@ import { isOnTop, setOnTop, sendToBack } from "../webamp/window-layer";
 import { loadTaste } from "../onboarding/taste";
 import { playTasteRadio, showTaste } from "../onboarding/welcome";
 import { toggleFeatureFlagsPanel } from "./FeatureFlagsPanel";
+import { hintsOn, restartHelp, setHintsOn } from "../onboarding/hints";
+import { showKeys } from "../webamp/goamp-menu";
 import { isMobile } from "../lib/platform";
 import { PRESET_INTERVALS, getPresetSeconds, isPresetSwitchOn, setPresetSeconds, setPresetSwitch } from "../webamp/preset-switch";
 import { isMonoFont } from "../webamp/skin-font";
@@ -61,6 +63,17 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
         </select>
       </label>
     </section>
+    <section class="gr-section">
+      <span class="gr-section-title">${t("Hints")}</span>
+      <label class="gr-row gr-check">
+        <input id="if-hints" type="checkbox" ${hintsOn() ? "checked" : ""} />
+        <span class="gr-check-text">${t("Show hints")}</span>
+      </label>
+      <div class="gr-row-inline">
+        <button id="if-tour" class="gr-btn">${t("Show the player again")}</button>
+        ${desktop ? `<button id="if-keys" class="gr-btn">${t("Keyboard shortcuts")}</button>` : ""}
+      </div>
+    </section>
     ${isDevMode() ? `
     <section class="gr-section">
       <div class="gr-row-inline"><button id="if-flags" class="gr-btn">${t("Feature Flags")}</button></div>
@@ -114,16 +127,24 @@ export function mountInterfaceSettings(root: HTMLElement): () => void {
     setTone(radioMsg, t("Finding tracks"));
     try {
       await playTasteRadio();
-      setTone(radioMsg, t("Playing. Rate tracks with L (like), D (dislike), N (no opinion): the radio learns from it"));
+      setTone(radioMsg, t("Playing. Mark what you like: the radio learns from it"));
     } catch (e) {
       setTone(radioMsg, errorText(e), "error");
     }
   });
+  const hints = root.querySelector<HTMLInputElement>("#if-hints")!;
+  hints.addEventListener("change", () => setHintsOn(hints.checked));
+  root.querySelector("#if-tour")!.addEventListener("click", () => {
+    document.getElementById("settings-close")?.click();
+    restartHelp();
+  });
+  root.querySelector("#if-keys")?.addEventListener("click", () => showKeys());
   root.querySelector("#if-flags")?.addEventListener("click", () => toggleFeatureFlagsPanel());
   return () => {
     if (onTop) onTop.checked = isOnTop();
     // The visualizer's menu switches it too.
     showPresets();
+    hints.checked = hintsOn();
     showTasteBlock();
   };
 }

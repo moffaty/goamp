@@ -3,8 +3,11 @@
  * confirm() must not be used: the macOS webview has neither, so there the
  * answer is always "no" and the button looks dead.
  */
-import { dressPopup } from './retro-ui'
+import { dressPopup, mobileStack } from './retro-ui'
+import { isMobile } from '../lib/platform'
 import { t } from '../i18n'
+
+const ID = 'goamp-ask'
 
 interface Field {
   label: string
@@ -54,6 +57,7 @@ function ask(opts: { question?: string; fields?: Field[]; ok: string }): Promise
     box.append(form)
 
     const finish = (answer: string[] | null) => {
+      mobileStack.remove(ID)
       box.remove()
       resolve(answer)
     }
@@ -80,6 +84,7 @@ function ask(opts: { question?: string; fields?: Field[]; ok: string }): Promise
     }
 
     document.body.append(box)
+    if (isMobile()) mobileStack.push({ id: ID, close: () => finish(null) })
     if (typeof box.showModal === 'function') box.showModal()
     else box.setAttribute('open', '')
     if (inputs[0]) {

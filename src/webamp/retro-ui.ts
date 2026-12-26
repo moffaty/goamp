@@ -14,6 +14,7 @@ import { retroWindow } from './retro'
 import { errorReason, rawMessage, logError } from '../lib/errors'
 import { t } from '../i18n'
 import { isMobile } from '../lib/platform'
+import { MINI_HEIGHT, TABS_HEIGHT } from '../phone/styles'
 import { WindowStack, bindBackGesture } from './window-stack'
 import {
   applySkinColors,
@@ -465,7 +466,12 @@ type SkinPos = { x: number; y: number }
 
 // Mobile mode: skin windows open full screen, one at a time (window-stack.ts).
 const coverable = new Map<string, HTMLElement>()
-const onStackChange = bindBackGesture(
+const stackListeners = new Set<() => void>()
+/** Runs `cb` whenever a phone window, menu or question opens or closes. */
+export function onStackChange(cb: () => void): void {
+  stackListeners.add(cb)
+}
+const takeBack = bindBackGesture(
   { get size() { return mobileStack.size }, back: () => mobileStack.back() },
   (handler) =>
     onBackButtonPress(() => handler()).then((l) => () => {
@@ -473,9 +479,11 @@ const onStackChange = bindBackGesture(
     }),
 )
 export const mobileStack = new WindowStack((entries) => {
-  const top = entries[entries.length - 1]?.id
+  // A menu or question lies over a window without hiding it.
+  const top = entries.filter((e) => coverable.has(e.id)).pop()?.id
   for (const [id, el] of coverable) el.classList.toggle('gr-covered', id !== top && entries.some((e) => e.id === id))
-  onStackChange(entries.length)
+  takeBack(entries.length)
+  stackListeners.forEach((cb) => cb())
 })
 
 function loadSkinPos(id: string): SkinPos | null {
@@ -557,7 +565,9 @@ function skinPanel(
   const placeFullScreen = () => {
     const room = layerRoom(layer)
     panel.style.width = `${Math.floor(room.width)}px`
-    panel.style.height = `${Math.floor(room.height)}px`
+    // Above the tabs and the small player; the first run has the screen to itself.
+    const bars = opts.id === 'goamp-welcome' ? 0 : (TABS_HEIGHT + MINI_HEIGHT) / layerZoom()
+    panel.style.height = `${Math.floor(room.height - bars)}px`
     panel.style.maxWidth = ''
     panel.style.maxHeight = ''
     moveTo({ x: Math.ceil(room.x), y: Math.ceil(room.y) })
@@ -632,6 +642,9 @@ function skinPanel(
       if (mobile) mobileStack.push({ id: opts.id, close: opts.onClose })
     } else if (!visible && shown && mobile) {
       mobileStack.remove(opts.id)
+    } else if (visible && mobile && !mobileStack.ids().includes(opts.id)) {
+      // Closed and opened again before this ran, as a second tap on its tab does.
+      mobileStack.push({ id: opts.id, close: opts.onClose })
     }
     shown = visible
   }).observe(panel, { attributes: true, attributeFilter: ['style'] })

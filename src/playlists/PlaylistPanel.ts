@@ -16,8 +16,9 @@ import {
 } from "../lib/tauri-ipc";
 import { track, trackError } from "../lib/analytics";
 import { escapeHtml, formatDuration } from "../lib/ui-utils";
-import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
+import { retroPanel, setTone, errorText, mountPanel, showLoadError, mobileStack } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
+import { openFiles } from "../webamp/file-actions";
 import { askFields, askText, askYes } from "../webamp/ask";
 import type Webamp from "webamp";
 import { t } from "../i18n";
@@ -79,7 +80,7 @@ async function openPanel() {
 
   const win = retroPanel({
     id: "playlist-panel-overlay",
-    title: t("Playlists"),
+    title: isMobile() ? t("My music") : t("Playlists"),
     // Fits beside the player on a 1280 px wide screen.
     width: 500,
     onClose: closePanel,
@@ -90,12 +91,13 @@ async function openPanel() {
   panel = win.panel;
   closesOnEscape(panel);
   win.body.innerHTML = `
-    <div class="gr-row-inline" style="padding:8px">
+    <div id="pl-tools" class="gr-row-inline" style="padding:8px">
+      ${isMobile() ? `<button id="pl-files-btn" class="gr-btn"><span class="gr-icon">${retroIcon("folder")}</span>${t("Open Files")}</button>` : ""}
       <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
       ${isMobile() ? "" : `<button id="pl-import-btn" class="gr-btn gr-btn--sm" title="${t("Open a playlist file from Winamp, foobar2000 or VLC")}"><span class="gr-icon">${retroIcon("folder")}</span>${t("Import M3U")}</button>`}
       <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify, Yandex Music or VK playlist link")}">${t("Import by link")}</button>
     </div>
-    <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
+    <div class="gr-row-inline pl-columns" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
       <div id="pl-tracks" class="gr-list gr-grow"></div>
     </div>
@@ -108,6 +110,7 @@ async function openPanel() {
   document.getElementById("pl-new-btn")!.addEventListener("click", () => promptNewPlaylist());
   document.getElementById("pl-import-btn")?.addEventListener("click", () => importFile());
   document.getElementById("pl-link-btn")!.addEventListener("click", () => importLink());
+  document.getElementById("pl-files-btn")?.addEventListener("click", () => { if (webampRef) void openFiles(webampRef); });
   document.addEventListener("keydown", panelKeyHandler);
 
   const playlists = await renderPlaylists();
@@ -115,7 +118,7 @@ async function openPanel() {
   // The last one shown, or the first: an empty half of the window says nothing.
   const lastId = localStorage.getItem("goamp_last_playlist_id");
   const show = playlists.find((p) => p.id === lastId) ?? playlists[0];
-  if (show && panel && !currentPlaylistId) await selectPlaylist(show.id);
+  if (show && panel && !currentPlaylistId && !isMobile()) await selectPlaylist(show.id);
   // An import goes on while the window is closed.
   const running = importProgress();
   if (running) setStatus(running, "info");
@@ -130,10 +133,29 @@ function panelKeyHandler(e: KeyboardEvent) {
 function closePanel() {
   if (panel) {
     document.removeEventListener("keydown", panelKeyHandler);
+    mobileStack.remove(INSIDE);
     // The wrapper that holds the skin frame goes too.
+    panel.style.display = "none";
     (panel.closest("[data-goamp-skin]") ?? panel).remove();
     panel = null;
     currentPlaylistId = null;
+  }
+}
+
+const INSIDE = "pl-inside";
+
+/** A phone shows the playlists or one of them, and back leads out of it. */
+function showInside(on: boolean) {
+  if (!isMobile() || !panel) return;
+  panel.classList.toggle("is-inside", on);
+  panel.querySelector(".pl-columns")?.classList.toggle("is-open", on);
+  panel.querySelector(".goamp-skin-body")?.scrollTo?.(0, 0);
+  if (on) mobileStack.push({ id: INSIDE, close: () => showInside(false) });
+  else {
+    mobileStack.remove(INSIDE);
+    currentPlaylistId = null;
+    setStatus(t("Select a playlist"));
+    void renderPlaylists();
   }
 }
 
@@ -141,6 +163,7 @@ function closePanel() {
 async function selectPlaylist(id: string) {
   currentPlaylistId = id;
   localStorage.setItem("goamp_last_playlist_id", id);
+  showInside(true);
   await renderPlaylists();
   await renderTracks(id);
 }
@@ -261,10 +284,7 @@ async function renderPlaylists(): Promise<Playlist[]> {
 
       row.addEventListener("click", (e) => {
         if ((e.target as HTMLElement).closest(".pl-row-del")) return;
-        currentPlaylistId = pl.id;
-        localStorage.setItem("goamp_last_playlist_id", pl.id);
-        renderPlaylists();
-        renderTracks(pl.id);
+        void selectPlaylist(pl.id);
       });
 
       row.addEventListener("dblclick", async (e) => {
@@ -348,6 +368,14 @@ async function renderTracks(playlistId: string) {
     const actionBar = document.createElement("div");
     actionBar.className = "gr-row-inline";
     actionBar.style.cssText = "padding:4px;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--gr-lo)";
+
+    if (isMobile()) {
+      const back = document.createElement("button");
+      back.className = "gr-btn pl-back";
+      back.textContent = t("Back");
+      back.addEventListener("click", () => showInside(false));
+      actionBar.appendChild(back);
+    }
 
     if (tracks.length > 0) {
       const playAllBtn = document.createElement("button");

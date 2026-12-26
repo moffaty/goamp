@@ -49,174 +49,260 @@ async function center(page: Page, selector: string): Promise<[number, number]> {
   return [box.x + box.width / 2, box.y + box.height / 2]
 }
 
-async function openPlayer(page: Page, { eqOpen = false, welcomed = true } = {}) {
-  // The first-run welcome window would cover the player (welcome.spec.ts
-  // covers it); these tests start from a player already seen once.
-  if (welcomed) await page.addInitScript(() => localStorage.setItem('goamp:welcomed', '1'))
-  if (eqOpen) await page.addInitScript(() => localStorage.setItem('goamp-eq-open', '1'))
+async function openPlayer(page: Page, { lang = 'en' } = {}) {
+  await page.addInitScript((l) => {
+    localStorage.setItem('goamp:welcomed', '1')
+    localStorage.setItem('goamp:lang', l)
+  }, lang)
   // The first spec may wait for Vite's cold start.
   await page.goto('/', { timeout: 120_000 })
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('html')).toHaveClass(/goamp-mobile/)
+  await expect(page.locator('#phone-tabs')).toBeVisible()
 }
 
-async function openMenu(page: Page, finger: Finger) {
-  // The song title area of the main window.
+const tab = (page: Page, name: string) => page.locator('#phone-tabs').getByText(name, { exact: true })
+const back = (page: Page) => page.evaluate(() => (window as unknown as { __E2E_BACK__: () => boolean }).__E2E_BACK__())
+const rows = (page: Page) => page.locator('#phone-queue [data-id]')
+const sheet = (page: Page) => page.locator('#goamp-sheet')
+
+async function openTracks(page: Page, n: number) {
+  await page.evaluate((count) => {
+    ;(window as unknown as { __E2E_OPEN_RESULT__: string[] }).__E2E_OPEN_RESULT__ = Array.from(
+      { length: count },
+      (_, i) => `content://media/Track%20${String(i + 1).padStart(2, '0')}.wav`,
+    )
+  }, n)
+  await tab(page, 'My music').tap()
+  await page.locator('#pl-files-btn').tap()
+  await tab(page, 'Player').tap()
+  await expect(rows(page)).toHaveCount(n, { timeout: 10_000 })
+}
+
+test('the player fills the screen: display, big buttons, queue, tabs', async ({ page }) => {
+  await openPlayer(page)
+  const main = (await page.locator('#main-window').boundingBox())!
+  expect(main.width).toBeGreaterThan(409)
+  expect(Math.abs(main.y)).toBeLessThan(2)
+  let last = 0
+  for (const id of ['phone-deck', 'phone-actions', 'phone-queue', 'phone-tabs']) {
+    const box = (await page.locator(`#${id}`).boundingBox())!
+    expect(box.y, id).toBeGreaterThanOrEqual(last - 1)
+    last = box.y + box.height
+  }
+  expect(last).toBeLessThanOrEqual(916)
+  // Everything meant for a finger is at least 44 px high.
+  for (const b of await page.locator('#phone-deck button, #phone-actions button, #phone-tabs button').all()) {
+    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(page.locator('#playlist-window, #equalizer-window')).toHaveCount(0)
+  await page.screenshot({ path: 'e2e/artifacts/phone-player.png' })
+})
+
+test('a long press opens the menu, and back closes only the menu', async ({ page }) => {
+  await openPlayer(page)
+  const finger = await Finger.on(page)
   const main = (await page.locator('#main-window').boundingBox())!
   await finger.longPress(main.x + main.width * 0.6, main.y + main.height * 0.25)
-  const menu = page.locator('#goamp-context-menu')
-  await expect(menu).toBeVisible()
-  return menu
-}
-
-test('the player stack spans the phone width with whole pixels and no overlap', async ({ page }) => {
-  await openPlayer(page, { eqOpen: true })
-  const main = (await page.locator('#main-window').boundingBox())!
-  const eq = (await page.locator('#equalizer-window').boundingBox())!
-  const pl = (await page.locator('#playlist-window').boundingBox())!
-
-  // 3 device px per skin pixel: 275 * 3 / 2.625 CSS px. One more whole
-  // factor (4) would not fit 412 CSS px.
-  expect(main.width).toBeCloseTo((275 * 3) / 2.625, 0)
-  expect(main.width).toBeLessThanOrEqual(412)
-  expect((275 * 4) / 2.625).toBeGreaterThan(412)
-  // Centred across, inside the screen.
-  expect(main.x).toBeGreaterThanOrEqual(0)
-  expect(Math.abs(main.x + main.width / 2 - 206)).toBeLessThan(2)
-
-  // Stacked: each window starts where the one above ends.
-  for (const [upper, lower] of [
-    [main, eq],
-    [eq, pl],
-  ]) {
-    expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height - 1)
-    expect(Math.abs(lower.x - main.x)).toBeLessThan(1)
+  await expect(sheet(page).getByText('Open Files', { exact: true })).toBeVisible()
+  for (const hidden of ['Open Folder', 'Keyboard shortcuts', 'Quit GOAMP']) {
+    await expect(sheet(page).getByText(hidden, { exact: true })).toHaveCount(0)
   }
-  // The playlist fills the screen without running off it.
-  expect(pl.y + pl.height).toBeLessThanOrEqual(915 + 1)
-  expect(pl.y + pl.height).toBeGreaterThan(915 - 30 * (3 / 2.625))
-  await page.screenshot({ path: 'e2e/artifacts/mobile-layout.png' })
+  expect(await back(page)).toBe(true)
+  await expect(sheet(page)).toHaveCount(0)
+  expect(await back(page)).toBe(false)
 })
 
-test('dragging a window frame does not move the window', async ({ page }) => {
+test('files from the phone play, seek and pause with the big button', async ({ page }) => {
   await openPlayer(page)
+  await openTracks(page, 3)
   const finger = await Finger.on(page)
-  const before = (await page.locator('#main-window').boundingBox())!
-  const [x, y] = await center(page, '#main-window #title-bar')
-  await finger.drag([x - 60, y], [x - 60, y + 200])
-  const after = (await page.locator('#main-window').boundingBox())!
-  expect(after.x).toBeCloseTo(before.x, 0)
-  expect(after.y).toBeCloseTo(before.y, 0)
-})
-
-test('a long press opens the GOAMP menu without desktop-only items', async ({ page }) => {
-  await openPlayer(page)
-  const finger = await Finger.on(page)
-  const menu = await openMenu(page, finger)
-  // Still open after the finger lifts (the lift sends no mousedown).
-  await page.waitForTimeout(300)
-  await expect(menu).toBeVisible()
-  await expect(menu.getByText('Open Files', { exact: true })).toBeVisible()
-  for (const hidden of ['Open Folder', 'On-Top', 'To-Bottom', 'Audio Devices']) {
-    await expect(menu.getByText(hidden, { exact: true })).toHaveCount(0)
-  }
-})
-
-test('touch drags move the volume, balance and equalizer sliders', async ({ page }) => {
-  await openPlayer(page, { eqOpen: true })
-  const finger = await Finger.on(page)
-  const value = (sel: string) => page.locator(sel).evaluate((el) => Number((el as HTMLInputElement).value))
-
-  const vol = (await page.locator('#volume input').boundingBox())!
-  await finger.drag([vol.x + vol.width / 2, vol.y + vol.height / 2], [vol.x + 1, vol.y + vol.height / 2])
-  expect(await value('#volume input')).toBeLessThan(10)
-
-  const bal = (await page.locator('#balance').boundingBox())!
-  await finger.drag([bal.x + bal.width / 2, bal.y + bal.height / 2], [bal.x + bal.width - 1, bal.y + bal.height / 2])
-  expect(await value('#balance')).toBeGreaterThan(50)
-
-  const handle = page.locator('#band-60 .slider-handle')
-  const before = (await handle.boundingBox())!
-  const band = (await page.locator('#band-60').boundingBox())!
-  await finger.drag([before.x + before.width / 2, before.y + before.height / 2], [before.x + before.width / 2, band.y + 2])
-  const after = (await handle.boundingBox())!
-  expect(after.y).toBeLessThan(before.y - 10)
-})
-
-test('local files open from the picker, play, and seek by touch', async ({ page }) => {
-  await openPlayer(page)
-  const finger = await Finger.on(page)
-  const menu = await openMenu(page, finger)
-  await menu.getByText('Open Files', { exact: true }).click()
-
-  await expect(page.locator('#playlist-window').getByText(/fixtures/)).toBeVisible({ timeout: 10_000 })
-  await page.locator('#play').tap()
+  await rows(page).nth(1).tap()
+  await expect(rows(page).nth(1)).toHaveClass(/is-current/)
+  await expect(page.locator('#phone-deck [data-act="toggle"]')).toHaveAttribute('aria-label', 'Pause')
   const position = () => page.locator('#position').evaluate((el) => Number((el as HTMLInputElement).value))
   await expect.poll(position, { timeout: 10_000 }).toBeGreaterThan(0)
-
   const pos = (await page.locator('#position').boundingBox())!
   const y = pos.y + pos.height / 2
   await finger.drag([pos.x + 4, y], [pos.x + pos.width * 0.8, y])
   await expect.poll(position, { timeout: 5_000 }).toBeGreaterThan(60)
+  await page.locator('#phone-deck [data-act="toggle"]').tap()
+  await expect(page.locator('#phone-deck [data-act="toggle"]')).toHaveAttribute('aria-label', 'Play')
+  await page.screenshot({ path: 'e2e/artifacts/phone-queue.png' })
 })
 
-test('a vertical drag scrolls the playlist', async ({ page }) => {
+test('the dots of a song move and remove it', async ({ page }) => {
   await openPlayer(page)
-  await page.evaluate(() => {
-    ;(window as unknown as { __E2E_OPEN_RESULT__: string[] }).__E2E_OPEN_RESULT__ = Array.from(
-      { length: 80 },
-      (_, i) => `content://media/Track%20${String(i + 1).padStart(2, '0')}.wav`,
-    )
+  await openTracks(page, 4)
+  const names = () => rows(page).locator('.phone-row-text').allInnerTexts()
+  await rows(page).nth(3).locator('.phone-dots').tap()
+  await page.screenshot({ path: 'e2e/artifacts/phone-sheet.png' })
+  await sheet(page).getByText('Play next').tap()
+  expect(await names()).toEqual(['Track 01', 'Track 04', 'Track 02', 'Track 03'])
+  await rows(page).nth(1).locator('.phone-dots').tap()
+  await sheet(page).getByText('Remove from the queue').tap()
+  await expect(rows(page)).toHaveCount(3)
+})
+
+test('the equalizer opens above the queue and takes touch', async ({ page }) => {
+  await openPlayer(page)
+  await page.locator('[data-do="eq"]').tap()
+  const eq = page.locator('#equalizer-window')
+  await expect(eq).toBeVisible()
+  const actions = (await page.locator('#phone-actions').boundingBox())!
+  await expect.poll(async () => Math.round((await eq.boundingBox())!.y - actions.y - actions.height)).toBeGreaterThanOrEqual(-2)
+  const box = (await eq.boundingBox())!
+  expect((await page.locator('#phone-queue').boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height - 2)
+  const finger = await Finger.on(page)
+  const handle = page.locator('#band-60 .slider-handle')
+  const before = (await handle.boundingBox())!
+  const band = (await page.locator('#band-60').boundingBox())!
+  await finger.drag([before.x + before.width / 2, before.y + before.height / 2], [before.x + before.width / 2, band.y + 2])
+  expect((await handle.boundingBox())!.y).toBeLessThan(before.y - 10)
+  await page.screenshot({ path: 'e2e/artifacts/phone-eq.png' })
+})
+
+test('each tab opens its window above the small player, and back returns', async ({ page }) => {
+  await openPlayer(page)
+  for (const [name, id] of [['Search', 'yt-search-overlay'], ['My music', 'playlist-panel-overlay'], ['Radio', 'radio-panel-overlay'], ['More', 'phone-more']]) {
+    await tab(page, name).tap()
+    const win = page.locator(`#${id}`)
+    await expect(win).toBeVisible()
+    await expect(page.locator('#phone-tabs [aria-current]')).toHaveText(name)
+    await page.waitForTimeout(250)
+    const box = (await win.boundingBox())!
+    const mini = (await page.locator('#phone-mini').boundingBox())!
+    expect(box.width).toBeGreaterThan(409)
+    expect(Math.abs(box.y + box.height - mini.y), name).toBeLessThan(4)
+    await page.screenshot({ path: `e2e/artifacts/phone-${id}.png` })
+  }
+  // Settings open over More; back leads to More, then to the player.
+  await page.locator('#phone-more').getByText('Settings').tap()
+  await expect(page.locator('#settings-window')).toBeVisible()
+  await page.screenshot({ path: 'e2e/artifacts/phone-settings.png' })
+  expect(await back(page)).toBe(true)
+  await expect(page.locator('#phone-more')).toBeVisible()
+  expect(await back(page)).toBe(true)
+  await expect(page.locator('#phone-queue')).toBeVisible()
+  await expect(page.locator('#phone-tabs [aria-current]')).toHaveText('Player')
+  expect(await back(page)).toBe(false)
+})
+
+test('a playlist opens on its own screen and back returns to the list', async ({ page }) => {
+  await openPlayer(page)
+  await tab(page, 'My music').tap()
+  const list = page.locator('#pl-list .gr-row')
+  await expect(list.first()).toBeVisible()
+  await list.first().tap()
+  await expect(page.locator('#pl-tracks')).toBeVisible()
+  await expect(page.locator('#pl-list')).toBeHidden()
+  await page.screenshot({ path: 'e2e/artifacts/phone-playlist.png' })
+  expect(await back(page)).toBe(true)
+  await expect(page.locator('#pl-list')).toBeVisible()
+  await expect(page.locator('#playlist-panel-overlay')).toBeVisible()
+})
+
+test('no screen of the phone tells to press a key', async ({ page }) => {
+  await openPlayer(page)
+  const seen: string[] = []
+  const read = async () => seen.push(await page.locator('body').innerText())
+  await read()
+  for (const name of ['Search', 'My music', 'Radio', 'More']) {
+    await tab(page, name).tap()
+    await page.waitForTimeout(300)
+    await read()
+  }
+  expect(seen.join('\n')).not.toMatch(/\bCtrl\b|\bEsc\b|\bEnter\b|\bF1\b/)
+})
+
+test('the first run fills the screen, then a card shows the tabs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const taste = page.locator('#goamp-welcome')
+  await expect(taste.locator('.tw-tile').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('#phone-tabs')).toBeHidden()
+  await page.screenshot({ path: 'e2e/artifacts/phone-first.png' })
+  await taste.locator('[data-s="genres"] .tw-tile').nth(1).tap()
+  await taste.getByRole('button', { name: 'To the artists' }).tap()
+  await expect(taste.locator('[data-s="picker"] .tw-tile').first()).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(await back(page)).toBe(true)
+  await expect(taste.locator('[data-s="genres"] .tw-tile').first()).toBeVisible()
+  await taste.locator('[data-s="genres"]').getByRole('button', { name: 'Skip' }).tap()
+  const card = page.locator('#goamp-hint')
+  await expect(card).toContainText('Everything is down here')
+  await page.screenshot({ path: 'e2e/artifacts/phone-hint.png' })
+  await card.getByRole('button', { name: 'Got it' }).tap()
+  await expect(page.locator('#phone-tabs')).toBeVisible()
+})
+
+for (const [width, height] of [[360, 640], [412, 915]]) {
+  test(`Russian labels fit at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openPlayer(page, { lang: 'ru' })
+    const cut = await page.locator('#phone-tabs span, #phone-actions span').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+    expect(cut).toEqual([])
+    await page.screenshot({ path: `e2e/artifacts/phone-ru-${width}.png` })
   })
-  const finger = await Finger.on(page)
-  const menu = await openMenu(page, finger)
-  await menu.getByText('Open Files', { exact: true }).click()
-  const firstRow = page.locator('#playlist-window .playlist-track-titles .track-cell').first()
-  await expect(firstRow).toHaveText(/^\s*1\. Track 01/, { timeout: 10_000 })
+}
 
-  const tracks = (await page.locator('#playlist-window .playlist-tracks').boundingBox())!
-  const x = tracks.x + tracks.width / 2
-  await finger.drag([x, tracks.y + tracks.height - 10], [x, tracks.y + 10], 20)
-  await expect(firstRow).not.toHaveText(/^\s*1\. /)
-  // The touched track stayed where it was: the list scrolled, not reordered.
-  await expect(page.locator('#playlist-window .track-cell', { hasText: /^\s*1\. Track 01/ })).toHaveCount(0)
+const emit = (page: Page, payload: unknown) =>
+  page.evaluate((p) => (window as unknown as { __E2E_EMIT__: (e: string, p: unknown) => void }).__E2E_EMIT__('remote', p), payload)
+const sent = (page: Page, command: string) =>
+  page.evaluate((c) => (window as unknown as { __E2E_CALLS__: { command: string; args?: any }[] }).__E2E_CALLS__.filter((x) => x.command === c).map((x) => x.args), command)
+
+test('a computer in the network is offered, allowed by a number, and controlled', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as any).__E2E_OVERRIDES__ = { remote_find: [{ id: 'aa', name: 'MAIN-PC', host: '192.168.1.5', port: 47474 }] }
+  })
+  await openPlayer(page)
+  await expect(sheet(page)).toContainText('GOAMP is open on MAIN-PC', { timeout: 10_000 })
+  await page.screenshot({ path: 'e2e/artifacts/remote-offer.png' })
+  await sheet(page).getByText('Control MAIN-PC').tap()
+  const pane = page.locator('#phone-remote')
+  await emit(page, { t: 'code', code: '482913' })
+  await expect(pane).toContainText('482 913')
+  await page.screenshot({ path: 'e2e/artifacts/remote-code.png' })
+  await emit(page, { t: 'connected', id: 'aa', name: 'MAIN-PC' })
+  await emit(page, { t: 'queue', items: [{ id: 4, title: 'Portishead - Roads' }, { id: 5, title: 'Massive Attack - Angel' }] })
+  await emit(page, { t: 'state', title: 'Roads', artist: 'Portishead', length: 300, position: 61, playing: true, volume: 40, shuffle: false, repeat: false, current: 4 })
+  await expect(pane.locator('.remote-title')).toHaveText('Roads')
+  await expect(pane.locator('.is-current')).toContainText('Roads')
+  await page.screenshot({ path: 'e2e/artifacts/remote-on.png' })
+  await pane.getByRole('button', { name: 'Pause' }).tap()
+  await pane.getByText('Massive Attack - Angel').tap()
+  expect(await sent(page, 'remote_send')).toEqual([{ cmd: { c: 'pause' } }, { cmd: { c: 'item', v: 5 } }])
+  // A lost connection comes back by itself; the phone does not start to play.
+  await emit(page, { t: 'closed', why: 'lost' })
+  await expect(pane).toContainText('Lost connection to MAIN-PC')
+  await expect.poll(async () => (await sent(page, 'remote_connect')).length, { timeout: 5_000 }).toBe(2)
+  await pane.getByRole('button', { name: 'Listen on this phone' }).tap()
+  await expect(pane).toHaveCount(0)
+  await expect(page.locator('#phone-queue')).toBeVisible()
 })
 
-test('GOAMP windows open full width one at a time and back closes the top one', async ({ page }) => {
+test('without a computer in the network nothing is offered, and More has the way', async ({ page }) => {
   await openPlayer(page)
-  const finger = await Finger.on(page)
+  await page.waitForTimeout(3500)
+  await expect(sheet(page)).toHaveCount(0)
+  await tab(page, 'More').tap()
+  await page.locator('#phone-more').getByText('Control a computer').tap()
+  await expect(page.locator('#phone-computers')).toContainText('No computers found')
+  await page.screenshot({ path: 'e2e/artifacts/remote-list.png' })
+  await page.locator('#phone-computers input').fill('192.168.1.7')
+  await page.locator('#phone-computers').getByRole('button', { name: 'Connect' }).tap()
+  await emit(page, { t: 'closed', why: 'unreachable' })
+  await expect(page.locator('#phone-remote')).toContainText('does not answer')
+  await expect(page.locator('#phone-remote').getByRole('button', { name: 'Try again' })).toBeVisible()
+})
 
-  // Tapped with a finger, as on a phone: the tap right after the long press
-  // must reach the menu.
-  const radioItem = (await openMenu(page, finger)).getByText('Internet Radio', { exact: true })
-  await finger.tap(...(await center(page, '#goamp-context-menu [role^=menuitem]:has-text("Internet Radio")')))
-  await expect(radioItem).toBeHidden()
-  const radio = page.locator('#radio-panel-overlay')
-  await expect(radio).toBeVisible()
-  // Full width although it is 480 skin px wide on desktop (wider than the
-  // screen): the close button stays on screen.
-  const radioBox = (await radio.boundingBox())!
-  expect(radioBox.x + radioBox.width).toBeLessThanOrEqual(412 + 1)
-  await expect(radio.locator('.gen-close')).toBeInViewport()
-  // The radio window now covers the player; open search over it from the
-  // keyboard, as a window's own link to another window would.
-  await page.keyboard.press('Control+y')
-  const search = page.locator('#yt-search-overlay')
-  await expect(search).toBeVisible()
-
-  const box = (await search.boundingBox())!
-  expect(box.x).toBeLessThanOrEqual(1)
-  expect(box.width).toBeGreaterThan(410)
-  // The radio window is still open, under the search window.
-  await expect(radio).toBeHidden()
-
-  const back = () => page.evaluate(() => (window as unknown as { __E2E_BACK__: () => boolean }).__E2E_BACK__())
-  expect(await back()).toBe(true)
-  await expect(search).toBeHidden()
-  await expect(radio).toBeVisible()
-  expect(await back()).toBe(true)
-  await expect(radio).toBeHidden()
-  // Nothing open: back is left to Android, which backgrounds the app.
-  expect(await back()).toBe(false)
-  await expect(page.locator('#main-window')).toBeVisible()
+test('a second tap on the open tab keeps its window above the player', async ({ page }) => {
+  await openPlayer(page)
+  for (const [tab, id] of [['More', '#phone-more'], ['Search', '#yt-search-panel']] as const) {
+    const button = page.locator('#phone-tabs button', { hasText: tab })
+    await button.click()
+    await button.click()
+    if (id === '#phone-more') await expect(page.locator(id)).toBeVisible()
+    await expect(page.locator('#phone-deck')).toBeHidden()
+    await expect(button).toHaveAttribute('aria-current', 'page')
+  }
 })

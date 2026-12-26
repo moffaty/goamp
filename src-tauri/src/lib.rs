@@ -17,6 +17,7 @@ mod event_log;
 mod feature_flags;
 mod history;
 mod http;
+mod lan_remote;
 mod library;
 mod lyrics;
 mod m3u;
@@ -93,7 +94,11 @@ pub fn manage_shared_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tau
     let builder = builder.manage(media_keys::MediaControlsState::new());
 
     #[cfg(desktop)]
-    let builder = builder.manage(discord::DiscordState::default());
+    let builder = builder
+        .manage(discord::DiscordState::default())
+        .manage(commands::lan_remote::LanRemote::default());
+    #[cfg(mobile)]
+    let builder = builder.manage(commands::lan_remote::LanClient::default());
 
     builder
 }
@@ -155,6 +160,30 @@ pub fn run() {
             commands::account::remote_get_session,
             commands::account::remote_send_command,
             commands::account::remote_pull_commands,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_status,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_set_enabled,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_forget,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_answer,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_state,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_queue,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_known,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_forget,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_find,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_connect,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_send,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_close,
             commands::files::scan_directory,
             commands::files::read_metadata,
             commands::youtube::search_youtube,
@@ -316,6 +345,13 @@ pub fn run() {
 
                 let handle = app.handle();
                 tray::setup(handle).expect("failed to setup tray");
+
+                let remote_app = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = commands::lan_remote::start(&remote_app).await {
+                        eprintln!("[lan_remote] {e}");
+                    }
+                });
 
                 #[cfg(not(target_os = "android"))]
                 media_keys::setup(handle);

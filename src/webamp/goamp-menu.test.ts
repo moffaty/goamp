@@ -1,3 +1,4 @@
+import { closeSheet } from "../phone/sheet";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -364,13 +365,14 @@ describe("mobile mode (isMobile() === true)", () => {
     setMobileForTests(null);
     webampEl.remove();
     document.getElementById("goamp-context-menu")?.remove();
+    closeSheet();
   });
 
-  function menuLabels(): string[] {
+  // A sheet from the bottom on a phone, a menu at the pointer elsewhere.
+  function menuLabels(row = "#goamp-sheet .phone-row-text"): string[] {
     initGoampMenu({} as any);
     webampEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
-    const menu = document.getElementById("goamp-context-menu")!;
-    return Array.from(menu.querySelectorAll("[role^=menuitem] > span:first-child")).map(
+    return Array.from(document.querySelectorAll(row)).map(
       (el) => el.textContent ?? ""
     );
   }
@@ -392,7 +394,7 @@ describe("mobile mode (isMobile() === true)", () => {
 
   it("starts the Files group at the first item that is left", () => {
     menuLabels();
-    const sections = Array.from(document.querySelectorAll("#goamp-context-menu .goamp-menu-section")).map(
+    const sections = Array.from(document.querySelectorAll("#goamp-sheet .phone-heading")).map(
       (el) => el.textContent
     );
     expect(sections).toEqual(expect.arrayContaining(["Listen", "Files", "View"]));
@@ -400,7 +402,7 @@ describe("mobile mode (isMobile() === true)", () => {
 
   it("the desktop menu still has every item", () => {
     setMobileForTests(false);
-    const labels = menuLabels();
+    const labels = menuLabels("#goamp-context-menu [role^=menuitem] > span:first-child");
     for (const label of DESKTOP_ONLY) expect(labels).toContain(label);
   });
 

@@ -13,6 +13,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
@@ -100,6 +101,28 @@ class GoampPlugin(private val activity: Activity) : Plugin(activity) {
       channel.send(JSObject().apply { put("action", action) })
     }
     invoke.resolve()
+  }
+
+  /** Computers in this network that a phone may ask to control. */
+  @Command
+  fun findComputers(invoke: Invoke) {
+    ComputerSearch(activity).run { found ->
+      val list = JSArray()
+      found.forEach {
+        list.put(JSObject().apply {
+          put("id", it.id)
+          put("name", it.name)
+          put("host", it.host)
+          put("port", it.port)
+        })
+      }
+      invoke.resolve(JSObject().apply { put("found", list) })
+    }
+  }
+
+  @Command
+  fun deviceName(invoke: Invoke) {
+    invoke.resolve(JSObject().apply { put("name", Build.MODEL) })
   }
 
   /** Copies a downloaded track into the shared Music/GOAMP folder. */

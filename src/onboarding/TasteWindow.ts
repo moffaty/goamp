@@ -8,7 +8,7 @@
  */
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { t, getLang } from '../i18n'
-import { retroPanel, mountPanel, errorText, showLoadError } from '../webamp/retro-ui'
+import { retroPanel, mountPanel, errorText, showLoadError, mobileStack } from '../webamp/retro-ui'
 import { titleLetters } from '../webamp/skin-window'
 import { escapeHtml as esc, wireEscape } from '../lib/ui-utils'
 import { isMobile } from '../lib/platform'
@@ -63,6 +63,8 @@ let loading: Promise<Catalog> | null = null
 const load = () => (loading ??= loadCatalog().then((c) => buildCatalog(c)).catch((e) => { loading = null; throw e }))
 let closeOpen: (() => void) | null = null
 
+const STEP = 'taste-step'
+
 export const isTasteOpen = () => closeOpen !== null
 export const closeTaste = () => closeOpen?.()
 
@@ -89,6 +91,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
     stopIntro?.()
     window.removeEventListener('resize', onResize)
     offEscape()
+    mobileStack.remove(STEP)
     panel.style.display = 'none' // hidden first: the phone's Back button counts open windows
     ;(panel.closest('[data-goamp-skin]') ?? panel).remove()
     room.undo?.()
@@ -163,6 +166,15 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
   let now = 'genres'
   let cardFrom = 'releases'
   let pickerFrom = 'genres'
+  const step = {
+    id: STEP,
+    close: () => {
+      const at = now
+      escape()
+      // Only the search was cleared: there is still a step to go.
+      if (!closed && now === at) mobileStack.push(step)
+    },
+  }
   function go(next: string): void {
     if (next === now) return
     const from = $(`[data-s="${now}"]`)
@@ -171,6 +183,9 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
     now = next
     from.inert = true
     to.inert = false
+    // Back on a phone goes one step back, and closes from the first.
+    mobileStack.remove(STEP)
+    if (isMobile() && (next === 'picker' || next === 'card')) mobileStack.push(step)
     panel.querySelector('.gen-top-title')!.innerHTML = titleLetters(TITLES[next])
     panel.setAttribute('aria-label', TITLES[next])
     if (!calm()) {
@@ -188,7 +203,8 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
     const onboarding = now === 'genres' || now === 'picker'
     close()
     // After the player is back in its place: the line stands under it.
-    if (onboarding) setTimeout(() => showStatus(t('You can come back to this in Settings')), 60)
+    // On the first start the card about the menu comes instead.
+    if (onboarding && !opts.intro) setTimeout(() => showStatus(t('You can come back to this in Settings')), 60)
   }
 
   const onResize = () => {
@@ -763,7 +779,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
         cancel: () => (pickerFrom === 'releases' ? cancel() : leave()),
         done: () => { saved = new Set(picks); remember(); drawReleases(); m('releases').scrollTop = 0; go('releases') },
         back: leaveCard,
-        mix: () => void play('played', () => actions.radio(tasteSeeds()), t('Playing. Rate tracks with L (like), D (dislike), N (no opinion): the radio learns from it')),
+        mix: () => void play('played', () => actions.radio(tasteSeeds()), t('Playing. Mark what you like: the radio learns from it')),
       }
       if (d.a) act[d.a]?.()
     }

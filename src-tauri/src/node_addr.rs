@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 
 /// The port the sidecar is asked to use. When another program holds it, the
 /// sidecar takes a free one and says which.
+#[cfg(desktop)]
 pub const PREFERRED_PORT: u16 = 7472;
 
 /// Where the sidecar really listens; 0 while it is not up, so that nothing is
