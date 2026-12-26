@@ -68,6 +68,12 @@ export class PlayerStore {
     this.store?.dispatch(action)
   }
 
+  /** Where every window of the player is. */
+  windowPositions(): Record<string, { x: number; y: number }> {
+    const windows: Record<string, any> = this.state?.windows?.genWindows ?? {}
+    return Object.fromEntries(Object.entries(windows).map(([id, w]) => [id, { ...w.position }]))
+  }
+
   isMilkdropOpen(): boolean {
     return this.state?.windows?.genWindows?.milkdrop?.open ?? false
   }

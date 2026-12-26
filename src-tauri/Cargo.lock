@@ -1713,6 +1713,7 @@ dependencies = [
  "urlencoding",
  "uuid 1.22.0",
  "walkdir",
+ "windows 0.61.3",
 ]
 
 [[package]]

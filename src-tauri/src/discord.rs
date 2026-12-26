@@ -33,6 +33,17 @@ fn field(s: &str) -> String {
     }
 }
 
+/// Shown for files and radio, which have no cover Discord could load:
+/// without a picture it draws a question mark.
+const ICON_URL: &str =
+    "https://raw.githubusercontent.com/moffaty/goamp/master/src-tauri/icons/icon.png";
+
+fn cover_or_icon(cover: Option<&str>) -> &str {
+    cover
+        .filter(|u| u.starts_with("https://"))
+        .unwrap_or(ICON_URL)
+}
+
 fn client_id() -> Result<&'static str, String> {
     CLIENT_ID
         .filter(|id| !id.trim().is_empty())
@@ -87,10 +98,8 @@ pub async fn discord_set_activity<R: tauri::Runtime>(
             if let Some(e) = ends_ms {
                 times = times.end(e);
             }
-            let mut assets = Assets::new().large_text(title.as_str());
-            if let Some(url) = cover_url.as_deref().filter(|u| u.starts_with("https://")) {
-                assets = assets.large_image(url);
-            }
+            // No text for the picture: Discord prints it as a third line.
+            let assets = Assets::new().large_image(cover_or_icon(cover_url.as_deref()));
             let activity = Activity::new()
                 .activity_type(ActivityType::Listening)
                 .status_display_type(StatusDisplayType::Details)
@@ -133,6 +142,13 @@ pub fn discord_available() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_track_without_a_cover_shows_the_icon() {
+        assert_eq!(cover_or_icon(Some("https://i/x.jpg")), "https://i/x.jpg");
+        assert_eq!(cover_or_icon(Some("blob:x")), ICON_URL);
+        assert_eq!(cover_or_icon(None), ICON_URL);
+    }
 
     #[test]
     fn fits_discord_field_limits() {

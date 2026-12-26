@@ -13,6 +13,8 @@ mod db;
 mod discord;
 mod event_log;
 mod feature_flags;
+#[cfg(desktop)]
+mod fullscreen;
 mod history;
 mod http;
 mod library;
@@ -137,6 +139,8 @@ pub fn run() {
 
     manage_shared_state(builder)
         .invoke_handler(from_the_player(tauri::generate_handler![
+            #[cfg(desktop)]
+            fullscreen::cover_taskbar,
             commands::account::account_create,
             event_log::log_append,
             event_log::log_folder,
