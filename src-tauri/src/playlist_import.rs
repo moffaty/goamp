@@ -1,9 +1,9 @@
-//! Reading the track list of a Spotify or Yandex Music playlist from its
+//! Reading the track list of a Spotify, Yandex Music or VK playlist from its
 //! link, so the page can find each track on YouTube.
 //!
 //! Neither needs an account: Spotify's embed page carries the list in its
 //! page data, and Yandex Music answers public playlists anonymously. Only
-//! names and lengths are taken, never audio.
+//! names and lengths are taken, never audio. VK needs a window: vk_window.rs.
 
 use serde::Serialize;
 use std::time::Duration;
@@ -21,14 +21,28 @@ pub struct ImportedPlaylist {
     pub name: String,
     pub service: &'static str,
     pub tracks: Vec<ImportedTrack>,
+    /// The service showed only the beginning, or may have.
+    pub partial: bool,
 }
+
+/// Spotify's embed page lists this many tracks and does not say how many more
+/// there are.
+const SPOTIFY_SHOWS: usize = 100;
 
 #[derive(Debug, PartialEq)]
 pub enum Link {
-    Spotify { kind: &'static str, id: String },
-    YandexUser { owner: String, kind: String },
+    Spotify {
+        kind: &'static str,
+        id: String,
+    },
+    YandexUser {
+        owner: String,
+        kind: String,
+    },
     YandexUuid(String),
     YandexAlbum(String),
+    /// `<owner>_<playlist>`, with `_<key>` when the link carries one.
+    Vk(String),
 }
 
 fn id_ok(s: &str) -> bool {
@@ -78,7 +92,42 @@ pub fn parse_link(url: &str) -> Option<Link> {
             _ => None,
         };
     }
+    if matches!(host.trim_start_matches("m."), "vk.ru" | "vk.com") {
+        return parse_vk(&u).map(Link::Vk);
+    }
     None
+}
+
+/// VK writes the same playlist as /music/playlist/<owner>_<id>_<key>, or as
+/// audio_playlist<owner>_<id> followed by the key after `_`, `/` or `%2F`,
+/// on top of any other page.
+fn parse_vk(u: &reqwest::Url) -> Option<String> {
+    let path = u.path();
+    let at = |s: &str, mark: &str| s.split_once(mark).map(|(_, rest)| rest.to_string());
+    let rest = at(path, "/music/playlist/")
+        .or_else(|| at(path, "/music/album/"))
+        .or_else(|| at(path, "audio_playlist"))
+        .or_else(|| u.query_pairs().find_map(|(_, v)| at(&v, "audio_playlist")))?;
+    let mut parts = rest.split(['_', '/']);
+    let owner = parts.next()?;
+    let digits = |s: &str| !s.is_empty() && s.len() < 20 && s.chars().all(|c| c.is_ascii_digit());
+    let id = parts.next()?;
+    if !digits(owner.trim_start_matches('-')) || !digits(id) {
+        return None;
+    }
+    let key = parts
+        .next()
+        .map(str::to_string)
+        .or_else(|| {
+            u.query_pairs()
+                .find(|(k, _)| k == "access_hash")
+                .map(|(_, v)| v.into_owned())
+        })
+        .filter(|k| !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric()));
+    Some(match key {
+        Some(key) => format!("{owner}_{id}_{key}"),
+        None => format!("{owner}_{id}"),
+    })
 }
 
 /// The list in a Spotify embed page (its `__NEXT_DATA__` JSON).
@@ -95,7 +144,7 @@ pub fn parse_spotify_embed(html: &str) -> Result<ImportedPlaylist, String> {
     let data: serde_json::Value =
         serde_json::from_str(&html[start..end]).map_err(|e| e.to_string())?;
     let entity = &data["props"]["pageProps"]["state"]["data"]["entity"];
-    let tracks = entity["trackList"]
+    let tracks: Vec<ImportedTrack> = entity["trackList"]
         .as_array()
         .ok_or("Spotify changed its page: no track list")?
         .iter()
@@ -116,6 +165,7 @@ pub fn parse_spotify_embed(html: &str) -> Result<ImportedPlaylist, String> {
     Ok(ImportedPlaylist {
         name: entity["name"].as_str().unwrap_or("Spotify").to_string(),
         service: "spotify",
+        partial: tracks.len() == SPOTIFY_SHOWS,
         tracks,
     })
 }
@@ -168,6 +218,7 @@ pub fn parse_yandex(json: &serde_json::Value) -> Result<ImportedPlaylist, String
     Ok(ImportedPlaylist {
         name: r["title"].as_str().unwrap_or("Yandex Music").to_string(),
         service: "yandex",
+        partial: false,
         tracks,
     })
 }
@@ -190,10 +241,14 @@ async fn get_text(url: &str) -> Result<String, String> {
     resp.text().await.map_err(|e| e.to_string())
 }
 
-/// Track names of a Spotify or Yandex Music playlist (or Spotify album).
+/// Track names of a Spotify, Yandex Music or VK playlist (or album).
 #[tauri::command]
-pub async fn external_playlist(url: String) -> Result<ImportedPlaylist, String> {
-    match parse_link(&url).ok_or("Paste a link to a Spotify or Yandex Music playlist")? {
+pub async fn external_playlist<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    url: String,
+) -> Result<ImportedPlaylist, String> {
+    match parse_link(&url).ok_or("Paste a link to a Spotify, Yandex Music or VK playlist")? {
+        Link::Vk(path) => crate::vk_window::read(&app, &path).await,
         Link::Spotify { kind, id } => {
             let base = crate::net_base::resolve(
                 "GOAMP_SPOTIFY_EMBED_URL",
@@ -210,7 +265,7 @@ pub async fn external_playlist(url: String) -> Result<ImportedPlaylist, String> 
                 Link::YandexUser { owner, kind } => format!("users/{owner}/playlists/{kind}"),
                 Link::YandexUuid(uuid) => format!("playlist/{uuid}"),
                 Link::YandexAlbum(id) => format!("albums/{id}/with-tracks"),
-                Link::Spotify { .. } => unreachable!(),
+                Link::Spotify { .. } | Link::Vk(_) => unreachable!(),
             };
             let text = get_text(&format!("{base}/{path}")).await?;
             parse_yandex(&serde_json::from_str(&text).map_err(|e| e.to_string())?)
@@ -261,6 +316,43 @@ mod tests {
         assert_eq!(parse_link("https://open.spotify.com/track/abc"), None);
         assert_eq!(parse_link("https://example.com/playlist/abc"), None);
         assert_eq!(parse_link("not a link"), None);
+    }
+
+    #[test]
+    fn understands_vk_links() {
+        let vk = |s: &str| Some(Link::Vk(s.into()));
+        for (url, want) in [
+            ("https://vk.ru/music/playlist/1_22_abc9", "1_22_abc9"),
+            ("https://vk.com/music/album/-200_7", "-200_7"),
+            (
+                "https://vk.ru/audios1?section=all&z=audio_playlist1_22_abc9",
+                "1_22_abc9",
+            ),
+            (
+                "https://vk.com/audios1?z=audio_playlist1_22%2Fabc9",
+                "1_22_abc9",
+            ),
+            (
+                "https://m.vk.com/audio?act=audio_playlist1_22&access_hash=abc9",
+                "1_22_abc9",
+            ),
+        ] {
+            assert_eq!(parse_link(url), vk(want), "{url}");
+        }
+        assert_eq!(parse_link("https://vk.com/music/playlist/abc"), None);
+        assert_eq!(parse_link("https://vk.com/audios1"), None);
+        assert_eq!(parse_link("https://notvk.com/music/playlist/1_2"), None);
+    }
+
+    #[test]
+    fn a_full_spotify_page_may_not_be_the_whole_playlist() {
+        let page = |n: usize| {
+            let list = vec![json!({"title":"a","subtitle":"b","duration":1000}); n];
+            let data = json!({"props":{"pageProps":{"state":{"data":{"entity":{"name":"x","trackList":list}}}}}});
+            format!("<script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script>")
+        };
+        assert!(parse_spotify_embed(&page(100)).unwrap().partial);
+        assert!(!parse_spotify_embed(&page(99)).unwrap().partial);
     }
 
     #[test]

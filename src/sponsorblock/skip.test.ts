@@ -18,6 +18,7 @@ describe('videoIdFromUrl', () => {
   it('ignores local files and radio', () => {
     expect(videoIdFromUrl('asset://localhost/%2Fmusic%2FTeardrop.mp3')).toBeNull()
     expect(videoIdFromUrl('http://stream.example/live')).toBeNull()
+    expect(videoIdFromUrl('asset://localhost/%2Fmusic%2FEverlasting.mp3')).toBeNull()
     expect(videoIdFromUrl('')).toBeNull()
   })
 })

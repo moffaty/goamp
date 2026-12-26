@@ -1,4 +1,5 @@
 import type { ITransport } from './transport'
+import { preferFollowed } from '../onboarding/taste'
 import type { IRecommendationService, Recommendation, MoodChannel } from './interfaces'
 
 export class RecommendationService implements IRecommendationService {
@@ -10,7 +11,7 @@ export class RecommendationService implements IRecommendationService {
     const recs = await this.t.call<[string, number, string, string, string][]>(
       'get_hybrid_recommendations', { limit: limit ?? null }
     )
-    return recs.map(([canonicalId, score, source, artist, title]) => ({ canonicalId, score, source, artist, title }))
+    return preferFollowed(recs.map(([canonicalId, score, source, artist, title]) => ({ canonicalId, score, source, artist, title })))
   }
 
   getColdstart(artist: string, title: string, limit?: number) {

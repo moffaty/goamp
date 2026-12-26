@@ -12,6 +12,12 @@ vi.mock("../youtube/SearchOverlay", () => ({
 vi.mock("../playlists/PlaylistPanel", () => ({
   togglePlaylistPanel: vi.fn(),
 }));
+vi.mock("../features/autoplay/AutoplayFeature", () => ({
+  isAutoplayEnabled: () => false,
+  toggleAutoplay: vi.fn(),
+  ratePlaying: vi.fn(),
+  rateInMood: vi.fn(),
+}));
 vi.mock("../settings/SettingsWindow", () => ({
   toggleSettings: vi.fn(),
 }));
@@ -32,6 +38,7 @@ import { setMobileForTests } from "../lib/platform";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { UIRegistry } from "../core/UIRegistry";
+import { rateInMood, ratePlaying } from "../features/autoplay/AutoplayFeature";
 
 
 describe("initGoampMenu", () => {
@@ -222,11 +229,18 @@ describe("initGoampMenu", () => {
 });
 
 describe("buildSignalMenuItems", () => {
-  it("returns boost and block items", () => {
-    const items = buildSignalMenuItems("hash_abc", "Rick Astley", "Never Gonna Give You Up");
-    const labels = items.map((i) => i.label);
-    expect(labels).toContain("More like this");
-    expect(labels).toContain("Not for me");
+  it("rates the playing track the way the keys do, or in the chosen mood only", () => {
+    const [like, no] = buildSignalMenuItems();
+    expect([like.label, like.shortcut, no.label, no.shortcut]).toEqual(["I like it", "L", "Not for me", "D"]);
+    const choose = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>("body > div > div")].find((x) => x.textContent === label)!.click();
+    like.action();
+    choose("Globally (all moods)");
+    expect(ratePlaying).toHaveBeenCalledWith("l");
+    no.action();
+    choose("In Calm only");
+    expect(rateInMood).toHaveBeenCalledWith("d", "calm");
+    expect(ratePlaying).toHaveBeenCalledTimes(1);
   });
 });
 

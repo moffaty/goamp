@@ -10,7 +10,7 @@ import type { Update } from "@tauri-apps/plugin-updater";
 import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { retroPanel, setTone, errorText, bringToFront, mountPanel } from "../webamp/retro-ui";
-import { placeBeside } from "../onboarding/welcome-card";
+import { placeBeside } from "../webamp/place-beside";
 import { t } from '../i18n'
 
 export const UPDATE_ID = "update-banner";
@@ -119,6 +119,8 @@ async function install(update: Update): Promise<void> {
     await relaunch();
   } catch (e) {
     installing = false;
+    // The old version goes on, with its P2P part.
+    void invoke("node_start").catch(() => {});
     if (installBtn) installBtn.disabled = false;
     if (laterBtn) laterBtn.disabled = false;
     setText(t("Update failed: {v}", { v: errorText(e) }), "error");

@@ -1,3 +1,4 @@
+import { isLiveStream } from '../../player/live'
 import type { IFeature } from '../../core/IFeature'
 import type { ModuleContext } from '../../core/ModuleContext'
 import type { ITransport } from '../../services/transport'
@@ -75,7 +76,9 @@ export class ScrobbleFeature implements IFeature {
     this.trackTitle = track.title
     this.trackDuration = track.duration ?? 0
 
-    if (!this.trackArtist && !this.trackTitle) return
+    if (!this.trackArtist || !this.trackTitle) return
+    // A station's name is not a song.
+    if (isLiveStream(track.sourceId, track.duration)) return
     if (!this.settings.isEnabled('auto_scrobble')) return
 
     const lastfmOn = localStorage.getItem('goamp_lastfm_enabled') === '1' && this.settings.isEnabled('lastfm_scrobble')
@@ -92,9 +95,15 @@ export class ScrobbleFeature implements IFeature {
     if (hasLastfm) this.scrobble.lastfmNowPlaying(this.trackArtist, this.trackTitle, dur).catch(() => {})
     if (hasLb) this.scrobble.listenbrainzNowPlaying(this.trackArtist, this.trackTitle).catch(() => {})
 
+    // Only the time it really played counts, not the pauses.
+    let elapsed = 0
+    let last = this.trackStart * 1000
     this.timer = setInterval(() => {
+      const now = Date.now()
+      const passed = (now - last) / 1000
+      last = now
       if (this.scrobbled || !this.isPlaying) return
-      const elapsed = Math.floor(Date.now() / 1000) - this.trackStart
+      elapsed += passed
       const threshold = Math.min(this.trackDuration > 0 ? this.trackDuration / 2 : Infinity, 240)
       if (elapsed >= threshold) {
         this.scrobbled = true

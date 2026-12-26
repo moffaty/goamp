@@ -61,8 +61,15 @@ pub fn read_track_meta(path: &Path) -> TrackMeta {
     }
 }
 
+/// Off the main thread: a big folder must not freeze the window.
 #[tauri::command]
-pub fn scan_directory(path: String) -> Result<Vec<TrackMeta>, String> {
+pub async fn scan_directory(path: String) -> Result<Vec<TrackMeta>, String> {
+    tauri::async_runtime::spawn_blocking(move || scan(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn scan(path: String) -> Result<Vec<TrackMeta>, String> {
     let dir = Path::new(&path);
     if !dir.is_dir() {
         return Err(format!("Not a directory: {}", path));
@@ -82,7 +89,13 @@ pub fn scan_directory(path: String) -> Result<Vec<TrackMeta>, String> {
 }
 
 #[tauri::command]
-pub fn read_metadata(path: String) -> Result<TrackMeta, String> {
+pub async fn read_metadata(path: String) -> Result<TrackMeta, String> {
+    tauri::async_runtime::spawn_blocking(move || read_one(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn read_one(path: String) -> Result<TrackMeta, String> {
     let p = Path::new(&path);
     if !p.is_file() {
         return Err(format!("Not a file: {}", path));

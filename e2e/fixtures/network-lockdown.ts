@@ -23,6 +23,10 @@ import { test as base, expect } from '@playwright/test'
 // destructure or reference it.
 const ALLOWED_ORIGIN = 'http://localhost:5199'
 const ALLOWED_SCHEMES = ['data:', 'blob:', 'about:']
+// Artist photos and album covers: answered here with one grey pixel, so the
+// first-run window can open in any spec and nothing leaves the browser.
+const PICTURES = /^https:\/\/(upload\.wikimedia\.org|coverartarchive\.org)\//
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAICAgAAAACwAAAAAAQABAAACAkQBADs=', 'base64')
 
 export const test = base.extend<{ networkLockdown: void }>({
   networkLockdown: [
@@ -37,6 +41,11 @@ export const test = base.extend<{ networkLockdown: void }>({
 
         if (allowed) {
           route.continue()
+          return
+        }
+
+        if (PICTURES.test(url)) {
+          route.fulfill({ contentType: 'image/gif', body: PIXEL })
           return
         }
 

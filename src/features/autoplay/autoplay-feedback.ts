@@ -163,6 +163,8 @@ function videoIdFromSourceId(sourceId?: string): string {
 export async function recordTrackSignal(
   track: TrackForSignal,
   signal: -1 | 1,
+  /** 'global', or 'mood:…' for one mood only. */
+  scope = 'global',
 ): Promise<void> {
   if (!track.artist && !track.title) return
   try {
@@ -177,8 +179,9 @@ export async function recordTrackSignal(
     await invoke('record_track_signal', {
       canonicalId,
       signal,
-      scope: 'global',
+      scope,
     })
+    if (scope !== 'global') return
     // Also persist the verdict in `track_likes` — that table backs
     // get_liked_tracks and the "liked" half of build_profile, and nothing
     // else writes to it.

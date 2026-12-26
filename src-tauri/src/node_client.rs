@@ -11,7 +11,14 @@ use tokio_tungstenite::tungstenite::Message;
 
 const SYNC_INTERVAL_SECS: u64 = 300;
 
+/// Call it at every start of the node: the tasks are made once and find a
+/// restarted node by themselves.
 pub fn start(app: AppHandle) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| run(app));
+}
+
+fn run(app: AppHandle) {
     let app1 = app.clone();
     let app2 = app.clone();
 

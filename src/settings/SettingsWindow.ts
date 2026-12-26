@@ -4,9 +4,10 @@ import { mountScrobbleSettings } from "../scrobble/ScrobbleSettings";
 import { mountYouTubeSettings } from "./GenrePanel";
 import { mountAudioDevices } from "./AudioDevicePanel";
 import { mountInterfaceSettings } from "./InterfaceSettings";
+import { mountDataSettings } from "./DataSettings";
 import { t } from "../i18n";
 
-export type SettingsTab = "interface" | "audio" | "scrobbling" | "youtube";
+export type SettingsTab = "interface" | "audio" | "scrobbling" | "youtube" | "data";
 
 interface TabDef {
   id: SettingsTab;
@@ -20,6 +21,7 @@ const TABS: TabDef[] = [
   { id: "audio", label: t("Audio output"), mount: mountAudioDevices },
   { id: "scrobbling", label: t("Scrobbling"), mount: mountScrobbleSettings },
   { id: "youtube", label: t("YouTube"), mount: mountYouTubeSettings },
+  { id: "data", label: t("Data"), mount: mountDataSettings },
 ];
 
 let panel: HTMLDivElement | null = null;
@@ -70,6 +72,17 @@ function createWindow() {
   tabs.className = "gr-tabs";
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", t("Settings"));
+  tabs.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    // The arrows also seek in the player.
+    e.stopPropagation();
+    const at = TABS.findIndex((x) => x.id === current);
+    const next = TABS[(at + step + TABS.length) % TABS.length]!.id;
+    selectTab(next);
+    panel?.querySelector<HTMLElement>(`#settings-tab-${next}`)?.focus();
+  });
   win.body.appendChild(tabs);
 
   for (const tab of TABS) {

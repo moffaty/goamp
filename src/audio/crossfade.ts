@@ -130,6 +130,8 @@ export function initCrossfade(webamp: unknown, storage: Pick<Storage, 'getItem'>
     audio.addEventListener('playing', () => {
       clearTimeout(giveUp)
       if (tail !== mine) return
+      // Next was pressed while the tail was loading: that was the change.
+      if (store.getState().playlist.currentTrack !== id) return dropTail()
       const now = ctx.currentTime
       const left = Math.max(0.5, Math.min(secs, duration - audio.currentTime))
       gain.gain.setValueAtTime(1, now)

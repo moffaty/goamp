@@ -1,5 +1,5 @@
 use rusqlite::Connection;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -25,11 +25,86 @@ impl Db {
 
 pub fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let db_path = db_path(app);
-    let conn = Connection::open(&db_path)?;
-    migrate(&conn)?;
+    let conn = match open(&db_path) {
+        Ok(conn) => conn,
+        Err(e) => open_after_asking(&db_path, e)?,
+    };
     app.manage(Db(Mutex::new(conn)));
     eprintln!("[GOAMP] SQLite initialized at {}", db_path.display());
     Ok(())
+}
+
+fn open(path: &Path) -> Result<Connection, rusqlite::Error> {
+    let conn = Connection::open(path)?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+/// The file itself is broken, as apart from a full disk or a lock.
+fn is_damaged(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+    )
+}
+
+/// Puts the broken file aside, never away, and starts an empty one.
+fn start_anew(path: &Path) -> Result<Connection, Box<dyn std::error::Error>> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    for tail in ["", "-wal", "-shm"] {
+        let from = PathBuf::from(format!("{}{tail}", path.display()));
+        if from.exists() {
+            std::fs::rename(&from, format!("{}.damaged-{stamp}{tail}", path.display()))?;
+        }
+    }
+    Ok(open(path)?)
+}
+
+/// Says why the player cannot start instead of just not appearing. The page
+/// with the user's language is not up yet, so both languages are shown.
+#[cfg(desktop)]
+fn open_after_asking(
+    path: &Path,
+    e: rusqlite::Error,
+) -> Result<Connection, Box<dyn std::error::Error>> {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+    let damaged = is_damaged(&e);
+    let (ru, en) = if damaged {
+        (
+            "Файл с плейлистами и историей повреждён. Начать с пустого? Старый файл останется рядом.",
+            "The file with your playlists and history is damaged. Start with an empty one? The old file stays next to it.",
+        )
+    } else {
+        (
+            "GOAMP не может открыть файл с плейлистами и историей. Проверьте место на диске и доступ к папке, затем запустите GOAMP снова.",
+            "GOAMP cannot open the file with your playlists and history. Check the disk space and access to the folder, then start GOAMP again.",
+        )
+    };
+    let answer = MessageDialog::new()
+        .set_level(MessageLevel::Error)
+        .set_title("GOAMP")
+        .set_description(format!("{ru}\n\n{en}\n\n{}\n{e}", path.display()))
+        .set_buttons(if damaged {
+            MessageButtons::YesNo
+        } else {
+            MessageButtons::Ok
+        })
+        .show();
+    if damaged && answer == MessageDialogResult::Yes {
+        return start_anew(path);
+    }
+    std::process::exit(1);
+}
+
+#[cfg(not(desktop))]
+fn open_after_asking(
+    path: &Path,
+    e: rusqlite::Error,
+) -> Result<Connection, Box<dyn std::error::Error>> {
+    if is_damaged(&e) {
+        return start_anew(path);
+    }
+    Err(e.into())
 }
 
 fn db_path(app: &tauri::App) -> PathBuf {
@@ -47,6 +122,24 @@ pub fn test_db() -> Db {
     let conn = Connection::open_in_memory().unwrap();
     migrate(&conn).unwrap();
     Db(Mutex::new(conn))
+}
+
+/// Adds a column unless it is there; says whether it did.
+fn add_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    kind: &str,
+) -> Result<bool, rusqlite::Error> {
+    let there: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        [table, column],
+        |r| r.get(0),
+    )?;
+    if !there {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
+    }
+    Ok(!there)
 }
 
 fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -119,19 +212,16 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
         ",
     )?;
 
-    // Migration: add metadata columns to playlist_tracks (safe to run multiple times)
-    let has_album: bool = conn
-        .prepare("SELECT album FROM playlist_tracks LIMIT 0")
-        .is_ok();
-    if !has_album {
-        conn.execute_batch(
-            "
-            ALTER TABLE playlist_tracks ADD COLUMN album TEXT NOT NULL DEFAULT '';
-            ALTER TABLE playlist_tracks ADD COLUMN original_title TEXT NOT NULL DEFAULT '';
-            ALTER TABLE playlist_tracks ADD COLUMN original_artist TEXT NOT NULL DEFAULT '';
-            ALTER TABLE playlist_tracks ADD COLUMN cover TEXT NOT NULL DEFAULT '';
-            ",
-        )?;
+    // Migration: metadata columns, each on its own: an update that was cut off
+    // may have added only some of them.
+    for column in [
+        "album",
+        "original_title",
+        "original_artist",
+        "cover",
+        "genre",
+    ] {
+        add_column(conn, "playlist_tracks", column, "TEXT NOT NULL DEFAULT ''")?;
     }
 
     // Migration: radio tables
@@ -151,16 +241,6 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
         );
         ",
     )?;
-
-    // Migration: add genre column
-    let has_genre: bool = conn
-        .prepare("SELECT genre FROM playlist_tracks LIMIT 0")
-        .is_ok();
-    if !has_genre {
-        conn.execute_batch(
-            "ALTER TABLE playlist_tracks ADD COLUMN genre TEXT NOT NULL DEFAULT '';",
-        )?;
-    }
 
     // Migration: track identity & recommendation tables
     conn.execute_batch(
@@ -295,13 +375,14 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     )?;
 
     // Migration: add seed_tags to mood_channels (safe — only if column missing)
-    let has_seed_tags = conn
-        .prepare("SELECT seed_tags FROM mood_channels LIMIT 0")
-        .is_ok();
-    if !has_seed_tags {
+    if add_column(
+        conn,
+        "mood_channels",
+        "seed_tags",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )? {
         conn.execute_batch(
-            "ALTER TABLE mood_channels ADD COLUMN seed_tags TEXT NOT NULL DEFAULT '[]';
-             UPDATE mood_channels SET seed_tags = '[\"chill\",\"ambient\",\"acoustic\",\"sleep\",\"relaxing\",\"meditation\"]' WHERE id = 'calm';
+            "UPDATE mood_channels SET seed_tags = '[\"chill\",\"ambient\",\"acoustic\",\"sleep\",\"relaxing\",\"meditation\"]' WHERE id = 'calm';
              UPDATE mood_channels SET seed_tags = '[\"energetic\",\"workout\",\"upbeat\",\"dance\",\"hype\",\"party\"]' WHERE id = 'energetic';
              UPDATE mood_channels SET seed_tags = '[\"focus\",\"concentration\",\"study\",\"instrumental\"]' WHERE id = 'focus';
              UPDATE mood_channels SET seed_tags = '[\"obscure\",\"underground\",\"experimental\",\"rare\"]' WHERE id = 'discovery';",
@@ -309,12 +390,7 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     }
 
     // Migration: add source_mood to listen_history (safe — only if column missing)
-    let has_source_mood = conn
-        .prepare("SELECT source_mood FROM listen_history LIMIT 0")
-        .is_ok();
-    if !has_source_mood {
-        conn.execute_batch("ALTER TABLE listen_history ADD COLUMN source_mood TEXT NULL;")?;
-    }
+    add_column(conn, "listen_history", "source_mood", "TEXT NULL")?;
 
     // Migration: aggregation tables
     conn.execute_batch(
@@ -840,5 +916,51 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 0);
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    fn folder() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("goamp-db-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_update_that_was_cut_off_is_finished() {
+        let dir = folder();
+        let path = dir.join("goamp.db");
+        let conn = open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE playlist_tracks DROP COLUMN cover;
+             ALTER TABLE playlist_tracks DROP COLUMN genre;",
+        )
+        .unwrap();
+        drop(conn);
+        let conn = open(&path).unwrap();
+        assert!(conn
+            .prepare("SELECT album, cover, genre FROM playlist_tracks")
+            .is_ok());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_damaged_file_is_put_aside_and_kept() {
+        let dir = folder();
+        let path = dir.join("goamp.db");
+        std::fs::write(&path, vec![7u8; 4096]).unwrap();
+        let e = open(&path).unwrap_err();
+        assert!(is_damaged(&e), "{e}");
+        assert!(start_anew(&path).is_ok());
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().any(|f| {
+            f.file_name().to_string_lossy().contains(".damaged-")
+                && std::fs::read(f.path()).unwrap() == vec![7u8; 4096]
+        });
+        assert!(kept);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

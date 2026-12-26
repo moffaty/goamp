@@ -53,6 +53,8 @@ try {
       },
     ],
     __butterchurnOptions: getButterchurnOptions(),
+    // Winamp's own keys: Z X C V B, S, R and the arrows.
+    enableHotkeys: true,
   } as any)
   applyEqLayout(webamp, eqOpen)
   initHintTrack(webamp)
