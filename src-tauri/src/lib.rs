@@ -31,6 +31,7 @@ mod node;
 mod node_addr;
 #[cfg(desktop)]
 mod node_client;
+mod p2p_consent;
 mod playlist_import;
 mod radio;
 mod recommend;

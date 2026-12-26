@@ -35,6 +35,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
           <span class="gr-hint">${t("Which features are used and which errors happen. Never what you play or search for")}</span>
         </span>
       </label>
+      <span class="gr-hint">${t("While both P2P boxes are off, GOAMP does not look for other users or answer them")}</span>
     </section>
     <span id="if-share-msg" class="gr-msg" role="status"></span>
     <section class="gr-section">

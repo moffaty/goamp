@@ -24,6 +24,7 @@ node-sidecar-win: ## Cross-compile goamp-node sidecar for Windows (GOOS=windows)
 
 test-node: ## Run all goamp-node Go tests
 	cd goamp-node && go test ./... -timeout 120s
+	bash scripts/e2e-node.sh
 
 # ─── P2P / Network Tests ──────────────────────────────────────
 

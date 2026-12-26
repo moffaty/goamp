@@ -61,7 +61,7 @@ fn run(app: AppHandle) {
                 Ok((mut ws, _)) => {
                     eprintln!("[node_client] WS connected to node");
                     // The node starts closed; tell it what the user chose.
-                    crate::commands::youtube::push_sharing(&app2).await;
+                    crate::p2p_consent::push(&app2).await;
                     while let Some(Ok(msg)) = ws.next().await {
                         if let Message::Text(text) = msg {
                             handle_ws_message(&app2, &text).await;
