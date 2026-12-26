@@ -4,6 +4,7 @@ use tauri::{Listener, Manager};
 pub mod account;
 mod aggregator;
 mod asset_protocol;
+mod audio_cache;
 mod audio_protocol;
 mod charts;
 mod commands;
@@ -156,6 +157,8 @@ pub fn run() {
             commands::youtube::set_seed_enabled,
             commands::youtube::get_seed_enabled,
             commands::youtube::extract_audio,
+            audio_cache::audio_cache_size,
+            audio_cache::audio_cache_clear,
             commands::youtube::extract_audio_url,
             commands::youtube::extract_audio_stream_url,
             commands::youtube::get_chapters,
@@ -275,9 +278,12 @@ pub fn run() {
             sponsorblock::get_skip_segments,
             #[cfg(desktop)]
             node::node_stop,
+            #[cfg(desktop)]
+            node::node_start,
         ]))
         .setup(|app| {
-            db::init(app).expect("failed to initialize database");
+            db::init(app)?;
+            audio_cache::tidy_at_start(app.handle());
 
             // Spawn the GOAMP P2P node sidecar (desktop only)
             #[cfg(desktop)]

@@ -45,6 +45,8 @@ export interface ImportResult {
   missing: ImportedTrack[]
   /** Tracks the service showed, when that may not be all of them; otherwise 0. */
   shown: number
+  /** Of the missing: how many could not be looked up at all. */
+  failed: number
 }
 
 type Entry = { track: ImportedTrack; found: Found | null }
@@ -55,6 +57,8 @@ export async function findAll(
   onProgress: (p: ImportProgress) => void,
   find: (track: Wanted) => Promise<Found | null> = findTrack,
   onFound: (index: number, found: Found) => Promise<void> = async () => {},
+  /** Counts lookups that failed, as apart from songs that are not there. */
+  stats = { failed: 0 },
 ): Promise<Array<Found | null>> {
   const found: Array<Found | null> = new Array(tracks.length).fill(null)
   let next = 0
@@ -72,6 +76,7 @@ export async function findAll(
         }
       } catch (e) {
         failed = e
+        stats.failed++
         logError(e, 'import.search')
       }
       onProgress({ done: ++done, total: tracks.length })
@@ -95,12 +100,13 @@ export async function importExternalPlaylist(
   const fetchList = deps.fetchList ?? ((u) => invoke<ImportedPlaylist>('external_playlist', { url: u }))
   const save = deps.save ?? savePlaylist
   const list = await fetchList(url)
-  const found = await findAll(list.tracks, onProgress, deps.find)
+  const stats = { failed: 0 }
+  const found = await findAll(list.tracks, onProgress, deps.find, undefined, stats)
   const added = found.filter(Boolean).length
   const service = { spotify: 'Spotify', yandex: t('Yandex Music'), vk: 'VK' }[list.service]
   const name = `${list.name} (${service})`
   if (added) await save(name, list.tracks.map((track, i) => ({ track, found: found[i] ?? null })))
-  return { name, added, missing: list.tracks.filter((_, i) => !found[i]), shown: list.partial ? list.tracks.length : 0 }
+  return { name, added, missing: list.tracks.filter((_, i) => !found[i]), shown: list.partial ? list.tracks.length : 0, failed: stats.failed }
 }
 
 async function savePlaylist(name: string, tracks: Entry[]): Promise<void> {

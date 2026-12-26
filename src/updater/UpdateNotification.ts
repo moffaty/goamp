@@ -119,6 +119,8 @@ async function install(update: Update): Promise<void> {
     await relaunch();
   } catch (e) {
     installing = false;
+    // The old version goes on, with its P2P part.
+    void invoke("node_start").catch(() => {});
     if (installBtn) installBtn.disabled = false;
     if (laterBtn) laterBtn.disabled = false;
     setText(t("Update failed: {v}", { v: errorText(e) }), "error");

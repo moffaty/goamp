@@ -38,7 +38,7 @@ struct YtDlpThumb {
     url: Option<String>,
 }
 
-fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
+pub(crate) fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let base = app
         .path()
         .app_cache_dir()
@@ -300,6 +300,11 @@ fn infer_source(url: &str) -> &'static str {
     }
 }
 
+/// The cover's address comes from the site behind a link: only the web is taken.
+fn is_web_address(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 /// Parse one yt-dlp `--dump-json` line into a YoutubeResult, or None if unusable
 /// (missing id, or a SoundCloud ≤31s preview). Pure — unit-testable without yt-dlp.
 fn parse_entry(line: &str, src: &str) -> Option<YoutubeResult> {
@@ -331,6 +336,7 @@ fn parse_entry(line: &str, src: &str) -> Option<YoutubeResult> {
                 .and_then(|t| t.into_iter().last())
                 .and_then(|t| t.url)
         })
+        .filter(|u| is_web_address(u))
         .unwrap_or_default();
 
     let webpage_url = entry.webpage_url.unwrap_or_default();
@@ -512,10 +518,17 @@ pub fn get_seed_enabled<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<b
     Ok(parse_seed_enabled(db.get_setting(SEED_ENABLED_SETTING)))
 }
 
-/// Best-effort peer fetch: if a peer serves `cid`, write the bytes to
-/// `dest_base.opus` and return that path; else None. A short timeout keeps
-/// playback from ever stalling on the node.
-async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
+/// Best-effort peer fetch: if a peer serves `cid`, put the file into the cache
+/// and return its path; else None. Only for those who share: the lookup tells
+/// peers what is played. A short timeout keeps playback from ever stalling.
+async fn node_fetch<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    cid: &str,
+    dest_base: &std::path::Path,
+) -> Option<String> {
+    if !seed_enabled(app) {
+        return None;
+    }
     let resp = crate::http::CLIENT
         .get(format!("{}/content", crate::node_addr::base()))
         .query(&[("id", cid)])
@@ -527,13 +540,38 @@ async fn node_fetch(cid: &str, dest_base: &std::path::Path) -> Option<String> {
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
+    let ext = audio_ext(&bytes)?;
     let work = WorkDir::new(dest_base.parent()?).ok()?;
-    let file = work.0.join("track.opus");
+    let file = work.0.join(format!("track.{ext}"));
     fs::write(&file, &bytes).ok()?;
     publish(&file, dest_base).ok()
+}
+
+/// The format of what a peer sent, or None when it is not music at all.
+fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
+    use lofty::file::{AudioFile, FileType};
+    // WebM, which lofty does not read, is what YouTube mostly gives.
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Some("webm");
+    }
+    let file = lofty::probe::Probe::new(std::io::Cursor::new(bytes))
+        .guess_file_type()
+        .ok()?
+        .read()
+        .ok()?;
+    if file.properties().duration().is_zero() {
+        return None;
+    }
+    use lofty::file::TaggedFileExt;
+    match file.file_type() {
+        FileType::Mpeg => Some("mp3"),
+        FileType::Mp4 => Some("m4a"),
+        FileType::Opus => Some("opus"),
+        FileType::Vorbis => Some("ogg"),
+        FileType::Wav => Some("wav"),
+        FileType::Aac => Some("aac"),
+        _ => None,
+    }
 }
 
 /// Download a track's audio to the OS Downloads folder as `Artist - Title.ext`.
@@ -561,7 +599,7 @@ pub async fn download_track<R: tauri::Runtime>(
 
     let stem = sanitize_filename(&artist, &title);
     let base = dir.join(&stem);
-    let out_arg = format!("{}.%(ext)s", base.display());
+    let out_arg = output_template(&base);
 
     // Primary: tagged mp3 (needs ffmpeg). Fallback: raw bestaudio.
     let mut args: Vec<String> = cookies_args(&app);
@@ -621,7 +659,7 @@ pub async fn download_track<R: tauri::Runtime>(
 /// can't embed them) so the Downloads folder gets only the audio file.
 fn sweep_sidecar_images(base: &std::path::Path) {
     for ext in &["jpg", "jpeg", "png", "webp"] {
-        let _ = fs::remove_file(base.with_extension(ext));
+        let _ = fs::remove_file(with_ext(base, ext));
     }
 }
 
@@ -634,16 +672,17 @@ pub async fn extract_audio_url<R: tauri::Runtime>(
     // Use URL hash as filename
     let base = cache_dir(&app).join(format!("{:x}", fnv_hash(&url)));
     if let Some(path) = find_cached_file(&base) {
+        crate::audio_cache::used_now(&path);
         return Ok(path);
     }
     // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&content_id("soundcloud", &url), &base).await {
+    if let Some(p) = node_fetch(&app, &content_id("soundcloud", &url), &base).await {
         return Ok(p);
     }
     download_to_cache(&app, url, &base, &[]).await
 }
 
-fn fnv_hash(input: &str) -> u64 {
+pub(crate) fn fnv_hash(input: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for byte in input.as_bytes() {
         hash ^= *byte as u64;
@@ -652,13 +691,26 @@ fn fnv_hash(input: &str) -> u64 {
     hash
 }
 
+/// `base.ext`. Not `Path::with_extension`: it would cut "Vol. 2" at the dot.
+fn with_ext(base: &std::path::Path, ext: &str) -> PathBuf {
+    let mut name = base.as_os_str().to_os_string();
+    name.push(".");
+    name.push(ext);
+    PathBuf::from(name)
+}
+
+/// The `-o` of yt-dlp for `base`. A percent sign in a title is not a field.
+fn output_template(base: &std::path::Path) -> String {
+    format!("{}.%(ext)s", base.to_string_lossy().replace('%', "%%"))
+}
+
 /// Formats a cached track may be in, in the order they are looked for.
 const CACHED_EXTS: [&str; 8] = ["opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "mp4"];
 
 fn find_cached_file(base: &std::path::Path) -> Option<String> {
     CACHED_EXTS
         .iter()
-        .map(|ext| base.with_extension(ext))
+        .map(|ext| with_ext(base, ext))
         .find(|p| p.exists())
         .map(|p| p.to_string_lossy().to_string())
 }
@@ -679,7 +731,7 @@ fn publish(finished: &std::path::Path, base: &std::path::Path) -> Result<String,
         .extension()
         .and_then(|e| e.to_str())
         .ok_or("downloaded file has no extension")?;
-    let dest = base.with_extension(ext);
+    let dest = with_ext(base, ext);
     fs::rename(finished, &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().to_string())
 }
@@ -720,7 +772,7 @@ async fn download_to_cache<R: tauri::Runtime>(
         "-f".to_string(),
         "bestaudio/best".to_string(),
         "-o".to_string(),
-        format!("{}.%(ext)s", track.display()),
+        output_template(&track),
         "--no-warnings".to_string(),
     ]);
     args.extend(extra.iter().map(|a| a.to_string()));
@@ -741,10 +793,11 @@ pub async fn extract_audio<R: tauri::Runtime>(
 ) -> Result<String, String> {
     let base = cache_dir(&app).join(&video_id);
     if let Some(path) = find_cached_file(&base) {
+        crate::audio_cache::used_now(&path);
         return Ok(path);
     }
     // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&content_id("youtube", &video_id), &base).await {
+    if let Some(p) = node_fetch(&app, &content_id("youtube", &video_id), &base).await {
         return Ok(p);
     }
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
@@ -972,6 +1025,7 @@ pub async fn youtube_get_playlist<R: tauri::Runtime>(
                         .and_then(|t| t.into_iter().last())
                         .and_then(|t| t.url)
                 })
+                .filter(|u| is_web_address(u))
                 .unwrap_or_default();
             let webpage_url = entry.webpage_url.unwrap_or_default();
             let genre = entry
@@ -1097,6 +1151,40 @@ mod tests {
         assert_eq!(sanitize_filename("", ""), "track");
         // Only-illegal input collapses to the fallback, never empty.
         assert_eq!(sanitize_filename("///", "***"), "track");
+    }
+
+    #[test]
+    fn a_title_with_dots_and_percents_keeps_its_name() {
+        let dir = std::env::temp_dir().join(format!("goamp-dots-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("Band - 100% Live Vol. 2");
+        let file = dir.join("Band - 100% Live Vol. 2.mp3");
+        fs::write(&file, b"x").unwrap();
+        assert_eq!(
+            find_cached_file(&base),
+            Some(file.to_string_lossy().into_owned())
+        );
+        assert!(output_template(&base).ends_with("Band - 100%% Live Vol. 2.%(ext)s"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn covers_come_from_the_web_only() {
+        let bad = r#"{"id":"a","title":"T","thumbnail":"x\" onerror=\"alert(1)"}"#;
+        assert_eq!(parse_entry(bad, "youtube").unwrap().thumbnail, "");
+        let good = r#"{"id":"a","title":"T","thumbnail":"https://i.example/a.jpg"}"#;
+        assert_eq!(
+            parse_entry(good, "youtube").unwrap().thumbnail,
+            "https://i.example/a.jpg"
+        );
+    }
+
+    #[test]
+    fn a_peer_must_send_music() {
+        let mp3 = include_bytes!("../../../e2e/fixtures/tone.mp3");
+        assert_eq!(audio_ext(mp3), Some("mp3"));
+        assert_eq!(audio_ext(b"<html>not music</html>"), None);
+        assert_eq!(audio_ext(b""), None);
     }
 
     #[test]

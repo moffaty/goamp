@@ -58,6 +58,12 @@ Alpha builds are not code-signed yet, so the OS will warn on first launch:
 | `Ctrl+G` | Genres |
 | `Ctrl+E` | Recommendations |
 | `Ctrl+P` | Playlists |
+| `J` | Find a track in the queue |
+| `Space` | Play or pause |
+| `Z` `X` `C` `V` `B` | Previous, play, pause, stop, next |
+| Arrows | Seek 5 s, volume |
+| `S` / `R` | Shuffle / repeat |
+| `L` / `D` / `N` | Like the playing track (adds it to Liked songs) / not for me / no opinion |
 | `Ctrl+B` | Library: music folders on disk |
 | `Ctrl+O` | Open folder |
 | `Ctrl+Shift+O` | Open files |

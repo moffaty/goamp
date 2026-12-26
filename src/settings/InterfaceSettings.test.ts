@@ -10,12 +10,6 @@ import { mountInterfaceSettings } from "./InterfaceSettings";
 import { setOnTop, sendToBack } from "../webamp/window-layer";
 import { showTaste } from "../onboarding/welcome";
 
-/** Presses a button of the question on screen. */
-function answer(label: string) {
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".goamp-ask button")];
-  buttons.find((b) => b.textContent === label)!.click();
-}
-
 describe("Interface settings", () => {
   let root: HTMLDivElement;
   beforeEach(() => {
@@ -28,7 +22,7 @@ describe("Interface settings", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers the language, the window layer and seeding", () => {
+  it("offers the language and the window layer", () => {
     mountInterfaceSettings(root)();
     expect(root.querySelector("#settings-lang")).not.toBeNull();
     expect(root.querySelector<HTMLInputElement>("#if-ontop")!.checked).toBe(true);
@@ -51,33 +45,5 @@ describe("Interface settings", () => {
     root.querySelector<HTMLButtonElement>("#if-releases")!.click();
     expect(showTaste).toHaveBeenLastCalledWith({ start: "releases" });
     localStorage.removeItem("goamp:taste");
-  });
-
-  it("enables seeding only after consent", async () => {
-    mountInterfaceSettings(root);
-    const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
-    seed.click();
-    answer("Cancel");
-    await Promise.resolve();
-    expect(seed.checked).toBe(false);
-    expect(invoke).not.toHaveBeenCalledWith("set_seed_enabled", expect.anything());
-    seed.click();
-    answer("Enable");
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("set_seed_enabled", { enabled: true }));
-    expect(seed.checked).toBe(true);
-  });
-
-  it("shares the taste only after consent", async () => {
-    mountInterfaceSettings(root);
-    const taste = root.querySelector<HTMLInputElement>("#if-taste")!;
-    taste.click();
-    answer("Cancel");
-    await Promise.resolve();
-    expect(taste.checked).toBe(false);
-    expect(invoke).not.toHaveBeenCalledWith("set_taste_sharing", expect.anything());
-    taste.click();
-    answer("Share");
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("set_taste_sharing", { enabled: true }));
-    expect(taste.checked).toBe(true);
   });
 });

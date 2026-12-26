@@ -4,6 +4,7 @@ import { playNext, playNow as playInQueue } from "../player/play-next";
 import { trackNames } from "../player/track-names";
 import { isExternalPlaylist } from "./external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
+import { listKeys } from "../lib/list-keys";
 import {
   searchYoutube,
   extractAudio,
@@ -41,12 +42,27 @@ function skinVars(): ReturnType<typeof getSkinColors> {
 import type Webamp from "webamp";
 import { t } from "../i18n";
 import { askText } from "../webamp/ask";
+import { retroIcon } from "../webamp/retro";
 
 let overlay: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
 let allResults: YoutubeResult[] = [];
 let currentQuery = "";
 let currentSource: SearchSource = "youtube";
+/** Grows with every search, tab change and closing: an answer to an older one is dropped. */
+let turn = 0;
+/** The results are the tracks of a pasted link: all of them are here, and they can be queued together. */
+let fromLink = false;
+const FROM_LINK_KEY = "goamp_yt_from_link";
+/** A track is being started: a double click must not start it twice. */
+let starting = false;
+
+function keepResults(items: YoutubeResult[], link: boolean) {
+  allResults = items;
+  fromLink = link;
+  localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
+  localStorage.setItem(FROM_LINK_KEY, link ? "1" : "0");
+}
 const PAGE_SIZE = 20;
 
 export function initSearchOverlay(webamp: Webamp) {
@@ -92,6 +108,7 @@ function searchHint(): string {
 
 function openOverlay() {
   if (overlay) return;
+  starting = false;
 
   const c = skinVars();
 
@@ -115,8 +132,8 @@ function openOverlay() {
   win.body.innerHTML = `
     <div class="yt-search-container">
       <div class="yt-source-tabs" style="border-color:${c.fg}">
-        <div class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">${t("YouTube")}</div>
-        <div class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">${t("SoundCloud")}</div>
+        <button type="button" class="yt-source-tab${currentSource === "youtube" ? " yt-source-active" : ""}" data-source="youtube" style="color:${currentSource === "youtube" ? c.accent : c.text}">${t("YouTube")}</button>
+        <button type="button" class="yt-source-tab${currentSource === "soundcloud" ? " yt-source-active" : ""}" data-source="soundcloud" style="color:${currentSource === "soundcloud" ? c.accent : c.text}">${t("SoundCloud")}</button>
       </div>
       <div class="yt-search-header" style="border-color:${c.fg}">
         <div class="yt-search-icon">
@@ -156,6 +173,7 @@ function openOverlay() {
       const inp = document.getElementById("yt-search-input") as HTMLInputElement;
       if (inp) inp.placeholder = searchHint();
       // Clear results on source switch
+      turn++;
       allResults = [];
       const results = document.getElementById("yt-search-results");
       if (results) results.innerHTML = "";
@@ -180,12 +198,16 @@ function openOverlay() {
         const resultsContainer = document.getElementById("yt-search-results");
         const statusEl = document.getElementById("yt-search-status");
         if (resultsContainer && items.length > 0) {
+          fromLink = localStorage.getItem(FROM_LINK_KEY) === "1";
           renderResults(items, resultsContainer);
-          if (statusEl) statusEl.textContent = t("From your last search: {n}", { n: items.length });
+          if (statusEl && !fromLink) statusEl.textContent = t("From your last search: {n}", { n: items.length });
         }
       } catch {}
     }
   }
+
+  if (!lastQuery) showRecent();
+  input.addEventListener("input", () => { if (!input.value.trim()) showRecent(); });
 
   input.focus();
   input.select();
@@ -200,6 +222,7 @@ function openOverlay() {
 }
 
 function closeOverlay() {
+  turn++;
   hideSuggestions();
   if (overlay) {
     overlay.classList.add("yt-closing");
@@ -224,10 +247,76 @@ function formatTotal(secs: number): string {
   return h ? t("{h} h {m} min", { h, m }) : t("{m} min", { m });
 }
 
+const RECENT_KEY = "goamp:recent-searches";
+const RECENT_MAX = 8;
+
+function recentSearches(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Kept on this computer only. Links are not searches to come back to. */
+function rememberSearch(query: string) {
+  if (/^https?:/i.test(query)) return;
+  const rest = recentSearches().filter((x) => x.toLowerCase() !== query.toLowerCase());
+  localStorage.setItem(RECENT_KEY, JSON.stringify([query, ...rest].slice(0, RECENT_MAX)));
+}
+
+/** With nothing typed the window offers what was looked for before. */
+function showRecent() {
+  const results = document.getElementById("yt-search-results");
+  if (!results) return;
+  turn++;
+  document.getElementById("yt-pagination")?.remove();
+  allResults = [];
+  results.replaceChildren();
+  setTone(document.getElementById("yt-search-status"), `${t("Press Enter to search")} \u2022 ${t("Esc to close")}`);
+  const recent = recentSearches();
+  if (!recent.length) return;
+  const box = document.createElement("div");
+  box.id = "yt-recent";
+  box.className = "gr-section";
+  box.style.padding = "8px";
+  const title = document.createElement("span");
+  title.className = "gr-section-title";
+  title.textContent = t("Recent searches");
+  const chips = document.createElement("div");
+  chips.className = "gr-chips";
+  for (const q of recent) {
+    const b = document.createElement("button");
+    b.className = "gr-btn gr-btn--sm";
+    b.textContent = q;
+    b.addEventListener("click", () => {
+      const input = document.getElementById("yt-search-input") as HTMLInputElement | null;
+      if (input) input.value = q;
+      void doSearch(q);
+    });
+    chips.appendChild(b);
+  }
+  const clear = document.createElement("button");
+  clear.className = "gr-btn gr-btn--sm";
+  clear.id = "yt-recent-clear";
+  clear.textContent = t("Clear history");
+  clear.style.alignSelf = "flex-start";
+  clear.addEventListener("click", () => {
+    localStorage.removeItem(RECENT_KEY);
+    localStorage.removeItem("goamp_yt_last_query");
+    localStorage.removeItem("goamp_yt_last_results");
+    showRecent();
+  });
+  box.append(title, chips, clear);
+  results.appendChild(box);
+}
+
 async function doSearch(query: string) {
   if (!query.trim()) return;
   currentQuery = query.trim();
   localStorage.setItem("goamp_yt_last_query", currentQuery);
+  rememberSearch(currentQuery);
 
   const status = document.getElementById("yt-search-status");
   const results = document.getElementById("yt-search-results");
@@ -245,39 +334,41 @@ async function doSearch(query: string) {
   status.innerHTML = `<span class="yt-loading">${t("Searching")}</span>`;
   results.innerHTML = "";
   allResults = [];
+  const mine = ++turn;
 
   try {
     const items = await searchYoutube(currentQuery, PAGE_SIZE, currentSource);
-    allResults = items;
-    localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
+    if (mine !== turn) return;
+    keepResults(items, false);
     track("youtube_search", {
       results: items.length,
       source: currentSource,
     });
     showPage(results, 0, "none");
   } catch (e) {
+    if (mine !== turn) return;
     status.textContent = "";
     showLoadError(results, { what: t("Search failed"), error: e, context: "youtube_search", retry: () => void doSearch(query) });
   }
 }
 
 /** A Spotify, Yandex Music or VK link: its tracks become a GOAMP playlist. */
-let linkImport = false;
 async function doPlaylistLink(url: string, status: HTMLElement, results: HTMLElement) {
-  // A second Enter would make a second playlist.
-  if (linkImport) {
+  const { importByLink, importProgress } = await import("./import-link");
+  // A second Enter must not take the window from the import it shows.
+  if (importProgress() !== null) {
     showStatus(t("Another playlist is still being imported. Open this link when it is done"));
     return;
   }
-  linkImport = true;
+  const mine = ++turn;
   setTone(status, "");
   results.innerHTML = "";
   allResults = [];
   document.getElementById("yt-pagination")?.remove();
   try {
     // Loaded here: the Playlists window is not needed for a search.
-    const { importByLink } = await import("./import-link");
-    const r = await importByLink(url, (text) => setTone(status, text));
+    const r = await importByLink(url, (text) => { if (mine === turn) setTone(status, text); }, () => mine === turn);
+    if (mine !== turn) return;
     setTone(status, r.message, r.playlistId ? "ok" : "error");
     track("playlist_import", { source: "link" });
     if (!r.playlistId) return;
@@ -293,10 +384,9 @@ async function doPlaylistLink(url: string, status: HTMLElement, results: HTMLEle
     });
     results.replaceChildren(open);
   } catch (e) {
+    if (mine !== turn) return;
     status.textContent = "";
     showLoadError(results, { what: t("Could not open the link"), error: e, context: "playlist_link", retry: () => void doSearch(url) });
-  } finally {
-    linkImport = false;
   }
 }
 
@@ -305,15 +395,16 @@ async function doImport(url: string, status: HTMLElement, results: HTMLElement) 
   status.innerHTML = `<span class="yt-loading">${t("Loading link")}</span>`;
   results.innerHTML = "";
   allResults = [];
+  const mine = ++turn;
 
   try {
     const items = await importPlaylist(url);
-    allResults = items;
-    localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
+    if (mine !== turn) return;
+    keepResults(items, true);
     track("playlist_import", { source: items[0]?.source ?? "unknown", tracks: items.length });
     showPage(results, 0, "none");
-    renderImportSummary(items, status);
   } catch (e) {
+    if (mine !== turn) return;
     status.textContent = "";
     showLoadError(results, { what: t("Could not open the link"), error: e, context: "playlist_import", retry: () => void doSearch(url) });
   }
@@ -324,9 +415,10 @@ function renderImportSummary(items: YoutubeResult[], status: HTMLElement) {
   const total = items.reduce((s, i) => s + (i.duration || 0), 0);
   status.textContent = `${t("Tracks: {n}", { n: items.length })} • ${formatTotal(total)} • `;
 
-  const queueAllBtn = document.createElement("span");
+  const queueAllBtn = document.createElement("button");
+  queueAllBtn.id = "yt-queue-all";
+  queueAllBtn.className = "gr-btn gr-btn--sm";
   queueAllBtn.textContent = t("Queue all");
-  queueAllBtn.style.cssText = "cursor:pointer;text-decoration:underline;";
   queueAllBtn.addEventListener("click", () => queueAll(items, status));
   status.appendChild(queueAllBtn);
 }
@@ -363,23 +455,24 @@ async function queueAll(items: YoutubeResult[], status: HTMLElement) {
   else setTone(status, added);
 }
 
-async function ensureResultsForPage(page: number): Promise<boolean> {
+async function ensureResultsForPage(page: number): Promise<"ok" | "end" | "failed"> {
   const needed = (page + 1) * PAGE_SIZE;
-  if (allResults.length >= needed) return true;
+  if (allResults.length >= needed) return "ok";
+  const mine = turn;
 
   const status = document.getElementById("yt-search-status");
   if (status) status.innerHTML = `<span class="yt-loading">${t("Loading")}</span>`;
 
   try {
     const items = await searchYoutube(currentQuery, needed, currentSource);
-    if (items.length <= allResults.length) return false; // no more results
-    allResults = items;
-    localStorage.setItem("goamp_yt_last_results", JSON.stringify(items));
-    return true;
+    if (mine !== turn) return "failed";
+    if (items.length <= allResults.length) return "end";
+    keepResults(items, false);
+    return "ok";
   } catch (e) {
-    setTone(status, errorText(e), "error");
+    if (mine === turn) setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_load_page" });
-    return false;
+    return "failed";
   }
 }
 
@@ -388,7 +481,7 @@ function showPage(container: HTMLElement, page: number, direction: "left" | "rig
   const start = page * PAGE_SIZE;
   const pageItems = allResults.slice(start, start + PAGE_SIZE);
   const totalPages = Math.ceil(allResults.length / PAGE_SIZE);
-  const hasMore = allResults.length >= (page + 1) * PAGE_SIZE; // might have next
+  const hasMore = !fromLink && allResults.length >= (page + 1) * PAGE_SIZE; // might have next
 
 
   // Animate out old content
@@ -411,6 +504,7 @@ function showPage(container: HTMLElement, page: number, direction: "left" | "rig
     status.textContent = allResults.length === 0
       ? t("Nothing found. Try other words")
       : `${t("Found: {n}", { n: allResults.length })}${pageInfo}`;
+    if (fromLink && allResults.length) renderImportSummary(allResults, status);
   }
 
   // Update pagination controls
@@ -431,7 +525,7 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
 
   // Prev button
   if (page > 0) {
-    const prev = document.createElement("div");
+    const prev = document.createElement("button");
     prev.className = "yt-page-btn";
     prev.style.color = c.accent;
     prev.textContent = "\u25c0";
@@ -443,7 +537,7 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
 
   // Page number buttons
   for (let i = 0; i < totalLoaded; i++) {
-    const btn = document.createElement("div");
+    const btn = document.createElement("button");
     btn.className = "yt-page-num" + (i === page ? " yt-page-num-active" : "");
     btn.style.color = i === page ? c.accent : c.text;
     btn.textContent = `${i + 1}`;
@@ -458,18 +552,14 @@ function updatePagination(container: HTMLElement, page: number, hasMore: boolean
 
   // Next button (loads more if needed)
   if (hasMore) {
-    const next = document.createElement("div");
+    const next = document.createElement("button");
     next.className = "yt-page-btn";
     next.style.color = c.accent;
     next.textContent = "\u25b6";
     next.addEventListener("click", async () => {
-      const ok = await ensureResultsForPage(page + 1);
-      if (ok) {
-        showPage(container, page + 1, "right");
-      } else {
-        const status = document.getElementById("yt-search-status");
-        if (status) status.textContent = t("No more results");
-      }
+      const got = await ensureResultsForPage(page + 1);
+      if (got === "ok") showPage(container, page + 1, "right");
+      else if (got === "end") setTone(document.getElementById("yt-search-status"), t("No more results"));
     });
     nav.appendChild(next);
   }
@@ -491,19 +581,37 @@ function renderPageContent(container: HTMLElement, items: YoutubeResult[]) {
     row.className = "yt-result-row";
     row.style.animationDelay = `${i * 30}ms`;
     row.innerHTML = `
-      <img class="yt-result-thumb" src="${item.thumbnail}" alt="" loading="lazy" />
+      <img class="yt-result-thumb" alt="" loading="lazy" />
       <div class="yt-result-info">
         <div class="yt-result-title" style="color:${c.text}">${escapeHtml(item.title)}</div>
         <div class="yt-result-meta" style="color:${c.accent}">${escapeHtml(item.channel)}</div>
       </div>
       <div class="yt-result-duration" style="color:${c.text}">${formatDuration(item.duration)}</div>
+      <button class="gr-btn gr-btn--icon yt-row-add" title="${t("Add to queue")}" aria-label="${t("Add to queue")}"><span class="gr-icon">${retroIcon("plus")}</span></button>
+      <button class="gr-btn gr-btn--icon yt-row-more" title="${t("More actions")}" aria-label="${t("More actions")}">\u22ef</button>
     `;
+    row.tabIndex = 0;
+    row.querySelector(".yt-row-add")!.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void addToWebampQueue(item);
+    });
+    // The same menu the right button opens, where it can be seen.
+    row.querySelector(".yt-row-more")!.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      showContextMenu({ clientX: r.left, clientY: r.bottom }, item);
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target === row) void playYoutubeTrack(item, row);
+    });
 
     // No picture: an empty frame, not the browser's broken-image mark.
     const thumb = row.querySelector("img")!;
     const blank = () => { thumb.style.visibility = "hidden"; };
-    if (!item.thumbnail) blank();
     thumb.addEventListener("error", blank);
+    // The address comes from the site behind a pasted link: never as markup.
+    if (/^https?:\/\//i.test(item.thumbnail ?? "")) thumb.src = item.thumbnail;
+    else blank();
 
     row.addEventListener("click", () => playYoutubeTrack(item, row));
     row.addEventListener("contextmenu", (e) => {
@@ -541,7 +649,7 @@ function keepOnScreen(el: HTMLElement, x: number, y: number) {
 }
 
 function showContextMenu(
-  e: MouseEvent,
+  e: { clientX: number; clientY: number },
   item: YoutubeResult,
 ) {
   // Remove existing context menu & submenu
@@ -603,6 +711,9 @@ function showContextMenu(
     cancelSubmenuClose();
     showPlaylistSubmenu(addToPlRow, item, cancelSubmenuClose, scheduleSubmenuClose);
   });
+  addToPlRow.addEventListener("click", () => {
+    void showPlaylistSubmenu(addToPlRow, item, cancelSubmenuClose, scheduleSubmenuClose);
+  });
   addToPlRow.addEventListener("mouseleave", () => {
     scheduleSubmenuClose();
   });
@@ -610,6 +721,9 @@ function showContextMenu(
 
   document.body.appendChild(menu);
   keepOnScreen(menu, e.clientX, e.clientY);
+  listKeys(menu, "[role=menuitem]");
+  menu.tabIndex = -1;
+  menu.focus({ preventScroll: true });
   document.addEventListener("mousedown", onOutsideCtx);
 }
 
@@ -618,6 +732,7 @@ function createMenuItem(
   onClick: () => void
 ): HTMLDivElement {
   const row = document.createElement("div");
+  row.setAttribute("role", "menuitem");
   row.textContent = label;
   row.style.cssText = `
     padding:4px 12px; cursor:pointer; color:var(--gr-text);
@@ -699,6 +814,8 @@ async function showPlaylistSubmenu(
   // The menu may have closed while the playlists were loading.
   if (!anchor.isConnected) return;
   document.body.appendChild(sub);
+  listKeys(sub, "[role=menuitem]");
+  if (document.activeElement === anchor) sub.querySelector<HTMLElement>("[role=menuitem]")?.focus();
   // To the right of the row, or to the left when there is no room.
   const wide = rect.right + sub.offsetWidth > window.innerWidth;
   keepOnScreen(sub, wide ? rect.left - sub.offsetWidth : rect.right - 2, rect.top);
@@ -814,6 +931,8 @@ async function addToWebampQueue(item: YoutubeResult) {
 }
 
 async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
+  if (starting) return;
+  starting = true;
   const status = document.getElementById("yt-search-status");
   row.classList.add("yt-downloading");
 
@@ -827,6 +946,7 @@ async function playYoutubeTrack(item: YoutubeResult, row: HTMLElement) {
 
     closeOverlay();
   } catch (e) {
+    starting = false;
     row.classList.remove("yt-downloading");
     setTone(status, errorText(e), "error");
     trackError(e, { action: "youtube_extract", video_id: item.id });
@@ -893,6 +1013,9 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
     }
     .yt-source-tab {
       flex: 1;
+      background: none;
+      border: 0;
+      font-family: inherit;
       padding: 5px 8px;
       text-align: center;
       cursor: pointer;
@@ -1033,6 +1156,10 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
       padding: 4px 8px;
       gap: 4px;
       border-bottom: 1px solid;
+    }
+    .yt-page-btn, .yt-page-num { background: none; border: 0; font-family: inherit; }
+    .yt-page-btn:focus-visible, .yt-page-num:focus-visible, .yt-source-tab:focus-visible, .yt-result-row:focus-visible {
+      outline: 1px solid var(--gr-text-2); outline-offset: -1px;
     }
     .yt-page-btn {
       padding: 2px 8px;

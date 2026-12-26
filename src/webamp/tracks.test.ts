@@ -21,7 +21,7 @@ describe("toWebampTrack", () => {
     expect(convertFileSrc).toHaveBeenCalledWith("/music/song.mp3");
   });
 
-  it("uses 'Unknown Artist' when artist is null", () => {
+  it("leaves the artist empty when there is none", () => {
     const meta: TrackMeta = {
       path: "/music/song.mp3",
       title: "Song",
@@ -32,10 +32,10 @@ describe("toWebampTrack", () => {
     };
 
     const result = toWebampTrack(meta);
-    expect(result.metaData.artist).toBe("Unknown Artist");
+    expect(result.metaData.artist).toBe("");
   });
 
-  it("uses 'Unknown Track' when title is null", () => {
+  it("names a track without a title by its file", () => {
     const meta: TrackMeta = {
       path: "/music/song.mp3",
       title: null,
@@ -46,7 +46,7 @@ describe("toWebampTrack", () => {
     };
 
     const result = toWebampTrack(meta);
-    expect(result.metaData.title).toBe("Unknown Track");
+    expect(result.metaData.title).toBe("song.mp3");
   });
 });
 

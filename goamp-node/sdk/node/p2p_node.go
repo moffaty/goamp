@@ -28,6 +28,8 @@ type P2PNode struct {
 	stopOnce sync.Once
 	// private: peers get nothing from this node.
 	private atomic.Bool
+	// shared wakes announceLoop when sharing goes on.
+	shared chan struct{}
 }
 
 // New creates a P2PNode. Call Start to connect to the network.
@@ -43,7 +45,7 @@ func New(ctx context.Context, cfg Config) (*P2PNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &P2PNode{cfg: cfg, host: h}, nil
+	return &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1)}, nil
 }
 
 // Start initialises mDNS discovery, DHT, GossipSub, and the catalog protocol.
@@ -78,6 +80,7 @@ func (n *P2PNode) Start(ctx context.Context) error {
 	// Content stream protocol (only if an archive is provided).
 	if n.cfg.Archive != nil {
 		n.registerContentProtocol()
+		go n.announceLoop(ctx)
 	}
 
 	// Emit peer lifecycle events.
@@ -119,7 +122,14 @@ func (n *P2PNode) Stop() (err error) {
 
 // SetSharing turns serving tracks and the catalog to peers on or off. A new
 // node shares; the app turns it off unless the user agreed.
-func (n *P2PNode) SetSharing(on bool) { n.private.Store(!on) }
+func (n *P2PNode) SetSharing(on bool) {
+	if was := n.private.Swap(!on); was && on {
+		select {
+		case n.shared <- struct{}{}:
+		default:
+		}
+	}
+}
 
 func (n *P2PNode) ID() peer.ID { return n.host.ID() }
 

@@ -10,6 +10,7 @@ import {
   updateTrackSource,
   importM3u,
   exportM3u,
+  type Playlist,
   type PlaylistTrack,
   type TrackInput,
 } from "../lib/tauri-ipc";
@@ -21,14 +22,13 @@ import { askFields, askText, askYes } from "../webamp/ask";
 import type Webamp from "webamp";
 import { t } from "../i18n";
 import { isMobile } from "../lib/platform";
-import { savedTrackUrl } from "./track-url";
-import { queueOf } from "./session";
-import { videoIdFromUrl } from "../sponsorblock/skip";
+import { asSaved, entryUrl, queueOf, restoreParts } from "./session";
 import { playFrom } from "../player/play-next";
 import { trackNames } from "../player/track-names";
-import { importByLink } from "../youtube/import-link";
+import { importByLink, importProgress } from "../youtube/import-link";
 import { findAll, MISSING } from "../youtube/external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
+import { listKeys } from "../lib/list-keys";
 const tr = t;
 
 let panel: HTMLElement | null = null;
@@ -104,15 +104,15 @@ async function openPanel() {
   document.getElementById("pl-link-btn")!.addEventListener("click", () => importLink());
   document.addEventListener("keydown", panelKeyHandler);
 
-  await renderPlaylists();
+  const playlists = await renderPlaylists();
 
-  // Restore last selected playlist
+  // The last one shown, or the first: an empty half of the window says nothing.
   const lastId = localStorage.getItem("goamp_last_playlist_id");
-  if (lastId && !currentPlaylistId) {
-    currentPlaylistId = lastId;
-    await renderPlaylists();
-    await renderTracks(lastId);
-  }
+  const show = playlists.find((p) => p.id === lastId) ?? playlists[0];
+  if (show && panel && !currentPlaylistId) await selectPlaylist(show.id);
+  // An import goes on while the window is closed.
+  const running = importProgress();
+  if (running) setStatus(running, "info");
 }
 
 function panelKeyHandler(e: KeyboardEvent) {
@@ -124,7 +124,8 @@ function panelKeyHandler(e: KeyboardEvent) {
 function closePanel() {
   if (panel) {
     document.removeEventListener("keydown", panelKeyHandler);
-    panel.remove();
+    // The wrapper that holds the skin frame goes too.
+    (panel.closest("[data-goamp-skin]") ?? panel).remove();
     panel = null;
     currentPlaylistId = null;
   }
@@ -172,7 +173,7 @@ async function importLink() {
   if (!url || btn?.disabled) return;
   if (btn) btn.disabled = true;
   try {
-    const r = await importByLink(url.trim(), (text) => setStatus(text, "info"));
+    const r = await importByLink(url.trim(), (text) => setStatus(text, "info"), () => !!panel);
     if (r.playlistId && panel) await selectPlaylist(r.playlistId);
     setStatus(r.message, r.playlistId ? "ok" : "error");
   } catch (e) {
@@ -220,26 +221,27 @@ async function promptNewPlaylist() {
   if (!name) return;
 
   try {
-    await createPlaylist(name);
+    const made = await createPlaylist(name);
     track("playlist_created");
-    await renderPlaylists();
+    await selectPlaylist(made.id);
   } catch (e) {
     trackError(e, { action: "create_playlist" });
     setStatus(t("Could not create the playlist: {v}", { v: errorText(e) }), "error");
   }
 }
 
-async function renderPlaylists() {
+async function renderPlaylists(): Promise<Playlist[]> {
   const container = document.getElementById("pl-list");
-  if (!container) return;
+  if (!container) return [];
 
   try {
     const playlists = await listPlaylists();
+    const hadFocus = container.contains(document.activeElement);
     container.innerHTML = "";
 
     if (playlists.length === 0) {
       container.innerHTML = `<div class="gr-empty">${t("No playlists yet")}</div>`;
-      return;
+      return playlists;
     }
 
     for (const pl of playlists) {
@@ -287,8 +289,12 @@ async function renderPlaylists() {
 
       container.appendChild(row);
     }
+    listKeys(container, ".gr-row");
+    if (hadFocus) container.querySelector<HTMLElement>(".gr-row.is-active")?.focus();
+    return playlists;
   } catch (e) {
-    showLoadError(container, { what: t("Could not load playlists"), error: e, context: "playlists.load", retry: () => renderPlaylists() });
+    showLoadError(container, { what: t("Could not load playlists"), error: e, context: "playlists.load", retry: () => void renderPlaylists() });
+    return [];
   }
 }
 
@@ -297,7 +303,31 @@ function playerQueue(): { tracks: TrackInput[]; index: number } {
   const state = (webampRef as any)?.store?.getState();
   // Autoplay's picks are in the queue as well, so they count here.
   const { tracks, index } = queueOf(state, new Set());
-  return { tracks: tracks.map((x) => ({ ...x, source_id: videoIdFromUrl(x.source_id) ?? x.source_id })), index };
+  return { tracks: tracks.map(asSaved), index };
+}
+
+/** A playlist that fits the window needs no search. */
+const FILTER_FROM = 10;
+
+/** A field that leaves only the rows with every typed word. */
+function trackFilter(container: HTMLElement): HTMLElement {
+  const input = document.createElement("input");
+  input.id = "pl-filter";
+  input.className = "gr-input";
+  input.type = "text";
+  input.autocomplete = "off";
+  input.placeholder = t("Find in this playlist");
+  input.setAttribute("aria-label", t("Find in this playlist"));
+  input.style.cssText = "margin:4px;flex:none";
+  input.addEventListener("input", () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const row of container.querySelectorAll<HTMLElement>(".pl-track-row")) {
+      const text = (row.dataset.find ?? "");
+      row.style.display = words.every((w) => text.includes(w)) ? "" : "none";
+    }
+    listKeys(container, ".pl-track-row");
+  });
+  return input;
 }
 
 async function renderTracks(playlistId: string) {
@@ -399,6 +429,8 @@ async function renderTracks(playlistId: string) {
       return;
     }
 
+    if (tracks.length >= FILTER_FROM) container.appendChild(trackFilter(container));
+
     const totalDuration = tracks.reduce((s, t) => s + t.duration, 0);
     setStatus(`${t("Tracks: {n}", { n: tracks.length })} · ${formatDuration(totalDuration)}`);
 
@@ -412,6 +444,7 @@ async function renderTracks(playlistId: string) {
 
       const row = document.createElement("div");
       row.className = `gr-row pl-track-row${t.source === MISSING ? " is-missing" : ""}`;
+      row.dataset.find = `${t.artist} ${t.title} ${t.album}`.toLowerCase();
       row.innerHTML = `
         <span class="gr-row-meta" style="width:20px;text-align:right">${i + 1}</span>
         <span class="gr-grow">
@@ -467,6 +500,7 @@ async function renderTracks(playlistId: string) {
 
       container.appendChild(row);
     }
+    listKeys(container, ".pl-track-row");
   } catch (e) {
     showLoadError(container, { what: t("Could not load the playlist"), error: e, context: "playlists.load_tracks", retry: () => renderTracks(playlistId) });
   }
@@ -499,7 +533,7 @@ function trackToWebamp(t: PlaylistTrack) {
   const renamed = t.original_title || t.original_artist;
   return {
     metaData: renamed || t.source !== "youtube" ? { artist: t.artist, title: t.title } : trackNames(t.artist, t.title),
-    url: savedTrackUrl(t.source, t.source_id),
+    url: entryUrl(t.source, t.source_id) ?? "",
     duration: t.duration,
   };
 }
@@ -508,9 +542,11 @@ function trackToWebamp(t: PlaylistTrack) {
 function playPlaylist(tracks: PlaylistTrack[], start = 0) {
   if (!webampRef) return;
   const first = tracks[start];
-  const valid = tracks.filter((t) => t.source_id);
   if (!first?.source_id && start > 0) return;
-  if (!playFrom(webampRef, valid.map(trackToWebamp), Math.max(0, first ? valid.indexOf(first) : 0))) return;
+  const entries = tracks.filter((t) => t.source_id).map((t) => ({ t, entry: trackToWebamp(t) })).filter((x) => x.entry.url);
+  const valid = entries.map((x) => x.t);
+  const at = Math.max(0, first ? valid.indexOf(first) : 0);
+  if (!playFrom(webampRef, entries.map((x) => x.entry), at, (ids) => restoreParts(ids, valid))) return;
   track("playlist_play", { track_count: valid.length });
   closePanel();
 }

@@ -1,7 +1,7 @@
 import { moodName } from "../i18n/moods";
-import { invoke } from "@tauri-apps/api/core";
 import { toggleSearchOverlay } from "../youtube/SearchOverlay";
 import { togglePlaylistPanel } from "../playlists/PlaylistPanel";
+import { toggleJumpPanel } from "../playlists/JumpPanel";
 import { toggleLibraryPanel } from "../library/LibraryPanel";
 import { toggleSettings } from "../settings/SettingsWindow";
 import { toggleFeatureFlagsPanel } from "../settings/FeatureFlagsPanel";
@@ -15,7 +15,7 @@ import { toggleLyricsPanel, isLyricsOpen } from "../lyrics/LyricsPanel";
 import { toggleSleepTimerPanel, sleepTimerLabel } from "../audio/SleepTimerPanel";
 import { getSleepTimer } from "../audio/sleep-timer";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
-import { isAutoplayEnabled, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
+import { isAutoplayEnabled, rateInMood, ratePlaying, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
 import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
 import { openFolder, openFiles } from "./file-actions";
 import { toggleSkinsPanel } from "../skins/SkinsPanel";
@@ -28,6 +28,7 @@ import { applySkinColors, ensureSkinStyles } from "./skin-window";
 import { bindShortcuts } from "./shortcuts";
 import { hideToTray, quitApp } from "./app-window";
 import { isMobile } from "../lib/platform";
+import { listKeys } from "../lib/list-keys";
 import { t } from "../i18n";
 import { loadTaste } from "../onboarding/taste";
 import { showTaste } from "../onboarding/welcome";
@@ -37,11 +38,6 @@ let registryRef: UIRegistry | null = null;
 // Cached P2P-seeding preference, refreshed on menu init; toggled via the menu item.
 // Shortcuts are bound once, even if the menu is initialised again.
 let shortcutsBound = false;
-
-interface SubMenuItem {
-  label: string;
-  action: () => void;
-}
 
 export interface MenuItem {
   label: string;
@@ -85,96 +81,28 @@ export function buildDynamicMenuItems(registry: UIRegistry | null, opts: { p2p?:
   ];
 }
 
-export function buildSignalMenuItems(
-  canonicalId: string,
-  _artist: string,
-  _title: string
-): MenuItem[] {
-  const activeId = moodService.activeMood;
-  const activeMood = activeId ? moodName(activeId) : null;
-
-  const boost = (scope: string) => {
-    invoke("record_track_signal", { canonicalId, signal: 1, scope }).catch(console.error);
-  };
-  const block = (scope: string) => {
-    invoke("record_track_signal", { canonicalId, signal: -1, scope }).catch(console.error);
-  };
-
-  if (activeMood) {
-    return [
-      {
-        label: t("More like this"),
-        icon: "up",
-        action: () =>
-          showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => boost(`mood:${activeId}`) },
-            { label: t("Globally (all moods)"), action: () => boost("global") },
-          ]),
-      },
-      {
-        label: t("Not for me"),
-        icon: "down",
-        action: () =>
-          showScopeSubmenu([
-            { label: t("In {activeMood} only", { activeMood }), action: () => block(`mood:${activeId}`) },
-            { label: t("Globally (all moods)"), action: () => block("global") },
-          ]),
-      },
-    ];
-  }
-
-  return [
-    { label: t("More like this"), icon: "up", action: () => boost("global") },
-    { label: t("Not for me"), icon: "down", action: () => block("global") },
-  ];
+export function buildSignalMenuItems(): MenuItem[] {
+  const mood = moodService.activeMood;
+  const item = (k: "l" | "d", label: string, icon: string): MenuItem => ({
+    label,
+    icon,
+    shortcut: k.toUpperCase(),
+    action: () => {
+      if (!mood) return void ratePlaying(k);
+      // The second step takes the menu's place.
+      showMenu([
+        { label: t("In {activeMood} only", { activeMood: moodName(mood) }), action: () => void rateInMood(k, mood), section: label },
+        { label: t("Globally (all moods)"), action: () => void ratePlaying(k) },
+      ], menuAt.x, menuAt.y);
+    },
+  });
+  return [item("l", t("I like it"), "up"), item("d", t("Not for me"), "down")];
 }
 
-let scopeSubmenu: HTMLDivElement | null = null;
-
-function showScopeSubmenu(items: SubMenuItem[]): void {
-  if (scopeSubmenu) scopeSubmenu.remove();
-  scopeSubmenu = document.createElement("div");
-  scopeSubmenu.classList.add("goamp-skin-colors");
-  applySkinColors(scopeSubmenu);
-  scopeSubmenu.style.cssText = `
-    position: fixed; z-index: 20001; padding: 4px 0;
-    background: var(--gr-face); border: 2px solid;
-    border-color: var(--gr-hi) var(--gr-lo) var(--gr-lo) var(--gr-hi);
-    font-family: var(--gr-font); font-size: 12px; line-height: 16px; color: var(--gr-text);
-    box-shadow: 2px 2px 0 rgba(0,0,0,0.45);
-    min-width: 160px;
-  `;
-  items.forEach((item) => {
-    const row = document.createElement("div");
-    row.style.cssText = "padding: 4px 12px; cursor: pointer;";
-    row.textContent = item.label;
-    row.addEventListener("mouseenter", () => (row.style.background = "var(--gr-raised)"));
-    row.addEventListener("mouseleave", () => (row.style.background = ""));
-    row.addEventListener("click", () => {
-      item.action();
-      scopeSubmenu?.remove();
-      scopeSubmenu = null;
-      closeGoampMenu();
-    });
-    scopeSubmenu!.appendChild(row);
-  });
-  const menuEl = document.getElementById("goamp-context-menu");
-  if (menuEl) {
-    const rect = menuEl.getBoundingClientRect();
-    scopeSubmenu.style.left = `${rect.right + 2}px`;
-    scopeSubmenu.style.top = `${rect.top}px`;
-  }
-  document.body.appendChild(scopeSubmenu);
-  setTimeout(() => {
-    document.addEventListener(
-      "mousedown",
-      () => {
-        scopeSubmenu?.remove();
-        scopeSubmenu = null;
-      },
-      { once: true }
-    );
-  }, 0);
+function playPause() {
+  const player = webampRef as any;
+  if (player?.store?.getState?.().media?.status === "PLAYING") player.pause();
+  else player?.play?.();
 }
 
 export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
@@ -218,7 +146,10 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
   // the menu that advertises it.
   if (!shortcutsBound) {
     shortcutsBound = true;
-    bindShortcuts(() => shortcutCommands().map((c) => ({ keys: c.shortcut!, run: c.action })));
+    bindShortcuts(() => [
+      ...shortcutCommands().map((c) => ({ keys: c.shortcut!, run: c.action })),
+      { keys: "Space", run: playPause },
+    ]);
   }
 
   // The button at the left of the player's title bar ("Winamp Menu") opens
@@ -272,6 +203,7 @@ function allShortcutCommands(): MenuItem[] {
     { label: t("Genres"), shortcut: "Ctrl+G", action: () => toggleGenrePanel() },
     { label: t("Recommendations"), shortcut: "Ctrl+E", action: () => toggleRecommendationPanel() },
     { label: t("Playlists"), shortcut: "Ctrl+P", action: () => togglePlaylistPanel() },
+    { label: t("Find in the queue"), shortcut: "J", action: () => toggleJumpPanel(webampRef) },
     {
       label: t("Library"),
       shortcut: "Ctrl+B",
@@ -354,10 +286,9 @@ function showGoampMenu(x: number, y: number) {
   const currentTrack = state?.tracks?.[state?.playlist?.currentTrack];
   // The row a fresh player shows is a hint, not music.
   if (currentTrack && !String(currentTrack.url ?? "").startsWith("data:")) {
-    const canonicalId = `${currentTrack.artist ?? ""}:${currentTrack.defaultName ?? ""}:${currentTrack.url ?? ""}`;
-    const signals = buildSignalMenuItems(canonicalId, currentTrack.artist ?? "", currentTrack.defaultName ?? "");
+    const signals = buildSignalMenuItems();
     signals[0].section = t("Now playing");
-    items.push(...signals);
+    items.push(...signals, pick("Find in the queue"));
   }
 
   // Actions only; switches and rarely used windows live in Settings.
@@ -403,8 +334,14 @@ function showGoampMenu(x: number, y: number) {
   showMenu(items, x, y);
 }
 
+let menuAt = { x: 0, y: 0 };
+/** What had the keyboard before the menu took it. */
+let focusBefore: HTMLElement | null = null;
+
 function showMenu(items: MenuItem[], x: number, y: number) {
   closeGoampMenu();
+  menuAt = { x, y };
+  focusBefore = document.activeElement as HTMLElement | null;
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);
 
@@ -454,6 +391,9 @@ function showMenu(items: MenuItem[], x: number, y: number) {
     if (mobile) row.style.padding = "10px 16px";
     row.addEventListener("mouseenter", () => { row.style.background = "var(--gr-raised)"; });
     row.addEventListener("mouseleave", () => { row.style.background = "none"; });
+    row.addEventListener("focus", () => { row.style.background = "var(--gr-raised)"; });
+    row.addEventListener("blur", () => { row.style.background = "none"; });
+    row.style.outline = "none";
     row.addEventListener("click", () => {
       closeGoampMenu();
       item.action();
@@ -485,6 +425,12 @@ function showMenu(items: MenuItem[], x: number, y: number) {
   menu.style.overflowY = "auto";
   document.body.appendChild(menu);
 
+  // The arrows start from the first row.
+  listKeys(menu, "[role^=menuitem]");
+  menu.tabIndex = -1;
+  menu.style.outline = "none";
+  menu.focus({ preventScroll: true });
+
   // Keep the menu inside the window, measured after it is laid out.
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
@@ -493,8 +439,10 @@ function showMenu(items: MenuItem[], x: number, y: number) {
 
 function closeGoampMenu() {
   if (menu) {
+    const hadFocus = menu.contains(document.activeElement);
     menu.remove();
     menu = null;
+    if (hadFocus) focusBefore?.focus?.({ preventScroll: true });
   }
 }
 

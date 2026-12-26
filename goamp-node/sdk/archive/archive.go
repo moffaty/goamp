@@ -97,6 +97,22 @@ func (a *LocalArchive) Retrieve(ctx context.Context, trackID string) ([]byte, er
 	return data, nil
 }
 
+// Hashes lists the SHA-256 of every stored track id: the file names. An id
+// cannot be read back from them, but its network address can be built.
+func (a *LocalArchive) Hashes() [][]byte {
+	entries, err := os.ReadDir(a.dir)
+	if err != nil {
+		return nil
+	}
+	var out [][]byte
+	for _, e := range entries {
+		if sum, err := hex.DecodeString(e.Name()); err == nil && len(sum) == sha256.Size {
+			out = append(out, sum)
+		}
+	}
+	return out
+}
+
 // Quota returns the current storage quota status (with scanned usage).
 func (a *LocalArchive) Quota() sdk.StorageQuota {
 	return sdk.StorageQuota{TotalBytes: a.quota.TotalBytes, UsedBytes: a.used}

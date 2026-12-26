@@ -191,7 +191,7 @@ function showAuthWaiting(on: boolean) {
   const cancel = root?.querySelector<HTMLButtonElement>("#lastfm-cancel");
   if (connect) {
     connect.disabled = waiting;
-    connect.textContent = waiting ? "Waiting for Last.fm" : "Connect Last.fm";
+    connect.textContent = waiting ? t("Waiting for Last.fm") : t("Connect Last.fm");
   }
   if (cancel) cancel.style.display = waiting ? "inline-flex" : "none";
 }

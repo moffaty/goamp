@@ -78,6 +78,7 @@ async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<
     if let Some(path) = crate::commands::youtube::cached_audio_path(app, &video_id) {
         let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         if file_fits(parse_range(range).0, streamed, len) {
+            crate::audio_cache::used_now(&path);
             let range = range.map(String::from);
             return tauri::async_runtime::spawn_blocking(move || {
                 serve_file(&path, range.as_deref())
@@ -192,7 +193,7 @@ async fn proxy_range(cdn_url: &str, range: Option<&str>) -> Response<Cow<'static
         .min(start.saturating_add(CHUNK - 1));
     let range_header = format!("bytes={start}-{req_end}");
 
-    let resp = match crate::http::CLIENT
+    let resp = match crate::http::STREAM
         .get(cdn_url)
         .header("Range", &range_header)
         .header("User-Agent", "Mozilla/5.0")

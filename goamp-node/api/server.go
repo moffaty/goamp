@@ -2,7 +2,7 @@
 package api
 
 import (
-	"fmt"
+	"net"
 	"net/http"
 
 	"github.com/goamp/sdk/sdk"
@@ -31,9 +31,8 @@ func New(node sdk.Node, cat sdk.Catalog, prof sdk.ProfileAggregator, loader *plu
 	return s
 }
 
-// Start registers all routes and calls http.ListenAndServe.
-// It blocks until the server stops.
-func (s *Server) Start(addr string) error {
+// Serve registers all routes and answers on l. It blocks until the server stops.
+func (s *Server) Serve(l net.Listener) error {
 	mux := http.NewServeMux()
 
 	// Health + peers
@@ -71,8 +70,7 @@ func (s *Server) Start(addr string) error {
 	// Wildcard for plugin proxy — must be last
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)
 
-	fmt.Printf("GOAMP node API listening on %s\n", addr)
-	return http.ListenAndServe(addr, LocalOnly(mux))
+	return http.Serve(l, LocalOnly(mux))
 }
 
 // Hub returns the WebSocket hub so the Node can push events.

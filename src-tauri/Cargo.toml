@@ -47,6 +47,8 @@ souvlaki = "0.7"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2.3.1"
 discord-rich-presence = "1.2.0"
+# The dialog the plugin uses, for the one message before any window exists.
+rfd = { version = "0.16", default-features = false }
 tauri-plugin-single-instance = "2"
 
 [dev-dependencies]

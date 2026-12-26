@@ -42,6 +42,7 @@ pub struct RadioNowPlaying {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CachedSegment {
+    /// Stays with the song while older ones leave the memory.
     pub index: usize,
     pub title: String,
     pub duration_secs: f64,
@@ -101,9 +102,11 @@ pub struct StreamCache {
     buffer: VecDeque<u8>,
     max_size: usize,
     segments: Vec<SegmentMarker>,
+    next_id: usize,
 }
 
 struct SegmentMarker {
+    id: usize,
     title: String,
     byte_offset: usize,
     timestamp: std::time::Instant,
@@ -115,6 +118,7 @@ impl StreamCache {
             buffer: VecDeque::with_capacity(max_size),
             max_size,
             segments: Vec::new(),
+            next_id: 0,
         }
     }
 
@@ -132,7 +136,9 @@ impl StreamCache {
     }
 
     pub fn mark_track(&mut self, title: String) {
+        self.next_id += 1;
         self.segments.push(SegmentMarker {
+            id: self.next_id,
             title,
             byte_offset: self.buffer.len(),
             timestamp: std::time::Instant::now(),
@@ -150,7 +156,7 @@ impl StreamCache {
                     .map(|n| n.timestamp)
                     .unwrap_or_else(std::time::Instant::now);
                 CachedSegment {
-                    index: i,
+                    index: m.id,
                     title: m.title.clone(),
                     duration_secs: end.duration_since(m.timestamp).as_secs_f64(),
                 }
@@ -158,8 +164,9 @@ impl StreamCache {
             .collect()
     }
 
-    pub fn extract_segment(&self, index: usize) -> Option<Vec<u8>> {
-        let start = self.segments.get(index)?.byte_offset;
+    pub fn extract_segment(&self, id: usize) -> Option<Vec<u8>> {
+        let index = self.segments.iter().position(|m| m.id == id)?;
+        let start = self.segments[index].byte_offset;
         let end = self
             .segments
             .get(index + 1)
@@ -529,7 +536,7 @@ pub async fn radio_save_segment<R: tauri::Runtime>(
     let seg = cache
         .list_segments()
         .into_iter()
-        .nth(index)
+        .find(|s| s.index == index)
         .ok_or("Segment not found")?;
 
     drop(cache);
@@ -539,18 +546,8 @@ pub async fn radio_save_segment<R: tauri::Runtime>(
 
     let ext = state.cached_ext();
 
-    let save_dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("radio_saves");
-    std::fs::create_dir_all(&save_dir).map_err(|e| e.to_string())?;
-
     let filename = sanitize_filename(&title.unwrap_or(seg.title));
-    let path = save_dir.join(format!("{}.{}", filename, ext));
-    std::fs::write(&path, &data).map_err(|e| e.to_string())?;
-
-    Ok(path.to_string_lossy().to_string())
+    save_recording(&app, &filename, ext, &data)
 }
 
 #[tauri::command]
@@ -575,20 +572,37 @@ pub async fn radio_save_last_secs<R: tauri::Runtime>(
 
     let ext = state.cached_ext();
 
-    let save_dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("radio_saves");
-    std::fs::create_dir_all(&save_dir).map_err(|e| e.to_string())?;
-
     let name =
         title.unwrap_or_else(|| format!("radio_{}", chrono::Utc::now().format("%Y%m%d_%H%M%S")));
     let filename = sanitize_filename(&name);
-    let path = save_dir.join(format!("{}.{}", filename, ext));
-    std::fs::write(&path, &data).map_err(|e| e.to_string())?;
+    save_recording(&app, &filename, ext, &data)
+}
 
+/// Writes a recording into Downloads, next to the user's other files, and
+/// never over an earlier one.
+fn save_recording<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    name: &str,
+    ext: &str,
+    data: &[u8],
+) -> Result<String, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = free_path(&dir, name, ext);
+    std::fs::write(&path, data).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// `name.ext`, or `name (2).ext` when that is taken.
+fn free_path(dir: &std::path::Path, name: &str, ext: &str) -> std::path::PathBuf {
+    let name = if name.is_empty() { "radio" } else { name };
+    let mut path = dir.join(format!("{name}.{ext}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{name} ({n}).{ext}"));
+        n += 1;
+    }
+    path
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -1184,13 +1198,39 @@ mod tests {
         assert_eq!(segments[1].title, "Track 2");
 
         // Extract segment
-        let seg = cache.extract_segment(0);
+        let seg = cache.extract_segment(segments[0].index);
         assert!(seg.is_some());
         assert_eq!(seg.unwrap(), vec![6, 7, 8, 9, 10]);
 
         // Extract last N seconds (approximation)
         let last = cache.extract_last_secs(1.0, 8); // 8kbps = 1000 bytes/sec
         assert!(!last.is_empty());
+    }
+
+    #[test]
+    fn a_segment_keeps_its_number_when_older_ones_leave() {
+        let mut cache = StreamCache::new(10);
+        cache.push(&[0]);
+        cache.mark_track("Old".to_string());
+        cache.push(&[1; 4]);
+        cache.mark_track("New".to_string());
+        cache.push(&[2; 4]);
+        let new = cache.list_segments()[1].index;
+        cache.push(&[2; 3]); // "Old" is gone
+        assert_eq!(cache.list_segments().len(), 1);
+        assert_eq!(cache.extract_segment(new), Some(vec![2; 7]));
+    }
+
+    #[test]
+    fn a_second_recording_does_not_replace_the_first() {
+        let dir = std::env::temp_dir().join(format!("goamp-rec-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for want in ["Song.mp3", "Song (2).mp3", "Song (3).mp3"] {
+            let path = free_path(&dir, "Song", "mp3");
+            assert_eq!(path, dir.join(want));
+            std::fs::write(path, b"x").unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

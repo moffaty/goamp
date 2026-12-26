@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -132,14 +133,28 @@ func main() {
 
 	// This computer only: the API reads files and changes what is shared, so
 	// nobody else on the network may reach it.
-	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Node.APIPort)
+	l, err := listen(cfg.Node.APIPort)
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	log.Printf("[goamp-node] mode=%s peer=%s api=%s", cfg.Node.Mode, n.ID(), l.Addr())
 
-	// Print ready signal to stdout so Tauri knows the port
-	fmt.Printf("ready:%d\n", cfg.Node.APIPort)
+	// The port is open from here on: tell Tauri where to find it.
+	fmt.Printf("ready:%d\n", port)
 	os.Stdout.Sync()
 
-	log.Printf("[goamp-node] mode=%s peer=%s api=%s", cfg.Node.Mode, n.ID(), addr)
-	if err := srv.Start(addr); err != nil {
+	if err := srv.Serve(l); err != nil {
 		log.Fatalf("server: %v", err)
 	}
+}
+
+// listen opens the API port, or any free one when another program holds it.
+func listen(port int) (net.Listener, error) {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		log.Printf("[goamp-node] port %d: %v, taking a free one", port, err)
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	return l, nil
 }

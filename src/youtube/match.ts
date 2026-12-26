@@ -31,7 +31,8 @@ const joined = (s: string) => words(s).join('')
 
 /** The title without "(feat. …)", "[Remastered]" and the like. */
 function core(title: string): string {
-  const cut = title.replace(/[([].*$/, '').replace(/\s(feat|ft|from)\b\.?\s.*$/i, '').trim()
+  // "Song - From the film" loses its tail, "Letter from Home" does not.
+  const cut = title.replace(/[([].*$/, '').replace(/\s[-–—]\s*from\b.*$/i, '').replace(/\s(feat|ft)\b\.?\s.*$/i, '').trim()
   return words(cut).length ? cut : title
 }
 
@@ -49,6 +50,8 @@ function fit(want: Wanted, r: YoutubeResult): number | null {
   const own = artists.some((a) => channel.includes(a))
   if (artists.length && !own && !artists.some((a) => joined(r.title).includes(a))) return null
 
+  // A title of signs only, like "???", has no words to compare.
+  if (!words(want.title).length && !r.title.includes(want.title.trim())) return null
   const has = new Set(words(r.title))
   const compact = joined(r.title)
   // Short words only count as words: "i" is inside almost everything.
@@ -61,6 +64,7 @@ function fit(want: Wanted, r: YoutubeResult): number | null {
   if (OTHER.test(wanted) && !OTHER.test(given)) return null
 
   let score = own ? 3 : 0
+  if (joined(want.title) && compact.includes(joined(want.title))) score += 1
   if (/ - topic$/i.test(r.channel)) score += 1
   if (VERSION.test(given) !== VERSION.test(wanted)) score -= 4
   if (OTHER.test(given) !== OTHER.test(wanted)) score -= 2

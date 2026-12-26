@@ -113,7 +113,7 @@ function silence(seconds: number): Buffer {
 /** Plays a "YouTube" file of this length through the real player, seekable. */
 async function playVideo(page: any, seconds: number, overrides: Record<string, unknown>) {
   const file = silence(seconds)
-  await page.route('**/fixtures/kJQP7kiw5Fk.opus', (route: any) => {
+  await page.route('**/fixtures/kJQP7kiw5Fk*', (route: any) => {
     const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
     const from = m ? Number(m[1]) : 0
     const to = m && m[2] ? Number(m[2]) : file.length - 1
@@ -127,7 +127,7 @@ async function playVideo(page: any, seconds: number, overrides: Record<string, u
     })
   })
   await start(page, {
-    load_session: [{ ...row('1', 'Clip'), duration: seconds, source: 'youtube', source_id: '/fixtures/kJQP7kiw5Fk.opus' }],
+    load_session: [{ ...row('1', 'Clip'), duration: seconds, source: 'youtube', source_id: 'kJQP7kiw5Fk' }],
     ...overrides,
   })
   // A video with chapters is split at once, so only the artist stays the same.

@@ -56,6 +56,7 @@ export async function openFolder(webamp: Webamp): Promise<void> {
   if (!selected) return
   const path = typeof selected === 'string' ? selected : selected[0]
   if (!path) return
+  showStatus(t('Reading the folder'))
   try {
     const tracks = await settings.scanDirectory(path)
     if (tracks.length === 0) {
