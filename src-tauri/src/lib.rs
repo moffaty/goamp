@@ -6,6 +6,7 @@ mod aggregator;
 mod asset_protocol;
 mod audio_cache;
 mod audio_protocol;
+mod audius;
 mod charts;
 mod commands;
 mod db;

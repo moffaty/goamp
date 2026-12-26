@@ -11,6 +11,8 @@ files, learns your taste, and pretends it's 1999.
 - **Winamp UI** — the real thing, via the Webamp library
 - **YouTube streaming** — `goampaudio://` protocol streams via yt-dlp,
   caches in the background for instant replay
+- **Audius** — a third tab in Search: independent artists, full tracks, straight
+  from its open API without a key or a download
 - **Similar music after the queue** — an album or playlist plays to its end,
   then tracks like it follow. They come from the YouTube Mix of several of its
   tracks; GOAMP's own recommender steps in when YouTube has nothing. Off by

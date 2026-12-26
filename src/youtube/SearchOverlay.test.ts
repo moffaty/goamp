@@ -8,7 +8,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   convertFileSrc: vi.fn((path: string) => `asset://${path}`),
 }));
-vi.mock("./youtube-service", () => ({
+vi.mock("./youtube-service", async (original) => ({
+  ...(await original<typeof import("./youtube-service")>()),
   searchYoutube: vi.fn().mockResolvedValue([]),
   extractAudio: vi.fn(),
   extractAudioUrl: vi.fn(),
@@ -60,10 +61,7 @@ describe("SearchOverlay", () => {
     expect(input.tagName).toBe("INPUT");
 
     const tabs = document.querySelectorAll(".yt-source-tab");
-    expect(tabs).toHaveLength(2);
-    const tabLabels = Array.from(tabs).map((t) => t.textContent);
-    expect(tabLabels).toContain("YouTube");
-    expect(tabLabels).toContain("SoundCloud");
+    expect(Array.from(tabs).map((t) => t.textContent)).toEqual(["YouTube", "SoundCloud", "Audius"]);
   });
 
   it("closes overlay on close button", async () => {

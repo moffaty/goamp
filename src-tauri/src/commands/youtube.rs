@@ -252,6 +252,9 @@ pub async fn search_youtube<R: tauri::Runtime>(
 ) -> Result<Vec<YoutubeResult>, String> {
     let count = limit.unwrap_or(20).min(100);
     let src = source.as_deref().unwrap_or("youtube");
+    if src == "audius" {
+        return crate::audius::search(&query, count).await;
+    }
 
     let search_query = match src {
         "soundcloud" => format!("scsearch{}:{}", count, query),
