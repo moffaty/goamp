@@ -91,3 +91,14 @@ test('a letter key says what it did', async ({ page }) => {
   await page.keyboard.press('s')
   await expect(page.locator('#goamp-autoplay-status')).toHaveText('Shuffle is on, key S')
 })
+
+test('the card for newcomers makes way for a window opened meanwhile', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await expect(page.locator('#goamp-welcome')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#goamp-hint')).toBeVisible()
+  await page.keyboard.press('Control+i')
+  await expect(page.locator('.goamp-skin-window:visible')).toHaveCount(1)
+  await expect(page.locator('#goamp-hint')).toHaveCount(0)
+})

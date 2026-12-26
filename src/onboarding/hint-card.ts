@@ -68,7 +68,16 @@ export function showCard(opts: CardOptions): void {
   // The colors come from the skin, as in the card.
   for (const name of ['--skin-bg', '--skin-text', '--skin-current']) frame.style.setProperty(name, box.style.getPropertyValue(name))
 
+  // Whoever opens a window has found the way, and the card would cover it.
+  const windows = () => [...document.querySelectorAll<HTMLElement>('.goamp-skin-window')].filter((w) => w.style.display !== 'none' && w !== box).length
+  let open = windows()
   const place = () => {
+    const now = windows()
+    if (now > open) {
+      closeCard()
+      return
+    }
+    open = now
     const r = opts.target ? document.querySelector(opts.target)?.getBoundingClientRect() : undefined
     const on = !!r && r.width > 0
     frame.style.display = on ? 'block' : 'none'
