@@ -48,6 +48,15 @@ export async function downloadTrack(item: YoutubeResult): Promise<string> {
   });
 }
 
+/** Android: copy a downloaded track from GOAMP's storage into the shared
+ *  Music/GOAMP folder; returns where it went. */
+export async function exportToMusic(path: string): Promise<string> {
+  return invoke("export_to_music", { path });
+}
+
+/** The saved playlist downloads go to on the phone, GOAMP's offline library. */
+export const DOWNLOADS_PLAYLIST = "Downloads";
+
 /**
  * True if the string is a web link rather than a search query. A link is
  * loaded through yt-dlp as is: one track, an album, a set or a playlist from

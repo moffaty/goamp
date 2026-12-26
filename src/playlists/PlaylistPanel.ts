@@ -26,10 +26,16 @@ import { asSaved, entryUrl, queueOf, restoreParts } from "./session";
 import { playFrom } from "../player/play-next";
 import { trackNames } from "../player/track-names";
 import { importByLink, importProgress } from "../youtube/import-link";
+import { exportToMusic } from "../youtube/youtube-service";
 import { findAll, MISSING } from "../youtube/external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 import { listKeys } from "../lib/list-keys";
 const tr = t;
+
+/** On the phone, a downloaded file in GOAMP's storage can be copied to Music. */
+function canExport(track: PlaylistTrack): boolean {
+  return isMobile() && track.source === "local" && track.source_id.startsWith("/");
+}
 
 let panel: HTMLElement | null = null;
 let webampRef: Webamp | null = null;
@@ -454,6 +460,7 @@ async function renderTracks(playlistId: string) {
         <span class="gr-row-meta" title="${escapeHtml(t.source)}">${sourceLabel(t.source)}</span>
         <span class="gr-row-meta">${formatDuration(t.duration)}</span>
         <span class="gr-row-actions">
+          ${canExport(t) ? `<button class="gr-btn gr-btn--icon pl-track-export" title="${tr("Export to Music")}" aria-label="${tr("Export to Music")}"><span class="gr-icon">${retroIcon("down")}</span></button>` : ""}
           <button class="gr-btn gr-btn--icon pl-track-rename" title="${tr("Rename")}" aria-label="${tr("Rename")}"><span class="gr-icon">${retroIcon("edit")}</span></button>
           <button class="gr-btn gr-btn--icon pl-track-del" title="${tr("Remove from playlist")}" aria-label="${tr("Remove from playlist")}"><span class="gr-icon">${retroIcon("close")}</span></button>
         </span>
@@ -461,12 +468,24 @@ async function renderTracks(playlistId: string) {
 
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
-        if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
+        if (target.closest(".gr-row-actions")) return;
         if (t.source === MISSING) {
           setStatus(tr("{title} was not found yet", { title: t.title }));
           return;
         }
         playPlaylist(tracks, i);
+      });
+
+      row.querySelector(".pl-track-export")?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          const where = await exportToMusic(t.source_id);
+          setStatus(tr("Copied to {where}", { where }), "ok");
+          track("track_export_music", {});
+        } catch (err) {
+          trackError(err, { action: "export_to_music" });
+          setStatus(tr("Could not copy the track. {v}", { v: errorText(err) }), "error");
+        }
       });
 
       row.querySelector(".pl-track-rename")!.addEventListener("click", async (e) => {

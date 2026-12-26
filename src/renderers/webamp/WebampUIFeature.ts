@@ -30,6 +30,7 @@ import { renderMoodTabs } from '../../webamp/bridge'
 import { isMobile } from '../../lib/platform'
 import { hideToTray, initWindowButtons, labelTray } from '../../webamp/app-window'
 import { saveSessionNow } from '../../playlists/session'
+import { syncExternalPauses } from '../../webamp/media-element-sync'
 import type { WebampRenderer } from './WebampRenderer'
 import type Webamp from 'webamp'
 
@@ -87,6 +88,15 @@ export class WebampUIFeature implements IFeature {
       this.cleanups.push(ctx.events.on(EVENTS.APP_HIDE, hideToTray))
       initWindowButtons(this.webamp)
       labelTray()
+    } else {
+      // The WebView pauses and resumes the audio itself on audio-focus
+      // changes (calls, other players); keep Webamp's state in step.
+      this.cleanups.push(
+        syncExternalPauses({
+          getStatus: () => store.getStatus(),
+          dispatch: (a) => store.dispatch(a),
+        }),
+      )
     }
 
     // Track analytics on track start
@@ -105,6 +115,9 @@ export class WebampUIFeature implements IFeature {
     webview.listen<string>('media-action', ({ payload }) => {
       switch (payload) {
         case 'play':
+          // An explicit play (notification, headset, end of a call) never pauses.
+          store.dispatch({ type: 'PLAY' })
+          break
         case 'play_pause': {
           const st = store.getStatus()
           store.dispatch({ type: st === 'PLAYING' ? 'PAUSE' : 'PLAY' })

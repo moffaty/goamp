@@ -10,6 +10,14 @@
 //!
 //! Network failures are logged and retried at the next check: they never
 //! block start-up or a search.
+//!
+//! Android (android-build, stage 2) runs yt-dlp in the embedded Python, so
+//! its flavor downloads the platform-independent `yt-dlp` zipapp instead of a
+//! binary, checks it against the same `SHA2-256SUMS`, and keeps its version
+//! next to it (`yt-dlp.pyz.version`), since there is no executable to ask.
+//! `choose_zipapp` then puts it first on the Python path when it is newer
+//! than the copy bundled in the APK. The daily check and the retry on
+//! outdated-extractor errors are the same code on both platforms.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -32,7 +40,10 @@ static LAST_FORCED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The release asset for this platform, as named on GitHub.
 pub fn asset_name() -> &'static str {
-    if cfg!(target_os = "windows") {
+    if cfg!(target_os = "android") {
+        // The zipapp: pure Python, runs in the embedded interpreter.
+        "yt-dlp"
+    } else if cfg!(target_os = "windows") {
         "yt-dlp.exe"
     } else if cfg!(target_os = "macos") {
         "yt-dlp_macos"
@@ -143,6 +154,7 @@ fn write_stamp(bin_dir: &Path, t: u64) {
 }
 
 /// The version a yt-dlp binary reports, or `None` if it does not run.
+#[cfg(desktop)]
 pub async fn installed_version(path: &Path) -> Option<String> {
     let mut cmd = tokio::process::Command::new(path);
     cmd.arg("--version");
@@ -214,7 +226,18 @@ pub async fn install_latest(dest: &Path) -> Result<(), String> {
         expected_sha256(&sums, asset).ok_or_else(|| format!("no checksum for {asset}"))?;
 
     let bytes = fetch(&format!("{base}/{asset}"), Duration::from_secs(300)).await?;
-    let actual = sha256_hex(&bytes);
+    install_verified(&bytes, &expected, asset, dest)
+}
+
+/// Write `bytes` to `dest` if their SHA-256 is `expected`. A download that
+/// does not match is dropped and whatever was at `dest` stays as it was.
+pub fn install_verified(
+    bytes: &[u8],
+    expected: &str,
+    asset: &str,
+    dest: &Path,
+) -> Result<(), String> {
+    let actual = sha256_hex(bytes);
     if actual != expected {
         return Err(format!(
             "checksum mismatch for {asset}: expected {expected}, got {actual}"
@@ -222,7 +245,7 @@ pub async fn install_latest(dest: &Path) -> Result<(), String> {
     }
 
     let tmp = dest.with_extension("download");
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("save {}: {e}", tmp.display()))?;
+    std::fs::write(&tmp, bytes).map_err(|e| format!("save {}: {e}", tmp.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -254,8 +277,47 @@ async fn update_if_newer(bin_dir: &Path, current: Option<String>) -> Result<bool
         latest,
         current.as_deref().unwrap_or("none")
     );
-    install_latest(&bin_dir.join(crate::commands::youtube::ytdlp_filename())).await?;
+    let dest = bin_dir.join(crate::commands::youtube::ytdlp_filename());
+    install_latest(&dest).await?;
+    // A zipapp cannot be asked for its version without loading it into the
+    // app's Python, so remember the one just verified and installed.
+    #[cfg(not(desktop))]
+    write_zipapp_version(&dest, &latest);
     Ok(true)
+}
+
+/// Where the version of an installed zipapp is kept.
+fn zipapp_version_file(zipapp: &Path) -> std::path::PathBuf {
+    let mut name = zipapp.as_os_str().to_owned();
+    name.push(".version");
+    std::path::PathBuf::from(name)
+}
+
+#[cfg_attr(desktop, allow(dead_code))]
+fn write_zipapp_version(zipapp: &Path, version: &str) {
+    let _ = std::fs::write(zipapp_version_file(zipapp), version.trim());
+}
+
+/// The version recorded for an installed zipapp, if both are there.
+#[cfg_attr(desktop, allow(dead_code))]
+pub fn zipapp_version(zipapp: &Path) -> Option<String> {
+    if !zipapp.is_file() {
+        return None;
+    }
+    let v = std::fs::read_to_string(zipapp_version_file(zipapp)).ok()?;
+    let v = v.trim().to_string();
+    parse_version(&v).map(|_| v)
+}
+
+/// Which yt-dlp the embedded Python should import: the updated zipapp when
+/// it is at least as new as the bundled copy, else the bundled one (`None`).
+#[cfg_attr(desktop, allow(dead_code))]
+pub fn choose_zipapp(
+    bundled: Option<&str>,
+    managed: Option<(std::path::PathBuf, String)>,
+) -> Option<std::path::PathBuf> {
+    let (path, version) = managed?;
+    prefer_managed(bundled, Some(&version)).then_some(path)
 }
 
 /// Daily check: does nothing if the last one was less than a day ago.
@@ -307,6 +369,18 @@ pub async fn update_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     }
 }
 
+/// Android: the newer of the bundled yt-dlp and the updated zipapp.
+#[cfg(not(desktop))]
+async fn newest_installed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    let bundled = crate::android::ytdlp_bundled_version(app).await.ok();
+    let managed = crate::commands::youtube::managed_zipapp(app).map(|(_, v)| v);
+    match (bundled, managed) {
+        (Some(b), Some(m)) => Some(if is_newer(&m, Some(&b)) { m } else { b }),
+        (b, m) => b.or(m),
+    }
+}
+
+#[cfg(desktop)]
 async fn newest_installed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     let mut best: Option<String> = None;
     for path in crate::commands::youtube::ytdlp_candidates(app) {
@@ -423,5 +497,86 @@ mod tests {
         write_stamp(&dir, 42);
         assert_eq!(read_stamp(&dir), Some(42));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("goamp-ytdlp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_tampered_download_is_dropped_and_the_old_copy_kept() {
+        let dir = scratch("tampered");
+        let dest = dir.join("yt-dlp.pyz");
+        std::fs::write(&dest, b"old, working copy").unwrap();
+        let genuine = b"the release zipapp";
+        let expected = sha256_hex(genuine);
+
+        let err = install_verified(b"the release zipapp, tampered", &expected, "yt-dlp", &dest)
+            .unwrap_err();
+        assert!(err.contains("checksum mismatch"), "{err}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old, working copy");
+        assert!(!dest.with_extension("download").exists());
+
+        install_verified(genuine, &expected, "yt-dlp", &dest).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), genuine);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_android_asset_is_the_zipapp() {
+        // The zipapp is the release file named plain `yt-dlp`.
+        let sums = format!(
+            "{}  yt-dlp\n{}  yt-dlp_linux\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        );
+        assert_eq!(expected_sha256(&sums, "yt-dlp"), Some("a".repeat(64)));
+        if cfg!(target_os = "android") {
+            assert_eq!(asset_name(), "yt-dlp");
+        } else {
+            assert_ne!(asset_name(), "yt-dlp");
+        }
+    }
+
+    #[test]
+    fn a_zipapp_version_needs_both_files() {
+        let dir = scratch("zipver");
+        let zipapp = dir.join("yt-dlp.pyz");
+        assert_eq!(zipapp_version(&zipapp), None);
+        write_zipapp_version(&zipapp, "2026.12.12\n");
+        // A version file without the zipapp (removed, half-installed) counts as nothing.
+        assert_eq!(zipapp_version(&zipapp), None);
+        std::fs::write(&zipapp, b"zip").unwrap();
+        assert_eq!(zipapp_version(&zipapp), Some("2026.12.12".to_string()));
+        write_zipapp_version(&zipapp, "garbage");
+        assert_eq!(zipapp_version(&zipapp), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_python_path_gets_the_newer_yt_dlp() {
+        let p = std::path::PathBuf::from("/data/goamp/bin/yt-dlp.pyz");
+        let managed = |v: &str| Some((p.clone(), v.to_string()));
+        // No update installed: the bundled package.
+        assert_eq!(choose_zipapp(Some("2026.12.12"), None), None);
+        // An update newer than the APK's copy goes first on the path.
+        assert_eq!(
+            choose_zipapp(Some("2026.12.12"), managed("2027.01.05")),
+            Some(p.clone())
+        );
+        assert_eq!(
+            choose_zipapp(Some("2026.12.12"), managed("2026.12.12")),
+            Some(p.clone())
+        );
+        // A new APK brought a newer copy than the old update: bundled wins.
+        assert_eq!(
+            choose_zipapp(Some("2027.02.01"), managed("2027.01.05")),
+            None
+        );
+        // The bundled version cannot be read: the update is all there is.
+        assert_eq!(choose_zipapp(None, managed("2027.01.05")), Some(p));
     }
 }

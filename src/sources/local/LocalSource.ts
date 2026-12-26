@@ -1,4 +1,4 @@
-import { convertFileSrc } from '@tauri-apps/api/core'
+import { localAudioSrc } from '../../lib/audio-src'
 import { open } from '@tauri-apps/plugin-dialog'
 import type { ISource, SearchResult } from '../../core/ISource'
 import type { ModuleContext } from '../../core/ModuleContext'
@@ -21,7 +21,7 @@ export class LocalSource implements ISource {
 
   async resolve(track: Track): Promise<string | null> {
     if (track.source !== 'local') return null
-    return convertFileSrc(track.sourceId)
+    return localAudioSrc(track.sourceId)
   }
 
   async search(_query: string): Promise<SearchResult[]> {

@@ -609,4 +609,7 @@ export const ru: Record<string, string> = {
   "Tracks played from the internet are kept to start faster, up to 5 GB. Your own files are not touched": "Треки из интернета хранятся, чтобы быстрее включаться, до 5 ГБ. Ваши файлы не затрагиваются",
   "Takes {n} MB": "Занимает {n} МБ",
   "Reading the folder": "Читаем папку",
+  'Export to Music': 'Скопировать в «Музыку»',
+  'Copied to {where}': 'Скопировано: {where}',
+  'Could not copy the track. {v}': 'Не удалось скопировать трек. {v}',
 }
