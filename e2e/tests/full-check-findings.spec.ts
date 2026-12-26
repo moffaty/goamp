@@ -139,14 +139,21 @@ test('a refused full screen puts the visualizer back into its window', async ({ 
   const canvas = page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas')
   await expect(canvas).toBeVisible()
   const width = await canvas.getAttribute('width')
+  // The big picture lasts a second: noted as it happens, a slow machine would look too late.
+  await canvas.evaluate((el) => {
+    const seen: { big: number; leaks: number } = ((window as any).__SEEN__ = { big: 0, leaks: 0 })
+    const small = el.getAttribute('width')
+    new MutationObserver(() => {
+      if (el.getAttribute('width') === small) return
+      seen.big++
+      const win = document.querySelector('#webamp .gen-window:not(.goamp-skin-window)')!.getBoundingClientRect()
+      if (document.elementsFromPoint(win.x + win.width / 2, win.bottom + 15).some((e) => e.tagName === 'CANVAS')) seen.leaks++
+    }).observe(el, { attributes: true, attributeFilter: ['width'] })
+  })
   await canvas.dblclick()
   // Not for a moment does the picture hang out of the window.
-  await expect(canvas).not.toHaveAttribute('width', width!)
-  const leaks = await page.evaluate(() => {
-    const win = document.querySelector('#webamp .gen-window:not(.goamp-skin-window)')!.getBoundingClientRect()
-    return document.elementsFromPoint(win.x + win.width / 2, win.bottom + 15).some((e) => e.tagName === 'CANVAS')
-  })
-  expect(leaks).toBe(false)
+  await expect.poll(() => page.evaluate(() => (window as any).__SEEN__.big)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => (window as any).__SEEN__.leaks)).toBe(0)
   await expect(page.getByText('Full screen did not open')).toBeVisible()
   await expect(canvas).toHaveAttribute('width', width!)
 })
