@@ -726,4 +726,5 @@ export const ru: Record<string, string> = {
   "Phones in the same network will be able to ask for control. Windows may ask whether to let GOAMP use the network: allow it for private networks. Turn on?": "Телефоны в той же сети смогут попросить управление. Windows может спросить, пускать ли GOAMP в сеть: разрешите для частных сетей. Включить?",
   "Turn on": "Включить",
   "Could not play {name}": "Не удалось включить {name}",
+  "Sound": "Звук",
 }

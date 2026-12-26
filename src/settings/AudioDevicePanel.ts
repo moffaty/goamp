@@ -8,6 +8,7 @@ import { CROSSFADE_CHOICES, getCrossfadeSeconds, setCrossfadeSeconds } from "../
 import { getFinishTrack, setFinishTrack } from "../audio/sleep-timer";
 import { isAutoplayEnabled, setAutoplayEnabled } from "../features/autoplay/AutoplayFeature";
 import { logError } from "../lib/errors";
+import { isMobile } from "../lib/platform";
 import { t } from "../i18n";
 
 let webampRef: Webamp | null = null;
@@ -16,7 +17,8 @@ export function initAudioDevicePanel(webamp: Webamp) {
   webampRef = webamp;
 }
 
-/** Builds the Audio output tab of Settings into `root`; returns its on-show refresh. */
+/** Builds the Audio output tab of Settings into `root`; returns its on-show refresh.
+ *  On a phone Android itself chooses where the sound goes. */
 export function mountAudioDevices(root: HTMLElement): () => void {
   root.innerHTML = `
     <section class="gr-section">
@@ -50,8 +52,8 @@ export function mountAudioDevices(root: HTMLElement): () => void {
         </span>
       </label>
     </section>
-    <div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
-    <div id="ad-status" class="gr-msg"></div>
+    ${isMobile() ? "" : `<div id="ad-devices" class="gr-list" style="max-height:50vh"></div>
+    <div id="ad-status" class="gr-msg"></div>`}
   `;
   const leveler = root.querySelector<HTMLInputElement>("#ad-leveler")!;
   leveler.checked = isLevelerEnabled();

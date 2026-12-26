@@ -306,3 +306,19 @@ test('a second tap on the open tab keeps its window above the player', async ({ 
     await expect(button).toHaveAttribute('aria-current', 'page')
   }
 })
+
+test('settings on the phone show only what works there', async ({ page }) => {
+  await openPlayer(page)
+  await tab(page, 'More').tap()
+  await page.locator('#phone-more .phone-row', { hasText: 'Settings' }).tap()
+  const settings = page.locator('#settings-window')
+  await settings.getByRole('tab', { name: 'Data' }).tap()
+  await expect(settings.locator('#if-stats')).toBeVisible()
+  await expect(settings.locator('#if-cache')).toBeVisible()
+  for (const id of ['#if-remote', '#if-seed', '#if-taste', '#if-discord', '#if-log', '#if-remote-msg']) {
+    await expect(settings.locator(id)).toBeHidden()
+  }
+  await settings.getByRole('tab', { name: 'Sound' }).tap()
+  await expect(settings.locator('#ad-leveler')).toBeVisible()
+  await expect(settings.locator('#ad-devices')).toHaveCount(0)
+})

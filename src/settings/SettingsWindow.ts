@@ -5,6 +5,7 @@ import { mountYouTubeSettings } from "./GenrePanel";
 import { mountAudioDevices } from "./AudioDevicePanel";
 import { mountInterfaceSettings } from "./InterfaceSettings";
 import { mountDataSettings } from "./DataSettings";
+import { isMobile } from "../lib/platform";
 import { t } from "../i18n";
 
 export type SettingsTab = "interface" | "audio" | "scrobbling" | "youtube" | "data";
@@ -18,7 +19,7 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { id: "interface", label: t("Interface"), mount: mountInterfaceSettings },
-  { id: "audio", label: t("Audio output"), mount: mountAudioDevices },
+  { id: "audio", label: isMobile() ? t("Sound") : t("Audio output"), mount: mountAudioDevices },
   { id: "scrobbling", label: t("Scrobbling"), mount: mountScrobbleSettings },
   { id: "youtube", label: t("YouTube"), mount: mountYouTubeSettings },
   { id: "data", label: t("Data"), mount: mountDataSettings },

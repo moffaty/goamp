@@ -9,19 +9,20 @@ import { askTasteSharing, getTasteSharing, setTasteSharing } from "../recommenda
 import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
 import { askYes } from "../webamp/ask";
 import { setTone, errorText } from "../webamp/retro-ui";
+import { isMobile } from "../lib/platform";
 import { t } from "../i18n";
 
 export function mountDataSettings(root: HTMLElement): () => void {
   root.innerHTML = `
     <section class="gr-section">
-      <label class="gr-row gr-check">
+      <label class="gr-row gr-check" data-desktop>
         <input id="if-seed" type="checkbox" />
         <span class="gr-check-text">
           <span>${t("Seed downloads (P2P)")}</span>
           <span class="gr-hint">${t("Shares your downloaded tracks with other GOAMP users and shows Peers in the menu")}</span>
         </span>
       </label>
-      <label class="gr-row gr-check">
+      <label class="gr-row gr-check" data-desktop>
         <input id="if-taste" type="checkbox" />
         <span class="gr-check-text">
           <span>${t("Share my taste (P2P)")}</span>
@@ -37,7 +38,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
       </label>
     </section>
     <span id="if-share-msg" class="gr-msg" role="status"></span>
-    <section class="gr-section">
+    <section class="gr-section" data-desktop>
       <label class="gr-row gr-check">
         <input id="if-remote" type="checkbox" />
         <span class="gr-check-text">
@@ -48,7 +49,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
       <span id="if-remote-msg" class="gr-msg" role="status"></span>
       <div id="if-remote-phones"></div>
     </section>
-    <section class="gr-section">
+    <section class="gr-section" data-desktop>
       <label class="gr-check">
         <input id="if-discord" type="checkbox" ${isDiscordEnabled() ? "checked" : ""} />
         <span class="gr-check-text">${t("Show what I listen to in Discord")}</span>
@@ -62,7 +63,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
       </div>
       <span class="gr-hint">${t("Tracks played from the internet are kept to start faster, up to 5 GB. Your own files are not touched")}</span>
     </section>
-    <section class="gr-section">
+    <section class="gr-section" data-desktop>
       <div class="gr-row-inline">
         <button id="if-log" class="gr-btn">${t("Open the error log")}</button>
         <span id="if-log-msg" class="gr-msg gr-grow"></span>
@@ -70,6 +71,11 @@ export function mountDataSettings(root: HTMLElement): () => void {
       <span class="gr-hint">${t("Errors are written to a file on this computer. Attach it when you report a problem")}</span>
     </section>
   `;
+
+  // A phone has no P2P node, no Discord, no file manager to show the log in,
+  // and is not the computer to be controlled.
+  const phone = isMobile();
+  if (phone) root.querySelectorAll<HTMLElement>("[data-desktop]").forEach((e) => { e.style.display = "none"; });
 
   const notSaved = (e: unknown) =>
     setTone(root.querySelector("#if-share-msg"), t("Could not save the setting. {v}", { v: errorText(e) }), "error");
@@ -126,7 +132,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
 
   return () => {
     void showCache("audio_cache_size");
-    void drawRemote();
+    if (!phone) void drawRemote();
     getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
     getTasteSharing().then((v) => { taste.checked = v; }).catch(() => {});
   };
