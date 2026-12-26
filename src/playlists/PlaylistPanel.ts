@@ -7,6 +7,7 @@ import {
   addTrackToPlaylist,
   removeTrackFromPlaylist,
   renameTrack,
+  updateTrackSource,
   importM3u,
   exportM3u,
   type PlaylistTrack,
@@ -26,6 +27,7 @@ import { videoIdFromUrl } from "../sponsorblock/skip";
 import { playFrom } from "../player/play-next";
 import { trackNames } from "../player/track-names";
 import { importByLink } from "../youtube/import-link";
+import { findAll, MISSING } from "../youtube/external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 const tr = t;
 
@@ -55,6 +57,8 @@ function sourceLabel(source: string): string {
       return "BC";
     case "radio":
       return "URL";
+    case MISSING:
+      return "?";
     default:
       return t("File");
   }
@@ -83,7 +87,7 @@ async function openPanel() {
     <div class="gr-row-inline" style="padding:8px">
       <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
       ${isMobile() ? "" : `<button id="pl-import-btn" class="gr-btn gr-btn--sm" title="${t("Open a playlist file from Winamp, foobar2000 or VLC")}"><span class="gr-icon">${retroIcon("folder")}</span>${t("Import M3U")}</button>`}
-      <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify or Yandex Music playlist link")}">${t("Import by link")}</button>
+      <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify, Yandex Music or VK playlist link")}">${t("Import by link")}</button>
     </div>
     <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
@@ -164,7 +168,7 @@ async function importFile() {
 
 async function importLink() {
   const btn = document.getElementById("pl-link-btn") as HTMLButtonElement | null;
-  const url = await askText(t("YouTube, Spotify or Yandex Music playlist link"), "", t("Import"));
+  const url = await askText(t("YouTube, Spotify, Yandex Music or VK playlist link"), "", t("Import"));
   if (!url || btn?.disabled) return;
   if (btn) btn.disabled = true;
   try {
@@ -374,6 +378,16 @@ async function renderTracks(playlistId: string) {
       exportBtn.addEventListener("click", () => exportFile(playlistId));
       actionBar.appendChild(exportBtn);
     }
+    const missing = tracks.filter((x) => x.source === MISSING);
+    if (missing.length > 0) {
+      const findBtn = document.createElement("button");
+      findBtn.id = "pl-find-btn";
+      findBtn.className = "gr-btn gr-btn--sm pl-action-btn";
+      findBtn.textContent = t("Find missing: {n}", { n: missing.length });
+      findBtn.title = t("Look again for the tracks that were not found");
+      findBtn.addEventListener("click", () => findMissing(playlistId, missing, findBtn));
+      actionBar.appendChild(findBtn);
+    }
     container.appendChild(actionBar);
 
     if (tracks.length === 0) {
@@ -397,7 +411,7 @@ async function renderTracks(playlistId: string) {
       const albumInfo = t.album ? `<span class="gr-meta"> · ${escapeHtml(t.album)}</span>` : "";
 
       const row = document.createElement("div");
-      row.className = "gr-row pl-track-row";
+      row.className = `gr-row pl-track-row${t.source === MISSING ? " is-missing" : ""}`;
       row.innerHTML = `
         <span class="gr-row-meta" style="width:20px;text-align:right">${i + 1}</span>
         <span class="gr-grow">
@@ -415,6 +429,10 @@ async function renderTracks(playlistId: string) {
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
         if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
+        if (t.source === MISSING) {
+          setStatus(tr("{title} was not found yet", { title: t.title }));
+          return;
+        }
         playPlaylist(tracks, i);
       });
 
@@ -451,6 +469,28 @@ async function renderTracks(playlistId: string) {
     }
   } catch (e) {
     showLoadError(container, { what: t("Could not load the playlist"), error: e, context: "playlists.load_tracks", retry: () => renderTracks(playlistId) });
+  }
+}
+
+/** Looks again for the tracks an import did not find. */
+async function findMissing(playlistId: string, missing: PlaylistTrack[], btn: HTMLButtonElement) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const found = await findAll(
+      missing,
+      ({ done, total }) => setStatus(t("Finding tracks: {done} of {total}", { done, total }), "info"),
+      undefined,
+      (i, f) => updateTrackSource(missing[i]!.id, f.source, f.source_id),
+    );
+    const n = found.filter(Boolean).length;
+    if (currentPlaylistId === playlistId) await renderTracks(playlistId);
+    setStatus(n ? t("Found {n} of {total}", { n, total: missing.length }) : t("None of the tracks were found"), n ? "ok" : "info");
+  } catch (e) {
+    trackError(e, { action: "find_missing" });
+    setStatus(t("Search failed") + ". " + errorText(e), "error");
+  } finally {
+    btn.disabled = false;
   }
 }
 

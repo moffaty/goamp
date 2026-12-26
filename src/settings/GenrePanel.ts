@@ -212,7 +212,7 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     <section class="gr-section">
       <span class="gr-section-title">${t("Import a playlist")}</span>
       <div class="gr-row-inline">
-        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("YouTube, Spotify or Yandex Music playlist link")}" />
+        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("YouTube, Spotify, Yandex Music or VK playlist link")}" />
         <button id="yt-playlist-import" class="gr-btn gr-btn--primary">${t("Import")}</button>
       </div>
       <div id="yt-import-msg" class="gr-msg"></div>

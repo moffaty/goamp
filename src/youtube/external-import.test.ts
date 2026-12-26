@@ -1,38 +1,75 @@
 import { describe, it, expect, vi } from "vitest";
-import { isExternalPlaylist, pickMatch, importExternalPlaylist } from "./external-import";
+import { isExternalPlaylist, importExternalPlaylist, findAll } from "./external-import";
+import { findTrack, type FindDeps } from "./find-track";
 import type { YoutubeResult } from "./youtube-service";
 
-const yt = (id: string, duration: number): YoutubeResult => ({ id, title: id, channel: "c", duration, thumbnail: "", source: "youtube", webpage_url: "", genre: "" });
+const yt = (title: string, duration: number, source = "youtube"): YoutubeResult =>
+  ({ id: title, title, channel: "A", duration, thumbnail: "", source, webpage_url: `https://x/${title}`, genre: "" });
+const found = (id: string) => ({ source: "youtube" as const, source_id: id, duration: 201, genre: "" });
+const list = (...titles: string[]) => titles.map((title) => ({ artist: "A", title, duration: 200 }));
 
-describe("Spotify and Yandex Music import", () => {
+describe("Spotify, Yandex Music and VK import", () => {
   it("recognises playlist links", () => {
-    expect(isExternalPlaylist("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x")).toBe(true);
-    expect(isExternalPlaylist("https://open.spotify.com/intl-ru/album/4aawyAB9vmqN3uQ7FjRGTy")).toBe(true);
-    expect(isExternalPlaylist("https://music.yandex.ru/users/music-blog/playlists/2246")).toBe(true);
-    expect(isExternalPlaylist("https://www.youtube.com/playlist?list=PL123")).toBe(false);
+    for (const url of [
+      "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x",
+      "https://open.spotify.com/intl-ru/album/4aawyAB9vmqN3uQ7FjRGTy",
+      "https://music.yandex.ru/users/music-blog/playlists/2246",
+      "https://vk.ru/audios1?section=all&z=audio_playlist1_22_abc9",
+      "https://vk.com/music/playlist/-1_22",
+      "https://m.vk.com/audio?act=audio_playlist1_22&access_hash=abc9",
+    ]) expect(isExternalPlaylist(url), url).toBe(true);
+    for (const url of ["https://www.youtube.com/playlist?list=PL123", "https://vk.com/audios1", "https://notvk.com/music/playlist/1_2"])
+      expect(isExternalPlaylist(url), url).toBe(false);
   });
 
-  it("takes the result of about the same length, not the first one", () => {
-    expect(pickMatch({ artist: "a", title: "t", duration: 200 }, [yt("long", 3600), yt("ok", 205)])?.id).toBe("ok");
-    expect(pickMatch({ artist: "a", title: "t", duration: 200 }, [yt("long", 3600)])).toBeNull();
-    expect(pickMatch({ artist: "a", title: "t", duration: 0 }, [yt("first", 3600)])?.id).toBe("first");
-  });
-
-  it("saves the matches in order and lists what was not found", async () => {
+  it("saves every track in order, the missing ones too", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const progress = vi.fn();
     const r = await importExternalPlaylist("u", progress, {
-      fetchList: async () => ({ name: "Mix", service: "spotify", tracks: [
-        { artist: "A", title: "One", duration: 200 },
-        { artist: "B", title: "Two", duration: 180 },
-        { artist: "C", title: "Three", duration: 240 },
-      ] }),
-      search: async (q) => (q.includes("Two") ? [yt("x", 999)] : [yt(q, q.includes("One") ? 201 : 239)]),
+      fetchList: async () => ({ name: "Mix", service: "vk", partial: true, tracks: list("One", "Two", "Three") }),
+      find: async (t) => (t.title === "Two" ? null : found(t.title)),
       save,
     });
-    expect(r).toMatchObject({ name: "Mix (Spotify)", added: 2 });
+    expect(r).toMatchObject({ name: "Mix (VK)", added: 2, shown: 3 });
     expect(r.missing.map((m) => m.title)).toEqual(["Two"]);
-    expect(save.mock.calls[0][1].map((m: any) => m.track.title)).toEqual(["One", "Three"]);
+    expect(save.mock.calls[0]![1].map((e: any) => [e.track.title, e.found?.source_id ?? null])).toEqual([["One", "One"], ["Two", null], ["Three", "Three"]]);
     expect(progress).toHaveBeenLastCalledWith({ done: 3, total: 3 });
+  });
+
+  it("makes no playlist when nothing was found", async () => {
+    const save = vi.fn();
+    const r = await importExternalPlaylist("u", () => {}, {
+      fetchList: async () => ({ name: "Mix", service: "spotify", partial: false, tracks: list("One") }), find: async () => null, save,
+    });
+    expect(r.added).toBe(0);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("says why when nothing could be asked", async () => {
+    await expect(findAll(list("One"), () => {}, async () => { throw "timed out"; })).rejects.toBe("timed out");
+  });
+});
+
+describe("finding a track", () => {
+  const deps = (over: Partial<FindDeps>): FindDeps => ({
+    library: async () => ({ total: 0, tracks: [] }), search: async () => [], download: async () => "/cache/x.m4a", ...over,
+  });
+  const want = { artist: "A", title: "One", duration: 200 };
+
+  it("asks the user's files before YouTube", async () => {
+    const search = vi.fn();
+    const r = await findTrack(want, deps({ search, library: async () => ({ total: 1, tracks: [{ path: "/m/one.mp3", title: "One", artist: "A", album: null, genre: null, duration: 201 } as any] }) }));
+    expect(r).toMatchObject({ source: "local", source_id: "/m/one.mp3" });
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("asks SoundCloud when YouTube does not have it", async () => {
+    const r = await findTrack(want, deps({ search: async (_q, s) => (s === "soundcloud" ? [yt("One", 200, s)] : [yt("Other", 200)]) }));
+    expect(r).toMatchObject({ source: "local", source_id: "/cache/x.m4a" });
+  });
+
+  it("tells a failed search from a missing track", async () => {
+    await expect(findTrack(want, deps({ search: async (_q, s) => { if (s === "youtube") throw "HTTP 503"; return []; } }))).rejects.toBe("HTTP 503");
+    expect(await findTrack(want, deps({}))).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Turns a playlist link into a GOAMP playlist: Spotify and Yandex Music by
- * looking their tracks up on YouTube, YouTube playlists as they are. Used by
+ * Turns a playlist link into a GOAMP playlist: Spotify, Yandex Music and VK by
+ * looking their tracks up on YouTube and SoundCloud, YouTube playlists as they are. Used by
  * search, the Playlists window and the YouTube settings.
  */
 import { addTrackToPlaylist, createPlaylist, listPlaylists, youtubeGetPlaylist } from '../lib/tauri-ipc'
@@ -16,12 +16,12 @@ export interface LinkImport {
 }
 
 export async function importByLink(url: string, onProgress: (text: string) => void): Promise<LinkImport> {
-  onProgress(t('Fetching the playlist'))
+  onProgress(/\/\/([a-z]+\.)?vk\./i.test(url) ? t('Reading the list in the VK window. If VK asks something, answer it there') : t('Fetching the playlist'))
   if (isExternalPlaylist(url)) {
     const r = await importExternalPlaylist(url, ({ done, total }) =>
-      onProgress(t('Finding tracks on YouTube: {done} of {total}', { done, total })),
+      onProgress(t('Finding tracks: {done} of {total}', { done, total })),
     )
-    if (r.added === 0) return { playlistId: null, message: t('No tracks were found on YouTube') }
+    if (r.added === 0) return { playlistId: null, message: t('None of the tracks were found') }
     const missing = r.missing.length
       ? ' ' + t('Not found: {list}', {
           list: r.missing.slice(0, 5).map((m) => `${m.artist} – ${m.title}`).join('; ') + (r.missing.length > 5 ? '…' : ''),
@@ -31,7 +31,8 @@ export async function importByLink(url: string, onProgress: (text: string) => vo
     const added = (await listPlaylists()).slice(-1)[0]
     return {
       playlistId: added?.id ?? null,
-      message: t('Imported {n} tracks into {name}', { n: r.added, name: r.name }) + missing,
+      message: t('Imported {n} tracks into {name}', { n: r.added, name: r.name }) + missing +
+        (r.shown ? '. ' + t('The site shows only the first {n} tracks, there may be more', { n: r.shown }) : ''),
     }
   }
 
