@@ -38,6 +38,20 @@ type Node interface {
 	SetSharing(on bool)
 }
 
+// Networked is a Node whose network goes on and off while it runs.
+type Networked interface {
+	Node
+	// SetNetwork chooses where peers are met. Everything off means no
+	// connection at all.
+	SetNetwork(want Network) error
+	Network() Network
+}
+
+// Network is where the node may meet peers. The zero value is silence.
+type Network struct {
+	LAN bool `json:"lan"`
+}
+
 // Protocol is a libp2p stream handler with an ID.
 // Implement this to add a new P2P protocol to the node.
 type Protocol interface {

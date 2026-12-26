@@ -8,6 +8,7 @@ import (
 	"github.com/goamp/sdk/sdk"
 	"github.com/goamp/sdk/sdk/archive"
 	"github.com/goamp/sdk/sdk/node"
+	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,21 +27,13 @@ func newContentNode(t *testing.T, arch sdk.Archive) *node.P2PNode {
 	return n
 }
 
-// connectWithRetry dials b from a, tolerating the transient libp2p TLS
-// simultaneous-open handshake race that can occur when mDNS auto-dials at the
-// same time as an explicit Connect.
-func connectWithRetry(t *testing.T, a, b *node.P2PNode) {
+// connectWithRetry dials b from a. mDNS may dial at the same moment, and then
+// one handshake can fail; libp2p waits about 5 s before it dials again.
+func connectWithRetry(t *testing.T, a *node.P2PNode, b interface{ AddrInfo() peer.AddrInfo }) {
 	t.Helper()
-	var err error
-	for i := 0; i < 5; i++ {
-		if err = a.Connect(context.Background(), b.AddrInfo()); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(a.Peers()) > 0 },
-		2*time.Second, 50*time.Millisecond, "nodes must be connected")
+	require.Eventually(t, func() bool {
+		return a.Connect(context.Background(), b.AddrInfo()) == nil && len(a.Peers()) > 0
+	}, 15*time.Second, 100*time.Millisecond, "nodes must be connected")
 }
 
 // Fetch (hit + miss) share one connected pair to keep the number of concurrent
