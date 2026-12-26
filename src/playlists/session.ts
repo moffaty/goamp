@@ -69,6 +69,26 @@ export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInp
   return { tracks, index }
 }
 
+/** Where a saved track plays from; null for a station that cannot be put on air again. */
+export function entryUrl(source: string, sourceId: string): string | null {
+  return source === 'radio' ? stationUrl(sourceId) : savedTrackUrl(source, sourceId.replace(PART, ''))
+}
+
+/** Songs of a long video play their own part of it again. */
+export function restoreParts(ids: Array<number | undefined>, saved: Array<{ source_id: string; title: string }>): void {
+  saved.forEach((s, i) => {
+    const part = partOf(s.source_id)
+    const id = ids[i]
+    if (part && id != null) restoreChapter(id, { ...part, title: s.title })
+  })
+}
+
+/** A track of the player the way playlists keep it: a whole video by its id. */
+export function asSaved(track: TrackInput): TrackInput {
+  if (track.source === 'radio' || PART.test(track.source_id)) return track
+  return { ...track, source_id: videoIdFromUrl(track.source_id) ?? track.source_id }
+}
+
 let saveNow: () => Promise<void> = async () => {}
 
 /** Saves a change that is still waiting to be saved. */
@@ -80,9 +100,7 @@ async function restore(webamp: Webamp, store: Store, playlists: PlaylistService)
   // Sessions saved by 0.1.2 and older also hold the hint of an empty player.
   const index = Number(localStorage.getItem(INDEX_KEY) ?? 0)
   const rows = (await playlists.loadSession()).filter((s) => !/^(blob|data):/i.test(s.source_id))
-  const urls = rows.map((s) =>
-    s.source === 'radio' ? stationUrl(s.source_id) : savedTrackUrl(s.source, s.source_id.replace(PART, '')),
-  )
+  const urls = rows.map((s) => entryUrl(s.source, s.source_id))
   const saved = rows.filter((_, i) => urls[i] !== null)
   if (saved.length === 0) return
   store.dispatch({ type: 'REMOVE_ALL_TRACKS' })
@@ -95,10 +113,7 @@ async function restore(webamp: Webamp, store: Store, playlists: PlaylistService)
   )
   // Loads the track without playing it, so Play goes on from there.
   const order: number[] = store.getState().playlist.trackOrder
-  saved.forEach((s, i) => {
-    const part = partOf(s.source_id)
-    if (part && order[i] != null) restoreChapter(order[i], { ...part, title: s.title })
-  })
+  restoreParts(order, saved)
   store.dispatch({ type: 'BUFFER_TRACK', id: order[saved.indexOf(rows[index]!)] ?? order[0] })
 }
 

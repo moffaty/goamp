@@ -1,4 +1,4 @@
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { invoke } from '@tauri-apps/api/core'
 import type { PlayerStore } from '../player/PlayerStore'
 import { showStatus } from '../features/autoplay/autoplay-status'
 import { logEvent } from '../lib/event-log'
@@ -47,15 +47,30 @@ function leaveFailedFullscreen(): void {
   showStatus(t('Full screen did not open'))
 }
 
+/** Where the player's windows were before full screen. */
+let placesBefore: Record<string, { x: number; y: number }> | null = null
+/** By then the app's window has its old size again, and Webamp has seen it. */
+const BACK_MS = 600
+
 /**
- * On Windows a page's full screen only fills the app's window, and that one
- * leaves the taskbar visible: the window has to go full screen as well.
+ * On Windows the app's window has to be told to cover the taskbar. On the way
+ * back it changes its size in steps, and Webamp pushes its windows around to
+ * keep them inside each one: they are put back where they were.
  */
 function coverTaskbar(): void {
   if (!/Windows/.test(navigator.userAgent)) return
-  getCurrentWindow()
-    .setFullscreen(!!document.fullscreenElement)
-    .catch((error) => logEvent('error', 'window.fullscreen', { error }))
+  if (document.fullscreenElement) {
+    placesBefore = _store?.windowPositions() ?? null
+    invoke('cover_taskbar').catch((error) => logEvent('error', 'window.fullscreen', { error }))
+    return
+  }
+  const positions = placesBefore
+  placesBefore = null
+  if (!positions) return
+  setTimeout(() => {
+    if (document.fullscreenElement) placesBefore = positions
+    else _store?.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', positions, absolute: true })
+  }, BACK_MS)
 }
 
 /** Whether an element belongs to the visualizer's window. */

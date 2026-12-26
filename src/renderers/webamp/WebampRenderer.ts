@@ -153,7 +153,7 @@ function webampInfoToTrack(info: TrackInfo): Track {
   return {
     id: '',
     title: info.metaData?.title || url.split('/').pop() || 'Unknown',
-    artist: info.metaData?.artist || 'Unknown',
+    artist: info.metaData?.artist ?? '',
     duration: info.duration,
     source,
     sourceId: url,

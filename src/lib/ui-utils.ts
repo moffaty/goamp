@@ -61,11 +61,11 @@ export function getSkinColors(webamp: Webamp | null): SkinColors {
   return DEFAULT_COLORS;
 }
 
-/** HTML-escape a string */
+/** HTML-escape a string, for text and for quoted attributes alike */
 const _escapeDiv = document.createElement("div");
 export function escapeHtml(s: string): string {
   _escapeDiv.textContent = s;
-  return _escapeDiv.innerHTML;
+  return _escapeDiv.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 /** Format seconds as m:ss */
@@ -108,14 +108,17 @@ export function isFrontWindow(panel: HTMLElement): boolean {
 
 const isOpen = (panel: HTMLElement) => panel.isConnected && panel.style.display !== "none";
 
-/** Closes the window on Escape when it is in front; clicks outside leave it open. */
-export function wireEscape(panel: HTMLElement, close: () => void): void {
+/** Closes the window on Escape when it is in front; clicks outside leave it open.
+ *  Returns what stops it, for windows that are built anew on each opening. */
+export function wireEscape(panel: HTMLElement, close: () => void): () => void {
   closesOnEscape(panel);
-  document.addEventListener("keydown", (e) => {
+  const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !isOpen(panel) || !isFrontWindow(panel)) return;
     e.stopImmediatePropagation();
     close();
-  });
+  };
+  document.addEventListener("keydown", onKey);
+  return () => document.removeEventListener("keydown", onKey);
 }
 
 export function wireDismiss(panel: HTMLElement, close: () => void): void {

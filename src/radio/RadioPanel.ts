@@ -1,3 +1,4 @@
+import { listKeys } from "../lib/list-keys";
 import {
   radioSearch,
   radioByTag,
@@ -106,7 +107,11 @@ function createPanel() {
   });
 }
 
+/** Grows with every view: a slower answer to an earlier one is not drawn. */
+let turn = 0;
+
 function setActiveTab(view: typeof currentView) {
+  turn++;
   currentView = view;
   panel?.querySelectorAll(".radio-nav-btn").forEach((btn) => {
     const v = (btn as HTMLElement).dataset.view;
@@ -126,6 +131,7 @@ async function renderBrowse() {
   const el = content();
   if (!el) return;
   setActiveTab("browse");
+  const mine = turn;
 
   el.innerHTML = `<div class="gr-empty">${t("Loading genres")}</div>`;
 
@@ -133,6 +139,7 @@ async function renderBrowse() {
     if (cachedTags.length === 0) {
       cachedTags = await radioTags();
     }
+    if (mine !== turn) return;
 
     // Group popular tags
     const popular = cachedTags.slice(0, 60);
@@ -155,6 +162,7 @@ async function renderBrowse() {
       });
     });
   } catch (e) {
+    if (mine !== turn) return;
     showLoadError(el, { what: t("Could not load the station genres"), error: e, context: "radio.load_tags", retry: () => renderBrowse() });
   }
 }
@@ -163,12 +171,15 @@ async function renderStationsByTag(tag: string) {
   const el = content();
   if (!el) return;
 
+  const mine = ++turn;
   el.innerHTML = `<div class="gr-empty">${t("Loading stations")}</div>`;
 
   try {
     const stations = await radioByTag(tag, 100);
+    if (mine !== turn) return;
     renderStationList(el, stations, escapeHtml(tag), () => renderBrowse());
   } catch (e) {
+    if (mine !== turn) return;
     showLoadError(el, { what: t("Could not load the stations"), error: e, context: "radio.load_by_tag", retry: () => renderStationsByTag(tag) });
   }
 }
@@ -194,13 +205,16 @@ async function renderSearch() {
   const doSearch = async () => {
     const q = input.value.trim();
     if (!q) return;
+    const mine = ++turn;
     localStorage.setItem("goamp_radio_query", q);
     const results = el.querySelector("#radio-search-results") as HTMLDivElement;
     results.innerHTML = `<div class="gr-empty">${t("Searching")}</div>`;
     try {
       const stations = await radioSearch(q, undefined, undefined, 50);
+      if (mine !== turn) return;
       renderStationList(results, stations, t("Results for {q}", { q: escapeHtml(q) }));
     } catch (e) {
+      if (mine !== turn) return;
       showLoadError(results, { what: t("Search failed"), error: e, context: "radio.search", retry: doSearch });
     }
   };
@@ -218,17 +232,20 @@ async function renderFavorites() {
   const el = content();
   if (!el) return;
   setActiveTab("favorites");
+  const mine = turn;
 
   el.innerHTML = `<div class="gr-empty">${t("Loading favorites")}</div>`;
 
   try {
     const stations = await radioListFavorites();
+    if (mine !== turn) return;
     if (stations.length === 0) {
       el.innerHTML = `<div class="gr-empty">${t("No favorite stations yet. Star one in Browse or Search")}</div>`;
       return;
     }
     renderStationList(el, stations, t("Favorites"), undefined, true);
   } catch (e) {
+    if (mine !== turn) return;
     showLoadError(el, { what: t("Could not load favorite stations"), error: e, context: "radio.load_favorites", retry: () => renderFavorites() });
   }
 }
@@ -239,11 +256,13 @@ async function renderCustom() {
   const el = content();
   if (!el) return;
   setActiveTab("custom");
+  const mine = turn;
 
   el.innerHTML = `<div class="gr-empty">${t("Loading")}</div>`;
 
   try {
     const stations = await radioListCustom();
+    if (mine !== turn) return;
 
     el.innerHTML = `
       <section class="gr-section">
@@ -272,7 +291,11 @@ async function renderCustom() {
       const name = (el.querySelector("#radio-custom-name") as HTMLInputElement).value.trim();
       const url = (el.querySelector("#radio-custom-url") as HTMLInputElement).value.trim();
       const tags = (el.querySelector("#radio-custom-tags") as HTMLInputElement).value.trim();
-      if (!name || !url) return;
+      if (!name || !url) {
+        setTone(el.querySelector("#radio-custom-msg"), name ? t("Enter the stream URL") : t("Enter a name"), "error");
+        el.querySelector<HTMLInputElement>(name ? "#radio-custom-url" : "#radio-custom-name")!.focus();
+        return;
+      }
       try {
         await radioAddCustom(name, url, tags || undefined);
         renderCustom();
@@ -282,6 +305,7 @@ async function renderCustom() {
       }
     });
   } catch (e) {
+    if (mine !== turn) return;
     showLoadError(el, { what: t("Could not load your stations"), error: e, context: "radio.load_custom", retry: () => renderCustom() });
   }
 }
@@ -299,7 +323,11 @@ async function renderPlaying() {
   }
 
   const np = nowPlaying;
+  const mine = turn;
   const segments = await radioListCached().catch(() => [] as CachedSegment[]);
+  if (mine !== turn) return;
+  // Drawn again when a new song starts: what was just saved stays said.
+  const said = el.querySelector("#radio-save-msg")?.cloneNode(true);
 
   // The LCD is the panel's one bright element: what is on air right now.
   el.innerHTML = `
@@ -318,16 +346,18 @@ async function renderPlaying() {
     ${segments.length > 0 ? `
       <span class="gr-label">${t("Heard on this station. Save one to keep it")}</span>
       <div id="radio-segments" class="gr-list" style="max-height:40vh">
-        ${segments.map((s, i) => `
-          <div class="gr-row radio-segment-row" data-idx="${i}">
+        ${segments.map((s) => `
+          <div class="gr-row radio-segment-row" data-idx="${s.index}">
             <span class="gr-row-title">${escapeHtml(s.title)}</span>
             <span class="gr-row-meta">${formatDuration(s.duration_secs)}</span>
-            <button class="gr-btn gr-btn--sm radio-save-seg" data-idx="${i}">${t("Save")}</button>
+            <button class="gr-btn gr-btn--sm radio-save-seg" data-idx="${s.index}">${t("Save")}</button>
           </div>
         `).join("")}
       </div>
     ` : `<span class="gr-hint">${t("Tracks show up here as the station sends their names")}</span>`}
   `;
+
+  if (said) el.querySelector("#radio-save-msg")!.replaceWith(said);
 
   el.querySelector("#radio-stop-btn")!.addEventListener("click", async () => {
     stopPlayer();
@@ -434,6 +464,7 @@ function renderStationList(
     container.querySelector(".radio-back-btn")?.addEventListener("click", onBack);
   }
 
+  listKeys(container.querySelector<HTMLElement>(".gr-list")!, ".radio-station-row");
   container.querySelectorAll<HTMLElement>(".radio-station-row").forEach((row) => {
     row.addEventListener("click", () => void doPlay(stations[Number(row.dataset.idx)]!));
   });
@@ -554,8 +585,10 @@ function setOnAir(on: boolean) {
     ? setInterval(async () => {
         const np = await radioNowPlaying().catch(() => null);
         if (np && isPlaying) {
+          const newSong = np.title !== nowPlaying?.title;
           nowPlaying = np;
           updateNowPlaying();
+          if (newSong && visible && currentView === "playing") void renderPlaying();
         }
       }, 5000)
     : null;

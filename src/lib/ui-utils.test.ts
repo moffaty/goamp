@@ -79,9 +79,14 @@ describe("escapeHtml", () => {
     expect(escapeHtml("hello world")).toBe("hello world");
   });
 
-  it("preserves quotes (textContent/innerHTML does not escape them)", () => {
-    const result = escapeHtml('"test"');
-    expect(result).toBe('"test"');
+  it("cannot be broken out of inside an attribute", () => {
+    const text = `x" onmouseover="alert(1)' y`;
+    const box = document.createElement("div");
+    box.innerHTML = `<b title="${escapeHtml(text)}" lang='${escapeHtml(text)}'></b>`;
+    const b = box.firstElementChild!;
+    expect(b.getAttributeNames()).toEqual(["title", "lang"]);
+    expect(b.getAttribute("title")).toBe(text);
+    expect(b.getAttribute("lang")).toBe(text);
   });
 });
 

@@ -28,6 +28,13 @@ export function usable(saved: unknown, screen: { width: number; height: number }
   return all
 }
 
+let place: (() => Positions | undefined) | null = null
+/** While the player has stepped aside for a window, its own place is what gets
+ *  remembered. `null` when it is back. */
+export function rememberInstead(own: (() => Positions | undefined) | null): void {
+  place = own
+}
+
 function positionsOf(store: Store): Positions {
   const out: Positions = {}
   for (const [id, w] of Object.entries<any>(store.getState()?.windows?.genWindows ?? {})) {
@@ -59,7 +66,7 @@ export function initPlayerPosition(webamp: unknown): void {
     seen = now
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
-      const json = JSON.stringify(positionsOf(store))
+      const json = JSON.stringify(place?.() ?? positionsOf(store))
       if (json === last) return
       last = json
       try {

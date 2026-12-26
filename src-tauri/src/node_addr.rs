@@ -5,14 +5,25 @@
 //! `127.0.0.1`). A single source means the verification gate can point every
 //! caller at a stand by changing one function.
 
-/// The port the sidecar listens on. `node.rs` passes this to the spawned
-/// process as `--api-port`, so the value the app dials and the value the
-/// sidecar binds agree. Only test builds honour `GOAMP_NODE_BASE` (see
-/// `net_base::resolve`): there `base()` points at the stand while `node.rs`
-/// would still spawn the sidecar on this port, so the two disagree by design.
-/// A release build always dials this port.
+use std::sync::atomic::{AtomicU16, Ordering};
+
+/// The port the sidecar is asked to use. When another program holds it, the
+/// sidecar takes a free one and says which.
+pub const PREFERRED_PORT: u16 = 7472;
+
+/// Where the sidecar really listens; 0 while it is not up, so that nothing is
+/// sent to a stranger's port.
+static PORT: AtomicU16 = AtomicU16::new(0);
+
+/// The port the running sidecar reported. Only test builds honour
+/// `GOAMP_NODE_BASE` (see `net_base::resolve`), which bypasses it.
 pub fn port() -> u16 {
-    7472
+    PORT.load(Ordering::Relaxed)
+}
+
+#[cfg(desktop)]
+pub fn set_port(port: u16) {
+    PORT.store(port, Ordering::Relaxed);
 }
 
 /// The sidecar's HTTP base, with no trailing slash: callers append paths

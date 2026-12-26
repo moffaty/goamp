@@ -1,0 +1,72 @@
+name: Catalogue of genres and artists
+
+# Collects the catalogue anew once a month and opens a pull request with it.
+# A person merges it; apps already installed pick it up from master within a week.
+on:
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: catalogue
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 23
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A run cut short by a busy service goes on from here when started again.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .catalog-cache
+          key: catalogue-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: catalogue-${{ github.run_id }}-
+
+      - name: Collect
+        run: node scripts/catalog/collect.mjs
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .catalog-cache
+          key: catalogue-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Build and check
+        run: |
+          cp catalog/catalog.json "$RUNNER_TEMP/old.json"
+          node scripts/catalog/build.mjs
+          set -o pipefail
+          node scripts/catalog/check.mjs --against "$RUNNER_TEMP/old.json" | tee "$RUNNER_TEMP/report.txt"
+          pnpm exec vitest run src/onboarding
+
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          month=$(date +%Y-%m)
+          branch="catalogue/$month-${{ github.run_id }}-${{ github.run_attempt }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add catalog/catalog.json
+          git commit -m "Update the catalogue of genres and artists, $month"
+          git push origin "$branch"
+          { echo 'Collected by the monthly job. What the check says:'; echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } > "$RUNNER_TEMP/body.md"
+          gh pr create --base master --head "$branch" --title "Update the catalogue of genres and artists, $month" --body-file "$RUNNER_TEMP/body.md"

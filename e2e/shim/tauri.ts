@@ -90,6 +90,7 @@ const WRITE_COMMANDS = new Set([
   'log_append',
   'discord_set_activity',
   'discord_clear',
+  'cover_taskbar',
   'log_folder',
 ])
 
@@ -175,15 +176,15 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
   reject(command, `[e2e] no golden for command: ${command}`)
 }
 
-export function convertFileSrc(path: string): string {
-  return `/fixtures/${path.split('/').pop()}`
+export function convertFileSrc(path: string, protocol = 'asset'): string {
+  // A video keeps its scheme in the address, as in the app.
+  return `/fixtures/${path.split('/').pop()}${protocol === 'asset' ? '' : `?${protocol}`}`
 }
 
 const windowCall = (command: string) => async () => void calls.push({ command })
 const noopWindow = {
   hide: windowCall('window:hide'),
   minimize: windowCall('window:minimize'),
-  setFullscreen: async (on: boolean) => void calls.push({ command: 'window:fullscreen', args: { on } }),
   setAlwaysOnTop: async () => {},
   setAlwaysOnBottom: async () => {},
   setIgnoreCursorEvents: async () => {},
