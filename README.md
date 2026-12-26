@@ -11,6 +11,8 @@ files, learns your taste, and pretends it's 1999.
 - **Winamp UI** — the real thing, via the Webamp library
 - **YouTube streaming** — `goampaudio://` protocol streams via yt-dlp,
   caches in the background for instant replay
+- **Audius** — a third tab in Search: independent artists, full tracks, straight
+  from its open API without a key or a download
 - **Similar music after the queue** — an album or playlist plays to its end,
   then tracks like it follow. They come from the YouTube Mix of several of its
   tracks; GOAMP's own recommender steps in when YouTube has nothing. Off by
@@ -26,7 +28,8 @@ files, learns your taste, and pretends it's 1999.
 - **Your music**: pick genres and artists at the first start or in Settings; the radio starts from them, their new releases show up
 - **Internet radio**, **playlists**, **scrobbling** (Last.fm / ListenBrainz)
 - **P2P node** — Go-based libp2p sidecar for peer-based recommendations, taste
-  gossip, and peer-to-peer transfer of downloaded track audio. Seeding is
+  gossip, and peer-to-peer transfer of downloaded track audio. Peers are found
+  on the local network only, not over the internet yet. Seeding is
   **off by default** and takes explicit consent; the archive stays within quota
 - **Modular architecture** — sources, renderers, features all plug in via
   `IFeature` / `ISource` / `IRenderer` interfaces

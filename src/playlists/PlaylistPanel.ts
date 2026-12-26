@@ -62,6 +62,8 @@ function sourceLabel(source: string): string {
       return "SC";
     case "bandcamp":
       return "BC";
+    case "audius":
+      return "AU";
     case "radio":
       return "URL";
     case MISSING:

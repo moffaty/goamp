@@ -143,14 +143,21 @@ test('a refused full screen puts the visualizer back into its window', async ({ 
   const canvas = page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas')
   await expect(canvas).toBeVisible()
   const width = await canvas.getAttribute('width')
+  // The big picture lasts a second: noted as it happens, a slow machine would look too late.
+  await canvas.evaluate((el) => {
+    const seen: { big: number; leaks: number } = ((window as any).__SEEN__ = { big: 0, leaks: 0 })
+    const small = el.getAttribute('width')
+    new MutationObserver(() => {
+      if (el.getAttribute('width') === small) return
+      seen.big++
+      const win = document.querySelector('#webamp .gen-window:not(.goamp-skin-window)')!.getBoundingClientRect()
+      if (document.elementsFromPoint(win.x + win.width / 2, win.bottom + 15).some((e) => e.tagName === 'CANVAS')) seen.leaks++
+    }).observe(el, { attributes: true, attributeFilter: ['width'] })
+  })
   await canvas.dblclick()
   // Not for a moment does the picture hang out of the window.
-  await expect(canvas).not.toHaveAttribute('width', width!)
-  const leaks = await page.evaluate(() => {
-    const win = document.querySelector('#webamp .gen-window:not(.goamp-skin-window)')!.getBoundingClientRect()
-    return document.elementsFromPoint(win.x + win.width / 2, win.bottom + 15).some((e) => e.tagName === 'CANVAS')
-  })
-  expect(leaks).toBe(false)
+  await expect.poll(() => page.evaluate(() => (window as any).__SEEN__.big)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => (window as any).__SEEN__.leaks)).toBe(0)
   await expect(page.getByText('Full screen did not open')).toBeVisible()
   await expect(canvas).toHaveAttribute('width', width!)
 })
@@ -187,14 +194,22 @@ test('windows and the playlist are monospaced, and the skin font is one switch a
 
 test.describe('on Windows', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140' })
-  test('full screen takes the app window along, over the taskbar', async ({ page }) => {
+  test('full screen covers the taskbar and leaves the player where it was', async ({ page }) => {
     await start(page)
-    const calls = () => page.evaluate(() => (window as any).__E2E_CALLS__?.filter((c: any) => c.command === 'window:fullscreen').map((c: any) => c.args.on))
+    const calls = () => page.evaluate(() => (window as any).__E2E_CALLS__.filter((c: any) => c.command === 'cover_taskbar').length)
+    const place = () => page.locator('#main-window').boundingBox()
     await page.keyboard.press('Control+m')
+    await page.waitForTimeout(500)
+    const before = await place()
     await page.locator('#webamp .gen-window:not(.goamp-skin-window) canvas').dblclick()
-    await expect.poll(calls).toEqual([true])
+    await expect.poll(calls).toBe(1)
+    // The app's window is small for a moment on the way back.
+    const size = page.viewportSize()!
     await page.evaluate(() => document.exitFullscreen())
-    await expect.poll(calls).toEqual([true, false])
+    await page.setViewportSize({ width: 700, height: 420 })
+    await page.setViewportSize(size)
+    await expect.poll(place).toEqual(before)
+    expect(await calls()).toBe(1)
   })
 })
 
