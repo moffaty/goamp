@@ -3,6 +3,7 @@ use tauri::{Listener, Manager};
 
 pub mod account;
 mod aggregator;
+mod asset_protocol;
 mod audio_protocol;
 mod charts;
 mod commands;
@@ -129,7 +130,9 @@ pub fn run() {
 
     let builder = builder
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
-        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
+        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle)
+        // Files on disk, in place of Tauri's own handler — see asset_protocol.rs.
+        .register_asynchronous_uri_scheme_protocol("asset", asset_protocol::handle);
 
     manage_shared_state(builder)
         .invoke_handler(from_the_player(tauri::generate_handler![
