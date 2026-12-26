@@ -12,6 +12,7 @@ async function start(page: Page, overrides: Record<string, unknown> = {}) {
 }
 
 test('Escape closes Welcome, Genres, Lyrics and the presets', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // with the falling code the first Escape skips that
   await start(page, { keepWelcome: true })
   await expect(page.locator('#goamp-welcome')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -194,10 +195,11 @@ test.describe('on Windows', () => {
 })
 
 test('a second playlist link says that the first is still being imported', async ({ page }) => {
-  await page.addInitScript(() => {
-    ;(window as any).__E2E_OVERRIDES__ = { ...(window as any).__E2E_OVERRIDES__ }
-  })
   await start(page)
+  await page.evaluate(() => {
+    // The first import never answers.
+    ;(window as any).__E2E_OVERRIDES__ = { ...(window as any).__E2E_OVERRIDES__, external_playlist: new Promise(() => {}) }
+  })
   await page.keyboard.press('Control+y')
   const input = page.locator('#yt-search-input')
   await input.fill('https://music.yandex.ru/album/3389007')

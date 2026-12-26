@@ -7,8 +7,10 @@ import {
   addTrackToPlaylist,
   removeTrackFromPlaylist,
   renameTrack,
+  updateTrackSource,
   importM3u,
   exportM3u,
+  type Playlist,
   type PlaylistTrack,
   type TrackInput,
 } from "../lib/tauri-ipc";
@@ -20,13 +22,13 @@ import { askFields, askText, askYes } from "../webamp/ask";
 import type Webamp from "webamp";
 import { t } from "../i18n";
 import { isMobile } from "../lib/platform";
-import { savedTrackUrl } from "./track-url";
-import { queueOf } from "./session";
-import { videoIdFromUrl } from "../sponsorblock/skip";
+import { asSaved, entryUrl, queueOf, restoreParts } from "./session";
 import { playFrom } from "../player/play-next";
 import { trackNames } from "../player/track-names";
-import { importByLink } from "../youtube/import-link";
+import { importByLink, importProgress } from "../youtube/import-link";
+import { findAll, MISSING } from "../youtube/external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
+import { listKeys } from "../lib/list-keys";
 const tr = t;
 
 let panel: HTMLElement | null = null;
@@ -55,6 +57,8 @@ function sourceLabel(source: string): string {
       return "BC";
     case "radio":
       return "URL";
+    case MISSING:
+      return "?";
     default:
       return t("File");
   }
@@ -83,7 +87,7 @@ async function openPanel() {
     <div class="gr-row-inline" style="padding:8px">
       <button id="pl-new-btn" class="gr-btn gr-btn--sm"><span class="gr-icon">${retroIcon("plus")}</span>${t("New playlist")}</button>
       ${isMobile() ? "" : `<button id="pl-import-btn" class="gr-btn gr-btn--sm" title="${t("Open a playlist file from Winamp, foobar2000 or VLC")}"><span class="gr-icon">${retroIcon("folder")}</span>${t("Import M3U")}</button>`}
-      <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify or Yandex Music playlist link")}">${t("Import by link")}</button>
+      <button id="pl-link-btn" class="gr-btn gr-btn--sm" title="${t("YouTube, Spotify, Yandex Music or VK playlist link")}">${t("Import by link")}</button>
     </div>
     <div class="gr-row-inline" style="align-items:stretch;padding:0 8px 8px;gap:8px;height:320px;max-height:60vh">
       <div id="pl-list" class="gr-list" style="width:168px;flex:none"></div>
@@ -100,15 +104,15 @@ async function openPanel() {
   document.getElementById("pl-link-btn")!.addEventListener("click", () => importLink());
   document.addEventListener("keydown", panelKeyHandler);
 
-  await renderPlaylists();
+  const playlists = await renderPlaylists();
 
-  // Restore last selected playlist
+  // The last one shown, or the first: an empty half of the window says nothing.
   const lastId = localStorage.getItem("goamp_last_playlist_id");
-  if (lastId && !currentPlaylistId) {
-    currentPlaylistId = lastId;
-    await renderPlaylists();
-    await renderTracks(lastId);
-  }
+  const show = playlists.find((p) => p.id === lastId) ?? playlists[0];
+  if (show && panel && !currentPlaylistId) await selectPlaylist(show.id);
+  // An import goes on while the window is closed.
+  const running = importProgress();
+  if (running) setStatus(running, "info");
 }
 
 function panelKeyHandler(e: KeyboardEvent) {
@@ -120,7 +124,8 @@ function panelKeyHandler(e: KeyboardEvent) {
 function closePanel() {
   if (panel) {
     document.removeEventListener("keydown", panelKeyHandler);
-    panel.remove();
+    // The wrapper that holds the skin frame goes too.
+    (panel.closest("[data-goamp-skin]") ?? panel).remove();
     panel = null;
     currentPlaylistId = null;
   }
@@ -164,11 +169,11 @@ async function importFile() {
 
 async function importLink() {
   const btn = document.getElementById("pl-link-btn") as HTMLButtonElement | null;
-  const url = await askText(t("YouTube, Spotify or Yandex Music playlist link"), "", t("Import"));
+  const url = await askText(t("YouTube, Spotify, Yandex Music or VK playlist link"), "", t("Import"));
   if (!url || btn?.disabled) return;
   if (btn) btn.disabled = true;
   try {
-    const r = await importByLink(url.trim(), (text) => setStatus(text, "info"));
+    const r = await importByLink(url.trim(), (text) => setStatus(text, "info"), () => !!panel);
     if (r.playlistId && panel) await selectPlaylist(r.playlistId);
     setStatus(r.message, r.playlistId ? "ok" : "error");
   } catch (e) {
@@ -216,26 +221,27 @@ async function promptNewPlaylist() {
   if (!name) return;
 
   try {
-    await createPlaylist(name);
+    const made = await createPlaylist(name);
     track("playlist_created");
-    await renderPlaylists();
+    await selectPlaylist(made.id);
   } catch (e) {
     trackError(e, { action: "create_playlist" });
     setStatus(t("Could not create the playlist: {v}", { v: errorText(e) }), "error");
   }
 }
 
-async function renderPlaylists() {
+async function renderPlaylists(): Promise<Playlist[]> {
   const container = document.getElementById("pl-list");
-  if (!container) return;
+  if (!container) return [];
 
   try {
     const playlists = await listPlaylists();
+    const hadFocus = container.contains(document.activeElement);
     container.innerHTML = "";
 
     if (playlists.length === 0) {
       container.innerHTML = `<div class="gr-empty">${t("No playlists yet")}</div>`;
-      return;
+      return playlists;
     }
 
     for (const pl of playlists) {
@@ -283,8 +289,12 @@ async function renderPlaylists() {
 
       container.appendChild(row);
     }
+    listKeys(container, ".gr-row");
+    if (hadFocus) container.querySelector<HTMLElement>(".gr-row.is-active")?.focus();
+    return playlists;
   } catch (e) {
-    showLoadError(container, { what: t("Could not load playlists"), error: e, context: "playlists.load", retry: () => renderPlaylists() });
+    showLoadError(container, { what: t("Could not load playlists"), error: e, context: "playlists.load", retry: () => void renderPlaylists() });
+    return [];
   }
 }
 
@@ -293,7 +303,31 @@ function playerQueue(): { tracks: TrackInput[]; index: number } {
   const state = (webampRef as any)?.store?.getState();
   // Autoplay's picks are in the queue as well, so they count here.
   const { tracks, index } = queueOf(state, new Set());
-  return { tracks: tracks.map((x) => ({ ...x, source_id: videoIdFromUrl(x.source_id) ?? x.source_id })), index };
+  return { tracks: tracks.map(asSaved), index };
+}
+
+/** A playlist that fits the window needs no search. */
+const FILTER_FROM = 10;
+
+/** A field that leaves only the rows with every typed word. */
+function trackFilter(container: HTMLElement): HTMLElement {
+  const input = document.createElement("input");
+  input.id = "pl-filter";
+  input.className = "gr-input";
+  input.type = "text";
+  input.autocomplete = "off";
+  input.placeholder = t("Find in this playlist");
+  input.setAttribute("aria-label", t("Find in this playlist"));
+  input.style.cssText = "margin:4px;flex:none";
+  input.addEventListener("input", () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const row of container.querySelectorAll<HTMLElement>(".pl-track-row")) {
+      const text = (row.dataset.find ?? "");
+      row.style.display = words.every((w) => text.includes(w)) ? "" : "none";
+    }
+    listKeys(container, ".pl-track-row");
+  });
+  return input;
 }
 
 async function renderTracks(playlistId: string) {
@@ -374,6 +408,16 @@ async function renderTracks(playlistId: string) {
       exportBtn.addEventListener("click", () => exportFile(playlistId));
       actionBar.appendChild(exportBtn);
     }
+    const missing = tracks.filter((x) => x.source === MISSING);
+    if (missing.length > 0) {
+      const findBtn = document.createElement("button");
+      findBtn.id = "pl-find-btn";
+      findBtn.className = "gr-btn gr-btn--sm pl-action-btn";
+      findBtn.textContent = t("Find missing: {n}", { n: missing.length });
+      findBtn.title = t("Look again for the tracks that were not found");
+      findBtn.addEventListener("click", () => findMissing(playlistId, missing, findBtn));
+      actionBar.appendChild(findBtn);
+    }
     container.appendChild(actionBar);
 
     if (tracks.length === 0) {
@@ -384,6 +428,8 @@ async function renderTracks(playlistId: string) {
       setStatus(t("Tracks: {n}", { n: 0 }));
       return;
     }
+
+    if (tracks.length >= FILTER_FROM) container.appendChild(trackFilter(container));
 
     const totalDuration = tracks.reduce((s, t) => s + t.duration, 0);
     setStatus(`${t("Tracks: {n}", { n: tracks.length })} · ${formatDuration(totalDuration)}`);
@@ -397,7 +443,8 @@ async function renderTracks(playlistId: string) {
       const albumInfo = t.album ? `<span class="gr-meta"> · ${escapeHtml(t.album)}</span>` : "";
 
       const row = document.createElement("div");
-      row.className = "gr-row pl-track-row";
+      row.className = `gr-row pl-track-row${t.source === MISSING ? " is-missing" : ""}`;
+      row.dataset.find = `${t.artist} ${t.title} ${t.album}`.toLowerCase();
       row.innerHTML = `
         <span class="gr-row-meta" style="width:20px;text-align:right">${i + 1}</span>
         <span class="gr-grow">
@@ -415,6 +462,10 @@ async function renderTracks(playlistId: string) {
       row.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
         if (target.closest(".pl-track-del") || target.closest(".pl-track-rename")) return;
+        if (t.source === MISSING) {
+          setStatus(tr("{title} was not found yet", { title: t.title }));
+          return;
+        }
         playPlaylist(tracks, i);
       });
 
@@ -449,8 +500,31 @@ async function renderTracks(playlistId: string) {
 
       container.appendChild(row);
     }
+    listKeys(container, ".pl-track-row");
   } catch (e) {
     showLoadError(container, { what: t("Could not load the playlist"), error: e, context: "playlists.load_tracks", retry: () => renderTracks(playlistId) });
+  }
+}
+
+/** Looks again for the tracks an import did not find. */
+async function findMissing(playlistId: string, missing: PlaylistTrack[], btn: HTMLButtonElement) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const found = await findAll(
+      missing,
+      ({ done, total }) => setStatus(t("Finding tracks: {done} of {total}", { done, total }), "info"),
+      undefined,
+      (i, f) => updateTrackSource(missing[i]!.id, f.source, f.source_id),
+    );
+    const n = found.filter(Boolean).length;
+    if (currentPlaylistId === playlistId) await renderTracks(playlistId);
+    setStatus(n ? t("Found {n} of {total}", { n, total: missing.length }) : t("None of the tracks were found"), n ? "ok" : "info");
+  } catch (e) {
+    trackError(e, { action: "find_missing" });
+    setStatus(t("Search failed") + ". " + errorText(e), "error");
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -459,7 +533,7 @@ function trackToWebamp(t: PlaylistTrack) {
   const renamed = t.original_title || t.original_artist;
   return {
     metaData: renamed || t.source !== "youtube" ? { artist: t.artist, title: t.title } : trackNames(t.artist, t.title),
-    url: savedTrackUrl(t.source, t.source_id),
+    url: entryUrl(t.source, t.source_id) ?? "",
     duration: t.duration,
   };
 }
@@ -468,9 +542,11 @@ function trackToWebamp(t: PlaylistTrack) {
 function playPlaylist(tracks: PlaylistTrack[], start = 0) {
   if (!webampRef) return;
   const first = tracks[start];
-  const valid = tracks.filter((t) => t.source_id);
   if (!first?.source_id && start > 0) return;
-  if (!playFrom(webampRef, valid.map(trackToWebamp), Math.max(0, first ? valid.indexOf(first) : 0))) return;
+  const entries = tracks.filter((t) => t.source_id).map((t) => ({ t, entry: trackToWebamp(t) })).filter((x) => x.entry.url);
+  const valid = entries.map((x) => x.t);
+  const at = Math.max(0, first ? valid.indexOf(first) : 0);
+  if (!playFrom(webampRef, entries.map((x) => x.entry), at, (ids) => restoreParts(ids, valid))) return;
   track("playlist_play", { track_count: valid.length });
   closePanel();
 }

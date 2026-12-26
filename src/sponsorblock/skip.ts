@@ -43,7 +43,8 @@ export function setSkipEnabled(on: boolean): void {
 
 /**
  * The YouTube video id in a track URL: the last path part of a
- * `goampaudio` stream URL, or the `<id>.<ext>` name of a downloaded file.
+ * `goampaudio` stream URL, or the `<id>.<ext>` name of a file in a cache
+ * folder. Elsewhere it is a file of the user's own, like Everlasting.mp3.
  */
 export function videoIdFromUrl(url: string): string | null {
   let path = url.split(/[?#]/)[0] ?? ''
@@ -52,6 +53,7 @@ export function videoIdFromUrl(url: string): string | null {
   } catch {
     /* keep it as is */
   }
+  if (!url.includes('goampaudio') && !/[/\\][^/\\]*cache[^/\\]*[/\\]/i.test(path)) return null
   const last = path.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? ''
   const name = url.includes('goampaudio') ? last : last.replace(/\.(opus|m4a|webm|mp3|ogg|aac)$/i, '')
   return /^[A-Za-z0-9_-]{11}$/.test(name) ? name : null

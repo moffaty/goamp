@@ -564,6 +564,14 @@ pub async fn scrobble_flush_queue<R: tauri::Runtime>(
 ) -> Result<u32, String> {
     let db = app.state::<Db>();
 
+    // Earlier versions gave up on listens after ten tries without a network.
+    if db.get_setting(QUEUE_RESET_SETTING).is_none() {
+        let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = conn.execute("UPDATE scrobble_queue SET attempts = 0", []);
+        drop(conn);
+        db.set_setting(QUEUE_RESET_SETTING, "1");
+    }
+
     // Read pending items (max 50 per flush)
     let items: Vec<(i64, String, String, u64, String)> = {
         let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -592,29 +600,37 @@ pub async fn scrobble_flush_queue<R: tauri::Runtime>(
         return Ok(0);
     }
 
-    let client = Client::new();
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap_or_default();
     let mut flushed = 0u32;
+    // Services that cannot take anything now: their listens wait.
+    let mut waiting: Vec<&str> = Vec::new();
 
     for (id, artist, track, timestamp, service) in &items {
-        let ok = match service.as_str() {
-            "lastfm" => flush_lastfm_item(&db, &client, artist, track, *timestamp)
-                .await
-                .is_ok(),
-            "listenbrainz" => flush_lb_item(&db, &client, artist, track, *timestamp)
-                .await
-                .is_ok(),
-            _ => false,
+        if waiting.contains(&service.as_str()) {
+            continue;
+        }
+        let sent = match service.as_str() {
+            "lastfm" => flush_lastfm_item(&db, &client, artist, track, *timestamp).await,
+            "listenbrainz" => flush_lb_item(&db, &client, artist, track, *timestamp).await,
+            _ => Err(NotSent::Refused),
         };
 
         let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-        if ok {
-            let _ = conn.execute("DELETE FROM scrobble_queue WHERE id = ?1", [id]);
-            flushed += 1;
-        } else {
-            let _ = conn.execute(
-                "UPDATE scrobble_queue SET attempts = attempts + 1 WHERE id = ?1",
-                [id],
-            );
+        match sent {
+            Ok(()) => {
+                let _ = conn.execute("DELETE FROM scrobble_queue WHERE id = ?1", [id]);
+                flushed += 1;
+            }
+            Err(NotSent::Refused) => {
+                let _ = conn.execute(
+                    "UPDATE scrobble_queue SET attempts = attempts + 1 WHERE id = ?1",
+                    [id],
+                );
+            }
+            Err(NotSent::Later) => waiting.push(service),
         }
     }
 
@@ -629,17 +645,43 @@ pub async fn scrobble_flush_queue<R: tauri::Runtime>(
     Ok(flushed)
 }
 
+/// Set once the listens stuck in the queue got their tries back.
+const QUEUE_RESET_SETTING: &str = "scrobble_queue_reset";
+
+/// Why a queued listen was not taken.
+#[derive(Debug, PartialEq)]
+enum NotSent {
+    /// The service does not want this one: it counts as a try.
+    Refused,
+    /// No network, no sign-in or too many requests: the queue waits.
+    Later,
+}
+
+fn judge(status: u16, body: &str) -> Result<(), NotSent> {
+    // Last.fm's error codes: 8 failed, 9 signed out, 10 and 26 key,
+    // 11 and 16 offline, 29 too many requests.
+    let code = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v["error"].as_u64());
+    match (status, code) {
+        (_, Some(8 | 9 | 10 | 11 | 16 | 26 | 29)) => Err(NotSent::Later),
+        (401 | 403 | 408 | 429, _) | (500.., _) => Err(NotSent::Later),
+        (200..=299, None) => Ok(()),
+        _ => Err(NotSent::Refused),
+    }
+}
+
 async fn flush_lastfm_item(
     db: &Db,
     client: &Client,
     artist: &str,
     track: &str,
     timestamp: u64,
-) -> Result<(), String> {
-    let (api_key, secret) = lastfm_credentials(db)?;
+) -> Result<(), NotSent> {
+    let (api_key, secret) = lastfm_credentials(db).map_err(|_| NotSent::Later)?;
     let sk = db
         .get_setting(LASTFM_SESSION_SETTING)
-        .ok_or("not authenticated")?;
+        .ok_or(NotSent::Later)?;
 
     let ts_str = timestamp.to_string();
 
@@ -667,13 +709,10 @@ async fn flush_lastfm_item(
         ])
         .send()
         .await
-        .map_err(|e| format!("{e}"))?;
+        .map_err(|_| NotSent::Later)?;
 
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err("failed".into())
-    }
+    let status = resp.status().as_u16();
+    judge(status, &resp.text().await.unwrap_or_default())
 }
 
 async fn flush_lb_item(
@@ -682,10 +721,8 @@ async fn flush_lb_item(
     artist: &str,
     track: &str,
     timestamp: u64,
-) -> Result<(), String> {
-    let token = db
-        .get_setting(LB_TOKEN_SETTING)
-        .ok_or("not authenticated")?;
+) -> Result<(), NotSent> {
+    let token = db.get_setting(LB_TOKEN_SETTING).ok_or(NotSent::Later)?;
 
     let payload = serde_json::json!({
         "listen_type": "single",
@@ -705,18 +742,28 @@ async fn flush_lb_item(
         .body(payload.to_string())
         .send()
         .await
-        .map_err(|e| format!("{e}"))?;
+        .map_err(|_| NotSent::Later)?;
 
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err("failed".into())
-    }
+    let status = resp.status().as_u16();
+    judge(status, &resp.text().await.unwrap_or_default())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_refused_listen_counts_as_a_try() {
+        assert_eq!(judge(200, "{}"), Ok(()));
+        assert_eq!(judge(400, r#"{"error":6}"#), Err(NotSent::Refused));
+        assert_eq!(
+            judge(400, r#"{"code":400,"error":"bad"}"#),
+            Err(NotSent::Refused)
+        );
+        assert_eq!(judge(403, r#"{"error":9}"#), Err(NotSent::Later));
+        assert_eq!(judge(429, ""), Err(NotSent::Later));
+        assert_eq!(judge(503, "<html>"), Err(NotSent::Later));
+    }
     use crate::db::test_db;
 
     #[test]

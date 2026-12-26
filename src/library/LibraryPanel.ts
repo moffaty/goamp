@@ -1,4 +1,5 @@
 // The music on this computer: folders to watch, and a search over their tags.
+import { listKeys } from '../lib/list-keys'
 import type Webamp from 'webamp'
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
@@ -174,8 +175,10 @@ async function loadTracks(): Promise<void> {
     if (mine !== turn) return
     shown = page.tracks
     list.scrollTop = 0
-    if (shown.length) list.replaceChildren(...shown.map(trackRow))
-    else {
+    if (shown.length) {
+      list.replaceChildren(...shown.map(trackRow))
+      listKeys(list, '.gr-row')
+    } else {
       const empty = document.createElement('div')
       empty.className = 'gr-msg'
       empty.style.padding = '8px'
@@ -224,7 +227,8 @@ function trackRow(m: TrackMeta): HTMLElement {
     setTone(el('lib-status'), t('Added to the playlist: {title}', { title: m.title ?? '' }), 'ok')
   })
   row.append(main, length, add)
-  row.addEventListener('click', () => { playNow(webampRef, toWebampTrack(m)) })
+  // The window stays open, so the second half of a double click comes here too.
+  row.addEventListener('click', (e) => { if (e.detail < 2) playNow(webampRef, toWebampTrack(m)) })
   return row
 }
 

@@ -1,4 +1,5 @@
 import { genreName } from "../i18n/genres";
+import { listKeys } from "../lib/list-keys";
 import { importByLink } from "../youtube/import-link";
 import { logError } from "../lib/errors";
 import { isSkipEnabled, setSkipEnabled } from "../sponsorblock/skip";
@@ -62,7 +63,7 @@ async function renderGenreList() {
     if (genres.length === 0) {
       content.innerHTML = `
         <div class="gr-empty">
-          ${t("No genres yet. They are collected from your tracks, so import a YouTube or SoundCloud playlist to fill this list")}
+          ${t("No genres yet. They are collected from your tracks, so import a YouTube playlist to fill this list")}
         </div>
       `;
       return;
@@ -121,6 +122,7 @@ async function renderGenreTracks(genre: string) {
       if (visible) toggleGenrePanel();
     });
 
+    listKeys(content.querySelector<HTMLElement>("#genre-track-list")!, ".genre-track");
     content.querySelectorAll(".genre-track").forEach((row) => {
       row.addEventListener("click", async () => {
         const idx = parseInt((row as HTMLElement).dataset.idx || "0");
@@ -161,7 +163,7 @@ async function playTracks(tracks: PlaylistTrack[]) {
         url = convertFileSrc(t.source_id);
       }
       return {
-        metaData: { artist: t.artist || "Unknown", title: t.title },
+        metaData: { artist: t.artist, title: t.title },
         url,
         duration: t.duration,
       };
@@ -212,7 +214,7 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     <section class="gr-section">
       <span class="gr-section-title">${t("Import a playlist")}</span>
       <div class="gr-row-inline">
-        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("YouTube, Spotify or Yandex Music playlist link")}" />
+        <input id="yt-playlist-url" class="gr-input" type="text" placeholder="${t("YouTube, Spotify, Yandex Music or VK playlist link")}" />
         <button id="yt-playlist-import" class="gr-btn gr-btn--primary">${t("Import")}</button>
       </div>
       <div id="yt-import-msg" class="gr-msg"></div>
@@ -261,7 +263,7 @@ export function mountYouTubeSettings(root: HTMLElement): () => void {
     if (btn?.disabled) return;
     if (btn) btn.disabled = true;
     try {
-      const r = await importByLink(url, (text) => setYtMsg("yt-import-msg", text, "info"));
+      const r = await importByLink(url, (text) => setYtMsg("yt-import-msg", text, "info"), () => !!ytSettingsPanel?.offsetParent);
       setYtMsg("yt-import-msg", r.message, r.playlistId ? "ok" : "muted");
       if (r.playlistId) input.value = "";
     } catch (e) {

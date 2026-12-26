@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"time"
 
 	goamppb "github.com/goamp/sdk/proto"
 	"github.com/goamp/sdk/sdk"
@@ -18,8 +19,13 @@ const CatalogProtocolID = "/goamp/catalog/1.0"
 func (n *P2PNode) registerCatalogProtocol() {
 	n.host.SetStreamHandler(CatalogProtocolID, func(s network.Stream) {
 		defer s.Close()
+		_ = s.SetDeadline(time.Now().Add(streamTime))
 		var req goamppb.SearchRequest
 		if err := readProto(s, &req); err != nil {
+			return
+		}
+		if n.private.Load() {
+			_ = writeProto(s, &goamppb.SearchResponse{})
 			return
 		}
 		tracks, err := n.cfg.Catalog.Search(context.Background(), sdk.Query{
@@ -27,7 +33,7 @@ func (n *P2PNode) registerCatalogProtocol() {
 			Genres: req.Genres,
 			Limit:  int(req.Limit),
 		})
-		if err != nil || n.private.Load() {
+		if err != nil {
 			tracks = nil
 		}
 		resp := &goamppb.SearchResponse{Tracks: tracks}
@@ -42,6 +48,7 @@ func (n *P2PNode) RemoteSearch(ctx context.Context, peerID peer.ID, q sdk.Query)
 		return nil, fmt.Errorf("open stream: %w", err)
 	}
 	defer s.Close()
+	defer limitStream(ctx, s)()
 
 	req := &goamppb.SearchRequest{
 		Query:  q.Q,
@@ -79,6 +86,9 @@ func readProto(r io.Reader, msg proto.Message) error {
 	var length uint32
 	if err := binary.Read(r, binary.BigEndian, &length); err != nil {
 		return err
+	}
+	if length > maxMessage {
+		return fmt.Errorf("message of %d bytes is too large", length)
 	}
 	buf := make([]byte, length)
 	if _, err := io.ReadFull(r, buf); err != nil {

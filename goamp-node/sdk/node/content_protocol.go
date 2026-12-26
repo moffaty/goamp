@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -14,6 +15,22 @@ import (
 // CloseWrite; the server replies with the audio bytes (empty = not held).
 const ContentProtocolID = "/goamp/content/1.0"
 
+const (
+	// streamTime is how long one exchange with a peer may take.
+	streamTime = 2 * time.Minute
+	maxID      = 4 << 10
+	maxTrack   = 256 << 20
+	maxMessage = 4 << 20
+)
+
+// limitStream ends an exchange that takes too long or is no longer wanted: a
+// silent peer must not hold it for ever. Call the result when done.
+func limitStream(ctx context.Context, s network.Stream) func() {
+	_ = s.SetDeadline(time.Now().Add(streamTime))
+	stop := context.AfterFunc(ctx, func() { _ = s.Reset() })
+	return func() { stop() }
+}
+
 // registerContentProtocol serves a track's bytes from the local Archive.
 func (n *P2PNode) registerContentProtocol() {
 	n.host.SetStreamHandler(ContentProtocolID, func(s network.Stream) {
@@ -21,9 +38,10 @@ func (n *P2PNode) registerContentProtocol() {
 		if n.private.Load() {
 			return // same answer as for a track that is not held
 		}
+		_ = s.SetDeadline(time.Now().Add(streamTime))
 		// The client's CloseWrite delimits the id, so ReadAll returns just the id.
-		idBytes, err := io.ReadAll(s)
-		if err != nil {
+		idBytes, err := io.ReadAll(io.LimitReader(s, maxID+1))
+		if err != nil || len(idBytes) > maxID {
 			return
 		}
 		data, err := n.cfg.Archive.Retrieve(context.Background(), string(idBytes))
@@ -42,6 +60,7 @@ func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID stri
 		return nil, fmt.Errorf("open content stream: %w", err)
 	}
 	defer s.Close()
+	defer limitStream(ctx, s)()
 
 	if _, err := s.Write([]byte(trackID)); err != nil {
 		return nil, fmt.Errorf("write track id: %w", err)
@@ -49,9 +68,13 @@ func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID stri
 	// Signal end-of-request so the server can read the id and reply.
 	_ = s.CloseWrite()
 
-	data, err := io.ReadAll(s)
+	data, err := io.ReadAll(io.LimitReader(s, maxTrack+1))
 	if err != nil {
 		return nil, fmt.Errorf("read content: %w", err)
+	}
+	if len(data) > maxTrack {
+		_ = s.Reset()
+		return nil, fmt.Errorf("content is larger than %d bytes", maxTrack)
 	}
 	return data, nil
 }

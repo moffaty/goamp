@@ -1,3 +1,4 @@
+import { listKeys } from "../lib/list-keys";
 import type Webamp from "webamp";
 import { escapeHtml } from "../lib/ui-utils";
 import { setTone, showLoadError } from "../webamp/retro-ui";
@@ -149,6 +150,7 @@ async function renderDevices(allowed = false) {
       container.appendChild(row);
     }
 
+    listKeys(container, ".ad-row");
     setTone(status, t("Output devices: {n}", { n: outputs.length }), "muted");
   } catch (e) {
     showLoadError(container, { what: t("Could not list the audio devices"), error: e, context: "audio.list_devices", retry: () => void renderDevices(allowed) });

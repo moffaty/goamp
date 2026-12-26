@@ -15,6 +15,6 @@ export async function getSeedEnabled(): Promise<boolean> {
 
 /** Enable/disable P2P seeding of downloaded tracks (persisted). */
 export async function setSeedEnabled(enabled: boolean): Promise<void> {
-  cached = enabled;
   await invoke("set_seed_enabled", { enabled });
+  cached = enabled;
 }

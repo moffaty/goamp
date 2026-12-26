@@ -96,7 +96,7 @@ func Default() *Config {
 		},
 		Archive: ArchiveConfig{
 			Enabled:     false,
-			QuotaGB:     0,
+			QuotaGB:     10,
 			StoragePath: filepath.Join(goampDir, "archive"),
 		},
 		Plugins: PluginsConfig{

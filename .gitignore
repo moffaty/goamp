@@ -37,3 +37,6 @@ goamp-node/goamp-node
 docs/superpowers/plans/.omc/
 
 e2e/artifacts/
+
+# What scripts/catalog has collected
+.catalog-cache/

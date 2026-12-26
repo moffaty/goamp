@@ -35,6 +35,40 @@ func trackCID(trackID string) (cid.Cid, error) {
 	return cid.NewCidV1(cid.Raw, h), nil
 }
 
+// announceEvery is well inside the time provider records live.
+const announceEvery = 12 * time.Hour
+
+// announceLoop publishes the archived tracks when sharing goes on and then
+// again and again: provider records are forgotten, also by a restart.
+func (n *P2PNode) announceLoop(ctx context.Context) {
+	tick := time.NewTicker(announceEvery)
+	defer tick.Stop()
+	for {
+		n.announceArchive(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-n.shared:
+		}
+	}
+}
+
+func (n *P2PNode) announceArchive(ctx context.Context) {
+	held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte })
+	if !ok {
+		return
+	}
+	for _, sum := range held.Hashes() {
+		if n.private.Load() || ctx.Err() != nil {
+			return
+		}
+		if h, err := mh.Encode(sum, mh.SHA2_256); err == nil {
+			_ = n.kadDHT.Provide(ctx, cid.NewCidV1(cid.Raw, h), false)
+		}
+	}
+}
+
 // Announce publishes the node as a provider for trackID in the DHT.
 func (n *P2PNode) Announce(ctx context.Context, trackID string) error {
 	c, err := trackCID(trackID)

@@ -63,12 +63,15 @@ export function bindShortcuts(list: () => Shortcut[]): () => void {
     for (const s of list()) {
       if (!matchesShortcut(e, s.keys)) continue;
       if (!parseKeys(s.keys).ctrl && isTyping(e.target)) return;
+      // Space presses the button or the row that has the focus.
+      if (e.code === "Space" && (e.target as HTMLElement | null)?.closest?.("button, a, [role], [tabindex]")) return;
       e.preventDefault();
-      e.stopPropagation();
+      // First and alone: Webamp has its own keys, Ctrl+D among them.
+      e.stopImmediatePropagation();
       s.run();
       return;
     }
   };
-  document.addEventListener("keydown", onKey);
-  return () => document.removeEventListener("keydown", onKey);
+  document.addEventListener("keydown", onKey, true);
+  return () => document.removeEventListener("keydown", onKey, true);
 }

@@ -3,6 +3,8 @@ use tauri::{Listener, Manager};
 
 pub mod account;
 mod aggregator;
+mod asset_protocol;
+mod audio_cache;
 mod audio_protocol;
 mod charts;
 mod commands;
@@ -41,7 +43,22 @@ mod tray;
 #[cfg(test)]
 mod verify;
 #[cfg(desktop)]
+mod vk_window;
 mod ytdlp_update;
+
+/// Commands answer the player's own window only. The VK window (vk_window.rs)
+/// shows somebody else's page, and Tauri lets any page of the app call them.
+fn from_the_player<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Not allowed from this window");
+            return true;
+        }
+        handler(invoke)
+    }
+}
 
 /// Every state the production builder manages, minus `Db`.
 ///
@@ -114,10 +131,12 @@ pub fn run() {
 
     let builder = builder
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
-        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
+        .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle)
+        // Files on disk, in place of Tauri's own handler — see asset_protocol.rs.
+        .register_asynchronous_uri_scheme_protocol("asset", asset_protocol::handle);
 
     manage_shared_state(builder)
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(from_the_player(tauri::generate_handler![
             commands::account::account_create,
             event_log::log_append,
             event_log::log_folder,
@@ -138,6 +157,8 @@ pub fn run() {
             commands::youtube::set_seed_enabled,
             commands::youtube::get_seed_enabled,
             commands::youtube::extract_audio,
+            audio_cache::audio_cache_size,
+            audio_cache::audio_cache_clear,
             commands::youtube::extract_audio_url,
             commands::youtube::extract_audio_stream_url,
             commands::youtube::get_chapters,
@@ -257,9 +278,12 @@ pub fn run() {
             sponsorblock::get_skip_segments,
             #[cfg(desktop)]
             node::node_stop,
-        ])
+            #[cfg(desktop)]
+            node::node_start,
+        ]))
         .setup(|app| {
-            db::init(app).expect("failed to initialize database");
+            db::init(app)?;
+            audio_cache::tidy_at_start(app.handle());
 
             // Spawn the GOAMP P2P node sidecar (desktop only)
             #[cfg(desktop)]

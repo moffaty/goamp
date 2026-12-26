@@ -11,8 +11,14 @@ import { YouTubeSource } from '../../sources/youtube/YouTubeSource'
 import { getSleepTimer } from '../../audio/sleep-timer'
 import { chapterOfEntry } from '../../youtube/chapters'
 import { trackNames } from '../../player/track-names'
+import { isLiveStream } from '../../player/live'
+import { errorReason } from '../../lib/errors'
 import { t } from '../../i18n'
-import { hideAutoplayStatus, showAutoplayStatus } from './autoplay-status'
+import { addLiked, playingTrack, removeLiked } from '../../playlists/liked'
+import type { TrackInput } from '../../lib/tauri-ipc'
+import { errorText } from '../../webamp/retro-ui'
+import { logEvent } from '../../lib/event-log'
+import { hideAutoplayStatus, showAutoplayStatus, showStatus } from './autoplay-status'
 import {
   blockTrack, isBlocked, isRated, likeTrack, markNormal, recordTrackSignal,
 } from './autoplay-feedback'
@@ -50,6 +56,16 @@ export function toggleAutoplay(): void {
 
 export function setAutoplayEnabled(on: boolean): void {
   if (_instance && _instance.enabled !== on) _instance.setEnabled(on)
+}
+
+/** Rates the playing track the way the L and D keys do. */
+export function ratePlaying(k: 'l' | 'd'): boolean {
+  return _instance?.rate(k) ?? false
+}
+
+/** The same for one mood only: Liked songs and the other moods stay as they are. */
+export function rateInMood(k: 'l' | 'd', mood: string): boolean {
+  return _instance?.rateInMood(k, mood) ?? false
 }
 
 interface RecSeed {
@@ -120,6 +136,9 @@ export class AutoplayFeature implements IFeature {
   /** Tripped when playback is clearly broken — stops autoplay refilling so the
    *  queue is not flooded with un-playable tracks. */
   private circuitBroken = false
+  /** The playback test failed: nothing is looked up before this time. */
+  private pausedUntil = 0
+  private readonly RETEST_AFTER = 60_000
   /** Recent TRACK_START timestamps, for the rapid-skip circuit breaker. */
   private recentStarts: number[] = []
   /** The track currently playing — from the TRACK_START event (reliable
@@ -265,15 +284,21 @@ export class AutoplayFeature implements IFeature {
     // Blocked tracks never come back; "normal" counts as rated so the nudge
     // does not re-ask. Any of these dismisses the onboarding card too.
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      // The key goes no further than here, so only one instance may take it.
+      if (_instance !== this) return
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
       const tgt = e.target as HTMLElement | null
       if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return
-      const k = e.key.toLowerCase()
+      // By place on the keyboard: a Russian layout sends other letters.
+      const k = (e.code ? e.code.replace('Key', '') : e.key).toLowerCase()
       if (k !== 'l' && k !== 'd' && k !== 'n') return
-      if (this.rate(k)) e.preventDefault()
+      if (!this.rate(k)) return
+      e.preventDefault()
+      // Webamp opens files on L.
+      e.stopImmediatePropagation()
     }
-    document.addEventListener('keydown', onKey)
-    this.cleanups.push(() => document.removeEventListener('keydown', onKey))
+    document.addEventListener('keydown', onKey, true)
+    this.cleanups.push(() => document.removeEventListener('keydown', onKey, true))
   }
 
   /**
@@ -281,26 +306,58 @@ export class AutoplayFeature implements IFeature {
    * L / D / N keys and the buttons of the rating prompt. Returns false when
    * nothing is playing.
    */
-  private rate(k: RateKey): boolean {
-    const cur = this.currentTrack
-    if (!cur || (!cur.artist && !cur.title)) return false
+  rate(k: RateKey): boolean {
+    const now = playingTrack(this.state())
+    const cur = this.playing(now)
+    if (!cur) return false
     dismissOnboarding()
     hideRateNudge()
     const name = [cur.artist, cur.title].filter(Boolean).join(' · ')
     if (k === 'l') {
       likeTrack(cur.artist, cur.title)
       void recordTrackSignal(cur, +1)
-      showAutoplayStatus(t('liked {name}', { name }))
+      if (!now) showStatus(t('You like {name}', { name }))
+      else {
+        addLiked(now).then(
+          () => showStatus(t('Added to Liked songs: {name}', { name })),
+          (error) => {
+            logEvent('error', 'liked.add', { error })
+            showStatus(t('Could not add to Liked songs. {v}', { v: errorText(error) }))
+          },
+        )
+      }
     } else if (k === 'd') {
       blockTrack(cur.artist, cur.title)
       void recordTrackSignal(cur, -1)
-      showAutoplayStatus(t('{name} will not come back', { name }))
+      this.unlike(now)
+      showStatus(t('Will not be suggested again: {name}', { name }))
     } else {
       // "Normal" is a local-only state — no backend signal sent.
       markNormal(cur.artist, cur.title)
-      showAutoplayStatus(t('no opinion on {name}', { name }))
+      this.unlike(now)
+      showStatus(t('No opinion on {name}', { name }))
     }
     return true
+  }
+
+  rateInMood(k: 'l' | 'd', mood: string): boolean {
+    const cur = this.playing(playingTrack(this.state()))
+    if (!cur) return false
+    void recordTrackSignal(cur, k === 'l' ? 1 : -1, `mood:${mood}`)
+    showStatus(k === 'l' ? t('More like this in this mood') : t('Less of this in this mood'))
+    return true
+  }
+
+  /** What a rating applies to. After a restart nothing has started yet, but the track is there. */
+  private playing(now: TrackInput | null) {
+    const cur = this.currentTrack
+    if (cur && (cur.artist || cur.title)) return cur
+    if (!now || (!now.artist && !now.title)) return null
+    return { artist: now.artist, title: now.title, source: now.source, sourceId: now.source_id, duration: now.duration }
+  }
+
+  private unlike(now: TrackInput | null): void {
+    if (now) removeLiked(now).catch((error) => logEvent('error', 'liked.remove', { error }))
   }
 
   destroy(): void {
@@ -319,6 +376,7 @@ export class AutoplayFeature implements IFeature {
     if (on) {
       // Re-enabling gives the pipeline a fresh chance.
       this.circuitBroken = false
+      this.pausedUntil = 0
       this.recentStarts = []
       // First enable → show the rating-hotkey onboarding.
       showOnboardingOnce()
@@ -371,7 +429,7 @@ export class AutoplayFeature implements IFeature {
 
   /** Whether similar tracks should be added now. */
   private needsMore(): boolean {
-    if (!this.enabled || this.circuitBroken || this.endless()) return false
+    if (!this.enabled || this.circuitBroken || Date.now() < this.pausedUntil || this.endless()) return false
     const state = this.state()
     const ahead = this.upcoming()
     if (!state || !ahead) return false
@@ -479,7 +537,10 @@ export class AutoplayFeature implements IFeature {
         this.selfTestDone = true
         const ok = await this.selfTestPlayback(ready[0].videoId)
         if (!ok) {
-          this.circuitBroken = true // selfTestPlayback already showed the reason
+          // selfTestPlayback showed the reason. It may be a moment without
+          // the network: a later track tries again.
+          this.selfTestDone = false
+          this.pausedUntil = Date.now() + this.RETEST_AFTER
           return
         }
       }
@@ -503,7 +564,8 @@ export class AutoplayFeature implements IFeature {
         hideAutoplayStatus()
       }
     } catch (e) {
-      showAutoplayStatus(t('could not find similar music: {v}', { v: e instanceof Error ? e.message : String(e) }))
+      logEvent('error', 'autoplay.refill', { error: e })
+      showAutoplayStatus(t('could not find similar music: {v}', { v: errorReason(e) }))
     } finally {
       this.filling = false
       // The queue changed during the lookup and nobody looked at it since.
@@ -695,11 +757,10 @@ export class AutoplayFeature implements IFeature {
       if (resp.ok || resp.status === 206) {
         return true
       }
-      const body = await resp.text().catch(() => '')
-      showAutoplayStatus(t('YouTube playback is not working: {v}', { v: `HTTP ${resp.status} ${body.slice(0, 140)}` }), true)
-      return false
+      throw new Error(`HTTP ${resp.status} ${(await resp.text().catch(() => '')).slice(0, 140)}`)
     } catch (e) {
-      showAutoplayStatus(t('YouTube playback is not working: {v}', { v: e instanceof Error ? e.message : String(e) }), true)
+      logEvent('error', 'autoplay.self_test', { error: e })
+      showAutoplayStatus(t('YouTube playback is not working: {v}', { v: errorReason(e) }))
       return false
     }
   }
@@ -723,6 +784,7 @@ function videoIdOf(url?: string): string | undefined {
 /** A live stream has no end, so nothing can come after it. */
 function isStream(e?: QueueEntry): boolean {
   const url = e?.url ?? ''
+  if (isLiveStream(url, e?.duration)) return true
   if (!/^https?:/.test(url) || Number(e?.duration ?? 0) > 0) return false
   try {
     return !/(^|\.)localhost$/.test(new URL(url).hostname)
