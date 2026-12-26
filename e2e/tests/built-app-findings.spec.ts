@@ -63,7 +63,7 @@ test('the queue can be saved to a playlist', async ({ page }) => {
 
 test('a Spotify link in search becomes a playlist', async ({ page }) => {
   await start(page, {
-    external_playlist: { name: 'Hits', service: 'spotify', tracks: [{ artist: 'Ashe', title: 'Stop', duration: 200 }] },
+    external_playlist: { name: 'Hits', service: 'spotify', partial: false, tracks: [{ artist: 'Ashe', title: 'Stop', duration: 200 }] },
     search_youtube: [{ id: 'kJQP7kiw5Fk', title: 'Stop', channel: 'Ashe', duration: 201, thumbnail: '', source: 'youtube', webpage_url: '', genre: '' }],
   })
   await page.keyboard.press('Control+KeyY')

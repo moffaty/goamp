@@ -59,7 +59,7 @@ from the walk. In a build, or ask a person to:
 - [ ] Quit from the tray and from the menu; the next start has the whole queue,
       on the same track, silent
 - [ ] a YouTube search result starts within a few seconds
-- [ ] a real playlist import (YouTube, Spotify or Yandex Music) plays
+- [ ] a real playlist import (YouTube, Spotify, Yandex Music and VK: VK opens a window) plays
 - [ ] a library folder with real files; M3U import and export
 - [ ] a long YouTube video with chapters splits into songs: each has its own
       length, the next one starts by itself, seeking stays inside the song

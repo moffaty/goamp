@@ -41,7 +41,22 @@ mod tray;
 #[cfg(test)]
 mod verify;
 #[cfg(desktop)]
+mod vk_window;
 mod ytdlp_update;
+
+/// Commands answer the player's own window only. The VK window (vk_window.rs)
+/// shows somebody else's page, and Tauri lets any page of the app call them.
+fn from_the_player<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Not allowed from this window");
+            return true;
+        }
+        handler(invoke)
+    }
+}
 
 /// Every state the production builder manages, minus `Db`.
 ///
@@ -117,7 +132,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle);
 
     manage_shared_state(builder)
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(from_the_player(tauri::generate_handler![
             commands::account::account_create,
             event_log::log_append,
             event_log::log_folder,
@@ -257,7 +272,7 @@ pub fn run() {
             sponsorblock::get_skip_segments,
             #[cfg(desktop)]
             node::node_stop,
-        ])
+        ]))
         .setup(|app| {
             db::init(app).expect("failed to initialize database");
 

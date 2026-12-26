@@ -261,7 +261,7 @@ async function doSearch(query: string) {
   }
 }
 
-/** A Spotify or Yandex Music link: its tracks become a GOAMP playlist. */
+/** A Spotify, Yandex Music or VK link: its tracks become a GOAMP playlist. */
 let linkImport = false;
 async function doPlaylistLink(url: string, status: HTMLElement, results: HTMLElement) {
   // A second Enter would make a second playlist.
