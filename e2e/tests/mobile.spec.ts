@@ -100,9 +100,9 @@ test('the player fills the screen: display, big buttons, queue, tabs', async ({ 
   }
   await expect(page.locator('#playlist-window, #equalizer-window')).toHaveCount(0)
   await page.screenshot({ path: 'e2e/artifacts/phone-player.png' })
-  // The skin's header goes on behind the clock, in the player and in windows.
-  const bar = async () => ((await sent(page, 'set_bar_colors')).at(-1) as { strip: string | null } | undefined)?.strip
-  await expect.poll(bar).toMatch(/^iVBOR/)
+  // The clock gets the color of the header, in the player and in windows.
+  const bar = async () => ((await sent(page, 'set_bar_colors')).at(-1) as { top: string; bottom: string } | undefined)?.top
+  await expect.poll(bar).toMatch(/^#(?!000000)/)
   const top = await bar()
   await tab(page, 'Search').tap()
   await expect(page.locator('#yt-search-overlay .goamp-phone-head')).toBeVisible()

@@ -13,13 +13,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
-  private val bars by lazy { BarsDrawable(resources.displayMetrics.density) }
+  private val bars = BarsDrawable()
   private var drawn = false
 
   /** The page says what is next to the bars (src/phone/bars.ts). */
-  fun setBarColors(top: Int, bottom: Int, strip: BarsDrawable.Strip?) {
+  fun setBarColors(top: Int, bottom: Int) {
     drawn = true // the player is laid out by then
-    bars.set(top, bottom, strip)
+    bars.setColors(top, bottom)
     // Dark icons on a light skin.
     WindowCompat.getInsetsController(window, window.decorView).apply {
       isAppearanceLightStatusBars = ColorUtils.calculateLuminance(top) > 0.4
