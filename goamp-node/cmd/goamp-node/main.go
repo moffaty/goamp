@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -33,6 +34,7 @@ func main() {
 		configPath = flag.String("config", "", "path to node.toml (default: ~/.goamp/node.toml)")
 		dataDir    = flag.String("data-dir", "", "data directory (overrides config; host passes the OS app-data folder)")
 	)
+	withParent := flag.Bool("with-parent", false, "stop when stdin closes: the app that started the node is gone")
 	flag.Parse()
 
 	// 1. Load config — default location follows OS conventions (see config.DefaultDataDir).
@@ -117,6 +119,14 @@ func main() {
 	// Signal handling — graceful shutdown on SIGTERM or SIGINT
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	if *withParent {
+		go func() {
+			// Closes however the app ends, a crash too. Without this the node
+			// would go on sharing where no switch reaches it.
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			sigCh <- syscall.SIGTERM
+		}()
+	}
 	go func() {
 		<-sigCh
 		log.Println("[goamp-node] shutting down…")

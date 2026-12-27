@@ -100,7 +100,12 @@ fn launch(app: &AppHandle, failures: u32) -> Result<(), String> {
         .shell()
         .sidecar("goamp-node")
         .map_err(|e| format!("sidecar not found: {e}"))?
-        .args(["--mode=client", &api_port_arg, &data_dir_arg]);
+        .args([
+            "--mode=client",
+            "--with-parent",
+            &api_port_arg,
+            &data_dir_arg,
+        ]);
 
     let (mut rx, child) = sidecar
         .spawn()

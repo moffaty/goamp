@@ -61,10 +61,17 @@ fn run(app: AppHandle) {
                 Ok((mut ws, _)) => {
                     eprintln!("[node_client] WS connected to node");
                     // The node starts closed; tell it what the user chose.
-                    crate::p2p_consent::push(&app2).await;
-                    while let Some(Ok(msg)) = ws.next().await {
-                        if let Message::Text(text) = msg {
-                            handle_ws_message(&app2, &text).await;
+                    // Again each minute: one that could not open or close its
+                    // network then gets there without the user's help.
+                    let mut again = tokio::time::interval(Duration::from_secs(60));
+                    loop {
+                        tokio::select! {
+                            _ = again.tick() => crate::p2p_consent::push(&app2).await,
+                            msg = ws.next() => match msg {
+                                Some(Ok(Message::Text(text))) => handle_ws_message(&app2, &text).await,
+                                Some(Ok(_)) => {}
+                                _ => break,
+                            },
                         }
                     }
                     eprintln!("[node_client] WS disconnected");

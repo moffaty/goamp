@@ -264,6 +264,7 @@ export const ru: Record<string, string> = {
   "Keep above other windows": "Поверх всех окон",
   "Send behind other windows": "Убрать под другие окна",
   "Shares your downloaded tracks with GOAMP users on your local network and shows Peers in the menu": "Делится скачанными треками с пользователями GOAMP в вашей локальной сети и показывает «Пиры» в меню",
+  "GOAMP is not connected to the local network yet. Try again in a minute": "GOAMP ещё не подключился к локальной сети. Попробуйте через минуту",
   "While both P2P boxes are off, GOAMP does not look for other users or answer them": "Пока обе галочки P2P выключены, GOAMP не ищет других пользователей и не отвечает им",
   "Seeding shares your downloaded tracks with GOAMP users on your local network and asks them for tracks you play, so they can see what you look for. You are responsible for the content you share. Enable seeding?": "Раздача делится скачанными треками с пользователями GOAMP в вашей локальной сети и спрашивает у них треки, которые вы включаете: им будет видно, что вы ищете. За то, чем вы делитесь, отвечаете вы. Включить раздачу?",
   "My stats": "Моя статистика",

@@ -13,14 +13,17 @@ import (
 )
 
 // ErrOffline is the answer to anything that needs peers while the network is off.
-var ErrOffline = errors.New("the network is off")
+var ErrOffline = sdk.ErrOffline
 
 // Switch is a node whose network goes on and off while it runs. It starts off:
 // no port is open and nobody is looked for until SetNetwork.
 type Switch struct {
-	cfg     Config
-	id      peer.ID
-	sharing atomic.Bool
+	cfg Config
+	id  peer.ID
+	// serving is held while sharing is remembered and applied, so that an old
+	// answer never lands after a newer one.
+	serving sync.Mutex
+	sharing bool
 	// current is nil while the network is off.
 	current atomic.Pointer[P2PNode]
 
@@ -66,18 +69,19 @@ func (s *Switch) SetNetwork(want sdk.Network) error {
 	if err != nil {
 		return err
 	}
-	n.SetSharing(s.sharing.Load())
 	for _, p := range s.protocols {
 		n.RegisterProtocol(p)
 	}
+	// It serves nothing until told, so it may start before.
 	if err := n.Start(ctx); err != nil {
 		_ = n.Stop()
 		return err
 	}
+	s.serving.Lock()
+	defer s.serving.Unlock()
 	s.current.Store(n)
 	s.network = want
-	// SetSharing may have come between the copy above and Store.
-	n.SetSharing(s.sharing.Load())
+	n.SetSharing(s.sharing)
 	return nil
 }
 
@@ -174,7 +178,9 @@ func (s *Switch) GetContent(ctx context.Context, trackID string) ([]byte, error)
 
 // SetSharing is remembered for the next time the network goes on.
 func (s *Switch) SetSharing(on bool) {
-	s.sharing.Store(on)
+	s.serving.Lock()
+	defer s.serving.Unlock()
+	s.sharing = on
 	if n := s.current.Load(); n != nil {
 		n.SetSharing(on)
 	}

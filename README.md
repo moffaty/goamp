@@ -31,7 +31,7 @@ files, learns your taste, and pretends it's 1999.
   gossip, and peer-to-peer transfer of downloaded track audio. Peers are found
   on the local network only, not over the internet yet. Seeding is
   **off by default** and takes explicit consent; the archive stays within quota.
-  While nothing is shared, the node opens no port and looks for nobody
+  While nothing is shared, the node opens nothing to the network and looks for nobody
 - **Modular architecture** — sources, renderers, features all plug in via
   `IFeature` / `ISource` / `IRenderer` interfaces
 

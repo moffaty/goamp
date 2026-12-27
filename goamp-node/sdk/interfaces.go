@@ -6,6 +6,7 @@ package sdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/goamp/sdk/proto"
 	"github.com/goamp/sdk/store"
@@ -37,6 +38,9 @@ type Node interface {
 	// SetSharing turns serving tracks and the catalog to peers on or off.
 	SetSharing(on bool)
 }
+
+// ErrOffline is the answer to anything that needs peers while the network is off.
+var ErrOffline = errors.New("the network is off")
 
 // Networked is a Node whose network goes on and off while it runs.
 type Networked interface {
