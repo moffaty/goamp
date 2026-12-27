@@ -21,6 +21,7 @@ import (
 	goampsdk "github.com/goamp/sdk/sdk"
 	"github.com/goamp/sdk/sdk/archive"
 	"github.com/goamp/sdk/sdk/catalog"
+	"github.com/goamp/sdk/sdk/content"
 	"github.com/goamp/sdk/sdk/node"
 	"github.com/goamp/sdk/sdk/plugin"
 	"github.com/goamp/sdk/sdk/profiles"
@@ -100,6 +101,7 @@ func main() {
 		PortFile:   filepath.Join(cfg.Node.DataDir, "internet-port"),
 		Catalog:    cat,
 		Archive:    arch,
+		Library:    content.Open(filepath.Join(cfg.Node.DataDir, "shared")),
 		Profiles:   prof,
 		EmitFn: func(e goampsdk.Event) {
 			if srv != nil {

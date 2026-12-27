@@ -48,10 +48,12 @@ const (
 // through the public IPFS table and without a server of ours. It has a port of
 // its own: whoever comes to it is a stranger, whatever the address looks like.
 //
-// It only asks the table and serves tracks once sharing is on. Tastes and the
+// It only asks the table and serves the library once sharing is on, in checked
+// pieces: the older protocol of the local network knows no such thing. Tastes and the
 // catalog stay in the local network.
 func NewInternet(cfg Config) (*P2PNode, error) {
-	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1), slots: newSlots(3, 1)}
+	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1), slots: newSlots(3, 1),
+		upload: pace{speed: uploadSpeed}}
 	build := func(listen []string) error {
 		cm, err := connmgr.NewConnManager(32, 64)
 		if err != nil {
@@ -202,8 +204,8 @@ func (n *P2PNode) startInternet(ctx context.Context) error {
 	}
 	n.kadDHT = kad
 	n.table.Store(kad)
-	if n.cfg.Archive != nil {
-		n.registerContentProtocol()
+	if n.cfg.Library != nil {
+		n.registerTransferProtocol()
 		go n.announceOnline(ctx)
 	}
 	go n.enter(ctx, entry)
@@ -299,7 +301,10 @@ func (n *P2PNode) announceOnline(ctx context.Context) {
 	defer tick.Stop()
 	var where string
 	var left [][]byte
-	var last, next time.Time
+	var version uint64
+	told := map[string]bool{}
+	// last is when everything was told, tried when something was.
+	var last, tried, next time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -321,23 +326,25 @@ func (n *P2PNode) announceOnline(ctx context.Context) {
 		}
 		// The first address is often one nobody reaches, and then one through a
 		// relay comes: that is told at once.
-		if way(now) != way(where) || (now != where && !time.Now().Before(next)) || time.Since(last) >= announceEvery {
+		v := n.cfg.Library.Version()
+		fresh := way(now) != way(where) || (now != where && !time.Now().Before(next)) || time.Since(last) >= announceEvery
+		switch {
+		case fresh:
 			where, last, next = now, time.Now(), time.Now().Add(moveEvery)
-			left = n.held()
-		} else if len(left) == 0 || time.Since(last) < n.cfg.retry() {
+			clear(told)
+		case v != version: // something new is shared
+		case len(left) == 0 || time.Since(tried) < n.cfg.retry():
 			continue
-		} else {
-			last = time.Now()
 		}
-		left = n.announceAll(serving, left, way(now))
+		version, tried = v, time.Now()
+		left = nil
+		for _, sum := range n.cfg.Library.Hashes() {
+			if !told[string(sum)] {
+				left = append(left, sum)
+			}
+		}
+		left = n.announceAll(serving, left, way(now), told)
 	}
-}
-
-func (n *P2PNode) held() [][]byte {
-	if held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte }); ok {
-		return held.Hashes()
-	}
-	return nil
 }
 
 func addrsText(as []ma.Multiaddr) string {
@@ -364,7 +371,7 @@ func way(addrs string) string {
 
 // announceAll returns what the table did not take. It gives up when others come
 // another way than when it began.
-func (n *P2PNode) announceAll(ctx context.Context, sums [][]byte, came string) (left [][]byte) {
+func (n *P2PNode) announceAll(ctx context.Context, sums [][]byte, came string, told map[string]bool) (left [][]byte) {
 	todo := make(chan []byte)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -375,11 +382,13 @@ func (n *P2PNode) announceAll(ctx context.Context, sums [][]byte, came string) (
 				if err == nil {
 					err = n.provide(ctx, cid.NewCidV1(cid.Raw, h))
 				}
+				mu.Lock()
 				if err != nil {
-					mu.Lock()
 					left = append(left, sum)
-					mu.Unlock()
+				} else {
+					told[string(sum)] = true
 				}
+				mu.Unlock()
 			}
 		})
 	}

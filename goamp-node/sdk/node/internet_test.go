@@ -13,6 +13,7 @@ import (
 
 	"github.com/goamp/sdk/sdk"
 	"github.com/goamp/sdk/sdk/archive"
+	"github.com/goamp/sdk/sdk/content"
 	"github.com/goamp/sdk/sdk/node"
 	"github.com/libp2p/go-libp2p"
 	dht "github.com/libp2p/go-libp2p-kad-dht"
@@ -57,6 +58,17 @@ func newOnline(t *testing.T, cfg node.Config) *node.P2PNode {
 	return n
 }
 
+// shares is a library with one file.
+func shares(t *testing.T, key string, sound []byte) *content.Library {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "track.mp3")
+	require.NoError(t, os.WriteFile(path, sound, 0o600))
+	l := content.Open(t.TempDir())
+	_, err := l.Add(path, content.Manifest{Artist: "Artist", Title: "Title", Duration: 3, Format: "mp3"}, []string{key})
+	require.NoError(t, err)
+	return l
+}
+
 func finds(n *node.P2PNode, id string, who peer.ID) bool {
 	ps, _ := n.FindProviders(context.Background(), id)
 	for _, p := range ps {
@@ -72,26 +84,25 @@ func finds(n *node.P2PNode, id string, who peer.ID) bool {
 func TestInternetFindsThroughEntry(t *testing.T) {
 	ctx := context.Background()
 	entry := []peer.AddrInfo{info(newEntry(t))}
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:rare", []byte("sound")))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: entry, Archive: arch}))
-	client := newOnline(t, node.AnyAddr(node.Config{Entry: entry, Archive: archive.New(t.TempDir(), 0)}))
+	lib := shares(t, "youtube:rare", []byte("sound"))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: entry, Library: lib}))
+	client := newOnline(t, node.AnyAddr(node.Config{Entry: entry}))
 
 	time.Sleep(3 * time.Second)
 	assert.False(t, finds(client, "youtube:rare", server.ID()), "nothing is told before sharing")
-	got, err := client.FetchContent(ctx, server.ID(), "youtube:rare")
+	got, err := client.Take(ctx, server.ID(), "youtube:rare")
 	if err == nil {
 		assert.Empty(t, got, "nothing is served before sharing")
 	}
 
 	server.SetSharing(true)
 	require.Eventually(t, func() bool { return finds(client, "youtube:rare", server.ID()) }, 20*time.Second, 200*time.Millisecond)
-	got, err = client.FetchContent(ctx, server.ID(), "youtube:rare")
+	got, err = client.Take(ctx, server.ID(), "youtube:rare")
 	require.NoError(t, err)
 	assert.Equal(t, "sound", string(got))
 
 	server.SetSharing(false)
-	got, err = client.FetchContent(ctx, server.ID(), "youtube:rare")
+	got, err = client.Take(ctx, server.ID(), "youtube:rare")
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
@@ -105,10 +116,10 @@ func TestInternetOnlyHidesPrivateAddresses(t *testing.T) {
 	assert.Empty(t, entry.Network().Conns(), "a private address was dialed")
 }
 
-func newBoth(t *testing.T, entry []peer.AddrInfo, arch sdk.Archive) *node.Switch {
+func newBoth(t *testing.T, entry []peer.AddrInfo, lib *content.Library) *node.Switch {
 	t.Helper()
 	s, err := node.NewSwitch(node.AnyAddr(node.Config{
-		PrivKey: newKey(t), ListenAddr: loopback, InternetListen: loopback, Entry: entry, Archive: arch,
+		PrivKey: newKey(t), ListenAddr: loopback, InternetListen: loopback, Entry: entry, Library: lib,
 	}))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Stop() })
@@ -117,7 +128,7 @@ func newBoth(t *testing.T, entry []peer.AddrInfo, arch sdk.Archive) *node.Switch
 
 func TestLanOnlyNeverDialsEntry(t *testing.T) {
 	entry := newEntry(t)
-	s := newBoth(t, []peer.AddrInfo{info(entry)}, archive.New(t.TempDir(), 0))
+	s := newBoth(t, []peer.AddrInfo{info(entry)}, nil)
 	s.SetSharing(true)
 	require.NoError(t, s.SetNetwork(sdk.Network{LAN: true}))
 	time.Sleep(2 * time.Second)
@@ -135,9 +146,8 @@ func TestLanOnlyNeverDialsEntry(t *testing.T) {
 // way round; tastes and the catalog are not for them at all.
 func TestSharingIsKeptApart(t *testing.T) {
 	ctx := context.Background()
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:mine", []byte("sound")))
-	s := newBoth(t, []peer.AddrInfo{info(newEntry(t))}, arch)
+	lib := shares(t, "youtube:mine", []byte("sound"))
+	s := newBoth(t, []peer.AddrInfo{info(newEntry(t))}, lib)
 	require.NoError(t, s.SetNetwork(sdk.Network{LAN: true, Internet: true}))
 	lan := newContentNode(t, archive.New(t.TempDir(), 0))
 	connectWithRetry(t, lan, s)
@@ -147,16 +157,17 @@ func TestSharingIsKeptApart(t *testing.T) {
 	for _, c := range []sdk.Network{{LAN: true}, {Internet: true}, {}, {LAN: true, Internet: true}} {
 		s.SetSharing(c.LAN)
 		s.SetInternetSharing(c.Internet)
-		near, err := lan.FetchContent(ctx, s.ID(), "youtube:mine")
+		near, err := lan.Take(ctx, s.ID(), "youtube:mine")
 		require.NoError(t, err)
 		assert.Equal(t, c.LAN, len(near) > 0, "local network, %+v", c)
-		away, err := far.FetchContent(ctx, s.ID(), "youtube:mine")
+		away, err := far.Take(ctx, s.ID(), "youtube:mine")
 		require.NoError(t, err)
 		assert.Equal(t, c.Internet, len(away) > 0, "internet, %+v", c)
 	}
 	for _, p := range s.Online().Host().Mux().Protocols() {
 		assert.NotContains(t, string(p), "/meshsub/")
 		assert.NotEqual(t, node.CatalogProtocolID, string(p))
+		assert.NotEqual(t, node.ContentProtocolID, string(p), "nothing goes unchecked")
 	}
 }
 
@@ -164,11 +175,10 @@ func TestSharingIsKeptApart(t *testing.T) {
 func TestPlayingIsNotToldToTheInternet(t *testing.T) {
 	ctx := context.Background()
 	entry := []peer.AddrInfo{info(newEntry(t))}
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:rare", []byte("sound")))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: entry, Archive: arch}))
+	lib := shares(t, "youtube:rare", []byte("sound"))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: entry, Library: lib}))
 	server.SetSharing(true)
-	s := newBoth(t, entry, archive.New(t.TempDir(), 0))
+	s := newBoth(t, entry, nil)
 	require.NoError(t, s.SetNetwork(sdk.Network{Internet: true}))
 	require.Eventually(t, func() bool { return finds(s.Online(), "youtube:rare", server.ID()) }, 20*time.Second, 200*time.Millisecond)
 	_, err := s.GetContent(ctx, "youtube:rare")
@@ -192,9 +202,8 @@ func throughARelay(t *testing.T, limits ...relay.Option) {
 		return peer.AddrInfo{ID: id, Addrs: []ma.Multiaddr{ma.StringCast("/p2p/" + mid.ID().String() + "/p2p-circuit")}}
 	}
 
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:mine", []byte("sound")))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Archive: arch}))
+	lib := shares(t, "youtube:mine", []byte("sound"))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
 	server.SetSharing(true)
 	require.NoError(t, server.Connect(ctx, info(mid)))
 	_, err = client.Reserve(ctx, server.Host(), info(mid))
@@ -207,10 +216,9 @@ func throughARelay(t *testing.T, limits ...relay.Option) {
 	require.NoError(t, guest.Connect(ctx, info(mid)))
 	lim := network.WithAllowLimitedConn(ctx, "test")
 	require.NoError(t, guest.Connect(lim, through(server.ID())))
-	st, err := guest.NewStream(lim, server.ID(), node.ContentProtocolID)
+	st, err := guest.NewStream(lim, server.ID(), node.TransferProtocolID)
 	require.NoError(t, err)
-	_, _ = st.Write([]byte("youtube:mine"))
-	_ = st.CloseWrite()
+	_ = node.Say(st, "find", "youtube:mine", 0)
 	n, err := st.Read(make([]byte, 16))
 	assert.Zero(t, n)
 	assert.Error(t, err)
@@ -223,7 +231,7 @@ func throughARelay(t *testing.T, limits ...relay.Option) {
 	asker.Host().Peerstore().AddAddrs(guest.ID(), through(guest.ID()).Addrs, peerstore.PermanentAddrTTL)
 	short, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	_, err = asker.FetchContent(short, guest.ID(), "youtube:mine")
+	_, err = asker.Take(short, guest.ID(), "youtube:mine")
 	assert.ErrorIs(t, err, node.ErrRelayOnly)
 	assert.Empty(t, asker.Host().Network().ConnsToPeer(guest.ID()), "the next try begins anew")
 }
@@ -298,9 +306,8 @@ func TestAnnouncesAgainAfterAnOutage(t *testing.T) {
 	}
 	entry := open(loopback)
 	where := info(entry)
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:rare", []byte("sound")))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{where}, Archive: arch}))
+	lib := shares(t, "youtube:rare", []byte("sound"))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{where}, Library: lib}))
 	require.Eventually(t, func() bool { return len(server.Peers()) > 0 }, 10*time.Second, 50*time.Millisecond)
 	time.Sleep(time.Second)
 	require.NoError(t, entry.Close())
@@ -315,90 +322,75 @@ func TestAnnouncesAgainAfterAnOutage(t *testing.T) {
 	}, 40*time.Second, 500*time.Millisecond)
 }
 
-// slow opens a track and does not read it to the end.
-func slow(t *testing.T, h host.Host, to peer.ID, id string) network.Stream {
+// begin opens a stream and asks for the first piece of the only file.
+func begin(t *testing.T, h host.Host, to peer.ID, lib *content.Library) (network.Stream, string) {
 	t.Helper()
-	s, err := h.NewStream(context.Background(), to, node.ContentProtocolID)
+	s, err := h.NewStream(context.Background(), to, node.TransferProtocolID)
 	require.NoError(t, err)
 	_ = s.SetDeadline(time.Now().Add(20 * time.Second))
-	_, err = s.Write([]byte(id))
+	require.NoError(t, node.Say(s, "chunk", lib.ByKey("youtube:big")[0], 0))
+	status, size, err := node.Hear(s)
 	require.NoError(t, err)
-	return s
+	_, err = io.CopyN(io.Discard, s, int64(size))
+	require.NoError(t, err)
+	return s, status
 }
 
 func TestSharingOffStopsWhatIsBeingGiven(t *testing.T) {
 	ctx := context.Background()
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:big", make([]byte, 40<<20)))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Archive: arch}))
+	lib := shares(t, "youtube:big", make([]byte, 40<<20))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
 	server.SetSharing(true)
-	early, late := newHost(t), newHost(t)
-	require.NoError(t, early.Connect(ctx, server.AddrInfo()))
-	require.NoError(t, late.Connect(ctx, server.AddrInfo()))
-
-	begun := slow(t, early, server.ID(), "youtube:big")
-	require.NoError(t, begun.CloseWrite())
-	_, err := io.ReadFull(begun, make([]byte, 1<<10))
-	require.NoError(t, err)
-	asked := slow(t, late, server.ID(), "youtube:") // not said to the end yet
-	time.Sleep(200 * time.Millisecond)
-
+	h := newHost(t)
+	require.NoError(t, h.Connect(ctx, server.AddrInfo()))
+	s, status := begin(t, h, server.ID(), lib)
+	assert.Equal(t, "ok", status)
 	server.SetSharing(false)
-	got, err := io.Copy(io.Discard, begun)
+	_ = node.Say(s, "chunk", lib.ByKey("youtube:big")[0], 1)
+	_, _, err := node.Hear(s)
 	assert.Error(t, err)
-	assert.Less(t, got, int64(40<<20-1<<10))
-	_, _ = asked.Write([]byte("big"))
-	_ = asked.CloseWrite()
-	got, _ = io.Copy(io.Discard, asked)
-	assert.Zero(t, got)
+	_, status = begin(t, h, server.ID(), lib)
+	assert.Equal(t, "none", status, "as if it was never there")
 }
 
-func TestAStrangerDoesNotTakeAllMemory(t *testing.T) {
+func TestAStrangerDoesNotTakeAllPlaces(t *testing.T) {
 	ctx := context.Background()
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:big", make([]byte, 40<<20)))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Archive: arch}))
+	lib := shares(t, "youtube:big", make([]byte, 1<<20))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
 	server.SetSharing(true)
-	// given tells whether the first bytes come.
-	given := func(h host.Host) (network.Stream, bool) {
-		s := slow(t, h, server.ID(), "youtube:big")
-		_ = s.CloseWrite()
-		_, err := io.ReadFull(s, make([]byte, 1<<10))
-		return s, err == nil
+	guest := func() host.Host {
+		h := newHost(t)
+		require.NoError(t, h.Connect(ctx, server.AddrInfo()))
+		return h
 	}
 	var first network.Stream
 	for i := range 4 {
-		h := newHost(t)
-		require.NoError(t, h.Connect(ctx, server.AddrInfo()))
-		s, ok := given(h)
-		assert.Equal(t, i < 3, ok, "peer %d", i)
-		_, again := given(h)
-		assert.False(t, again, "one at a time for a peer")
+		h := guest()
+		s, status := begin(t, h, server.ID(), lib)
+		assert.Equal(t, i < 3, status == "ok", "peer %d", i)
+		_, status = begin(t, h, server.ID(), lib)
+		assert.Equal(t, "busy", status, "one at a time for a peer")
 		if i == 0 {
 			first = s
 		}
 	}
 	_ = first.Reset()
-	h := newHost(t)
-	require.NoError(t, h.Connect(ctx, server.AddrInfo()))
-	require.Eventually(t, func() bool { _, ok := given(h); return ok }, 10*time.Second, 100*time.Millisecond, "the place is free again")
+	h := guest()
+	require.Eventually(t, func() bool { _, st := begin(t, h, server.ID(), lib); return st == "ok" }, 10*time.Second, 100*time.Millisecond, "the place is free again")
 }
 
 func TestTheConnectionIsHeldWhileATrackGoes(t *testing.T) {
 	ctx := context.Background()
-	arch := archive.New(t.TempDir(), 0)
-	require.NoError(t, arch.Store(ctx, "youtube:big", make([]byte, 40<<20)))
-	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Archive: arch}))
+	lib := shares(t, "youtube:big", make([]byte, 1<<20))
+	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
 	server.SetSharing(true)
 	h := newHost(t)
 	require.NoError(t, h.Connect(ctx, server.AddrInfo()))
 	held := func() bool { return server.Host().ConnManager().IsProtected(h.ID(), "") }
 	assert.False(t, held())
-	s := slow(t, h, server.ID(), "youtube:big")
-	require.NoError(t, s.CloseWrite())
-	require.Eventually(t, held, 5*time.Second, 20*time.Millisecond)
-	_, err := io.Copy(io.Discard, s)
-	require.NoError(t, err)
+	s, _ := begin(t, h, server.ID(), lib)
+	assert.True(t, held())
+	require.NoError(t, s.Close())
 	require.Eventually(t, func() bool { return !held() }, 5*time.Second, 20*time.Millisecond)
 }
 

@@ -29,6 +29,7 @@ type P2PNode struct {
 	stopOnce sync.Once
 	serving  serving
 	slots    *slots
+	upload   pace
 	// internet: this half meets strangers (internet.go), not the local network.
 	internet bool
 	// table is kadDHT for those who may ask before it is there.
@@ -95,6 +96,13 @@ func (n *P2PNode) Start(ctx context.Context) error {
 	if n.cfg.Archive != nil {
 		n.registerContentProtocol()
 		go n.announceLoop(ctx)
+	}
+
+	if n.cfg.Library != nil {
+		n.registerTransferProtocol()
+		if n.cfg.Archive == nil {
+			go n.announceLoop(ctx)
+		}
 	}
 
 	// Emit peer lifecycle events.

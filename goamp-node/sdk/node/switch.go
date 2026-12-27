@@ -10,6 +10,7 @@ import (
 	goamppb "github.com/goamp/sdk/proto"
 	"github.com/goamp/sdk/sdk"
 	"github.com/libp2p/go-libp2p/core/peer"
+	ma "github.com/multiformats/go-multiaddr"
 )
 
 // ErrOffline is the answer to anything that needs peers while the network is off.
@@ -30,6 +31,8 @@ type Switch struct {
 	// current is nil while the local network is off, online while the internet is.
 	current atomic.Pointer[P2PNode]
 	online  atomic.Pointer[P2PNode]
+
+	finds finds
 
 	mu        sync.Mutex // held while the network changes
 	stopped   bool
@@ -158,6 +161,14 @@ func (s *Switch) AddrInfo() peer.AddrInfo {
 	return peer.AddrInfo{ID: s.id}
 }
 
+// InternetAddrs is where others come from the internet, empty until known.
+func (s *Switch) InternetAddrs() []ma.Multiaddr {
+	if n := s.online.Load(); n != nil {
+		return n.host.Addrs()
+	}
+	return nil
+}
+
 func (s *Switch) RegisterProtocol(p sdk.Protocol) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,7 +191,7 @@ func (s *Switch) PublishProfile(ctx context.Context, profile *goamppb.TasteProfi
 	return ErrOffline
 }
 
-// ProvideContent keeps the track; without a network it is announced later,
+// ProvideContent keeps the track for the local network; without a network it is announced later,
 // when sharing starts.
 func (s *Switch) ProvideContent(ctx context.Context, trackID string, data []byte) error {
 	if s.cfg.Archive == nil {
@@ -188,12 +199,6 @@ func (s *Switch) ProvideContent(ctx context.Context, trackID string, data []byte
 	}
 	if err := s.cfg.Archive.Store(ctx, trackID, data); err != nil {
 		return fmt.Errorf("archive store: %w", err)
-	}
-	if n := s.online.Load(); n != nil {
-		// Takes many seconds, and is told again with everything else.
-		if now := n.serving.now(); now.Err() == nil {
-			go func() { _ = n.Announce(now, trackID) }()
-		}
 	}
 	if n := s.current.Load(); n != nil {
 		return n.Announce(ctx, trackID)

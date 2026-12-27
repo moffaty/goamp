@@ -39,7 +39,7 @@ func trackCID(trackID string) (cid.Cid, error) {
 // announceEvery is well inside the time provider records live.
 const announceEvery = 12 * time.Hour
 
-// announceLoop publishes the archived tracks when sharing goes on and then
+// announceLoop publishes what is held when sharing goes on and then
 // again and again: provider records are forgotten, also by a restart.
 func (n *P2PNode) announceLoop(ctx context.Context) {
 	tick := time.NewTicker(announceEvery)
@@ -56,11 +56,14 @@ func (n *P2PNode) announceLoop(ctx context.Context) {
 }
 
 func (n *P2PNode) announceArchive(ctx context.Context) {
-	held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte })
-	if !ok {
-		return
+	var sums [][]byte
+	if held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte }); ok {
+		sums = held.Hashes()
 	}
-	for _, sum := range held.Hashes() {
+	if n.cfg.Library != nil {
+		sums = append(sums, n.cfg.Library.Hashes()...)
+	}
+	for _, sum := range sums {
 		if n.serving.now().Err() != nil || ctx.Err() != nil {
 			return
 		}

@@ -575,38 +575,31 @@ async fn node_fetch<R: tauri::Runtime>(
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
-    let ext = audio_ext(&bytes)?;
     let work = WorkDir::new(dest_base.parent()?).ok()?;
-    let file = work.0.join(format!("track.{ext}"));
+    let file = work.0.join("track");
     fs::write(&file, &bytes).ok()?;
-    publish(&file, dest_base).ok()
+    let format = peer_audio_format(&file).await?;
+    let named = work.0.join(format!("track.{format}"));
+    fs::rename(&file, &named).ok()?;
+    publish(&named, dest_base).ok()
 }
 
 /// The format of what a peer sent, or None when it is not music at all.
-fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
-    use lofty::file::{AudioFile, FileType};
-    // WebM, which lofty does not read, is what YouTube mostly gives.
-    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        return Some("webm");
+#[cfg(desktop)]
+async fn peer_audio_format(file: &std::path::Path) -> Option<String> {
+    match crate::audio_check::check(file, None).await {
+        Ok(c) => Some(c.format),
+        Err(e) => {
+            eprintln!("[goamp] a peer sent a wrong file: {e}");
+            None
+        }
     }
-    let file = lofty::probe::Probe::new(std::io::Cursor::new(bytes))
-        .guess_file_type()
-        .ok()?
-        .read()
-        .ok()?;
-    if file.properties().duration().is_zero() {
-        return None;
-    }
-    use lofty::file::TaggedFileExt;
-    match file.file_type() {
-        FileType::Mpeg => Some("mp3"),
-        FileType::Mp4 => Some("m4a"),
-        FileType::Opus => Some("opus"),
-        FileType::Vorbis => Some("ogg"),
-        FileType::Wav => Some("wav"),
-        FileType::Aac => Some("aac"),
-        _ => None,
-    }
+}
+
+/// A phone has no P2P node.
+#[cfg(not(desktop))]
+async fn peer_audio_format(_file: &std::path::Path) -> Option<String> {
+    None
 }
 
 /// Where `download_track` saves files: the OS Downloads folder on desktop;
@@ -1220,14 +1213,6 @@ mod tests {
             parse_entry(good, "youtube").unwrap().thumbnail,
             "https://i.example/a.jpg"
         );
-    }
-
-    #[test]
-    fn a_peer_must_send_music() {
-        let mp3 = include_bytes!("../../../e2e/fixtures/tone.mp3");
-        assert_eq!(audio_ext(mp3), Some("mp3"));
-        assert_eq!(audio_ext(b"<html>not music</html>"), None);
-        assert_eq!(audio_ext(b""), None);
     }
 
     #[test]

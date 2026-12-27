@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/goamp/sdk/sdk"
+	"github.com/goamp/sdk/sdk/content"
 	"github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/peer"
 )
@@ -48,6 +49,9 @@ type Config struct {
 
 	// Archive is used by the content stream protocol to serve track audio (optional).
 	Archive sdk.Archive
+
+	// Library is what the transfer protocol serves (optional).
+	Library *content.Library
 
 	// Profiles receives incoming taste profiles published via GossipSub (optional).
 	Profiles sdk.ProfileAggregator

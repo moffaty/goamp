@@ -16,6 +16,7 @@ type Server struct {
 	profiles sdk.ProfileAggregator
 	plugins  *plugin.Loader
 	hub      *WSHub
+	jobs     jobs
 }
 
 // New creates a Server. Call Start to begin accepting connections.
@@ -53,6 +54,7 @@ func (s *Server) Serve(l net.Listener) error {
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
+	s.registerTransferRoutes(mux)
 
 	// WebSocket events
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
@@ -96,6 +98,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
+	s.registerTransferRoutes(mux)
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
 	mux.HandleFunc("GET /plugins", s.handlePluginList)
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)

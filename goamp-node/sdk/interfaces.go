@@ -54,6 +54,42 @@ type Networked interface {
 	SetInternetSharing(on bool)
 }
 
+// SharedFile is a file on this computer to offer to peers.
+type SharedFile struct {
+	Path     string   `json:"path"`
+	Artist   string   `json:"artist"`
+	Title    string   `json:"title"`
+	Duration float64  `json:"duration"`
+	Format   string   `json:"format"`
+	Keys     []string `json:"keys"`
+}
+
+// Offer is a file that peers have.
+type Offer struct {
+	File     string  `json:"file"`
+	Artist   string  `json:"artist"`
+	Title    string  `json:"title"`
+	Duration float64 `json:"duration"`
+	Format   string  `json:"format"`
+	Size     int64   `json:"size"`
+	Peers    int     `json:"peers"`
+}
+
+// Found is what a lookup gave. Unreachable peers say they have the track, but
+// no connection to them could be made.
+type Found struct {
+	Offers      []Offer `json:"offers"`
+	Unreachable int     `json:"unreachable"`
+}
+
+// Exchange passes described files between peers.
+type Exchange interface {
+	Share(ctx context.Context, f SharedFile) (file string, err error)
+	Unshare(file string)
+	Lookup(ctx context.Context, keys []string) (Found, error)
+	Download(ctx context.Context, file, path string, progress func(done, total int64)) error
+}
+
 // Network is where the node may meet peers. The zero value is silence.
 type Network struct {
 	LAN bool `json:"lan"`
