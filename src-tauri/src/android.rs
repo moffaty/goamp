@@ -191,21 +191,38 @@ pub fn update_media_playback<R: Runtime>(
     });
 }
 
-/// Colors (`#rrggbb`) behind the clock and behind the navigation bar.
+/// Colors (`#rrggbb`) behind the clock and behind the navigation bar. With a
+/// `strip` (a PNG of the header's corner and tile) the skin is drawn behind
+/// the clock, `scale` pixels per skin pixel, and `top` is the plate under it.
 #[tauri::command]
 pub async fn set_bar_colors<R: Runtime>(
     app: AppHandle<R>,
     top: String,
     bottom: String,
+    strip: Option<String>,
+    scale: Option<u32>,
+    edge: Option<String>,
 ) -> Result<(), String> {
     #[derive(Serialize)]
     struct Req {
         top: String,
         bottom: String,
+        strip: Option<String>,
+        scale: Option<u32>,
+        edge: Option<String>,
     }
     plugin(&app)?
         .0
-        .run_mobile_plugin_async("barColors", Req { top, bottom })
+        .run_mobile_plugin_async(
+            "barColors",
+            Req {
+                top,
+                bottom,
+                strip,
+                scale,
+                edge,
+            },
+        )
         .await
         .map_err(|e| e.to_string())
 }

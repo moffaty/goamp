@@ -3,6 +3,8 @@ package com.goamp.app
 import android.app.Activity
 import android.content.ContentValues
 import android.graphics.Color
+import android.util.Base64
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -45,6 +47,9 @@ class MediaWatchArgs {
 class BarColorsArgs {
   lateinit var top: String
   lateinit var bottom: String
+  var strip: String? = null
+  var scale: Int = 1
+  var edge: String? = null
 }
 
 @InvokeArg
@@ -91,7 +96,9 @@ class GoampPlugin(private val activity: Activity) : Plugin(activity) {
     val a = invoke.parseArgs(BarColorsArgs::class.java)
     activity.runOnUiThread {
       try {
-        (activity as? MainActivity)?.setBarColors(Color.parseColor(a.top), Color.parseColor(a.bottom))
+        val skin = a.strip?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val strip = if (skin?.width == 50 && skin.height == 20) BarsDrawable.Strip(skin, a.scale.coerceIn(1, 20), Color.parseColor(a.edge ?: a.top)) else null
+        (activity as? MainActivity)?.setBarColors(Color.parseColor(a.top), Color.parseColor(a.bottom), strip)
         invoke.resolve()
       } catch (e: IllegalArgumentException) {
         invoke.reject("bar colors: ${e.message}")

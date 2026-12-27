@@ -1,8 +1,10 @@
 /**
- * The system bars around the app (clock above, gestures below) in the colors
- * of what is next to them, so the player reaches the edges of the screen.
+ * The system bars around the app: behind the clock the skin's header goes on,
+ * with plates under the clock and the icons, whose color Android limits to
+ * black or white; behind the gestures the color of the tabs.
  */
 import { invoke } from '@tauri-apps/api/core'
+import { headScale } from '../webamp/mobile-layout'
 
 type Rgb = [number, number, number]
 
@@ -16,37 +18,36 @@ export function parseColor(css: string): Rgb | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
-/** The color of the header's upper edge, one per skin. */
-const tops = new Map<string, Promise<string | null>>()
+/** The header's corner and its tile side by side (25x20 each), as a base64 PNG, one per skin. */
+const strips = new Map<string, Promise<string | null>>()
 
-function topOf(image: string): Promise<string | null> {
-  let top = tops.get(image)
-  if (!top) {
-    tops.clear()
-    top = new Promise((resolve) => {
-      const img = new Image()
-      img.onerror = () => resolve(null)
-      img.onload = () => {
-        try {
-          const c = document.createElement('canvas')
-          c.width = img.width
-          c.height = 1
-          const g = c.getContext('2d')!
-          g.drawImage(img, 0, 0)
-          const d = g.getImageData(0, 0, img.width, 1).data
-          const sum: Rgb = [0, 0, 0]
-          for (let i = 0; i < d.length; i += 4) for (const k of [0, 1, 2] as const) sum[k] += d[i + k]!
-          resolve(hex(sum.map((n) => n / img.width) as Rgb))
-        } catch {
-          resolve(null)
-        }
-      }
-      img.src = image
-    })
-    tops.set(image, top)
+const picture = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const img = new Image()
+  img.onload = () => resolve(img)
+  img.onerror = reject
+  img.src = url
+})
+
+function stripOf(corner: string, tile: string): Promise<string | null> {
+  const key = corner + tile
+  let strip = strips.get(key)
+  if (!strip) {
+    strips.clear()
+    strip = Promise.all([picture(corner), picture(tile)]).then((images) => {
+      const c = document.createElement('canvas')
+      c.width = 50
+      c.height = 20
+      const g = c.getContext('2d')!
+      images.forEach((img, i) => g.drawImage(img, i * 25, 0))
+      return c.toDataURL('image/png').split(',')[1] ?? null
+    }).catch(() => null)
+    strips.set(key, strip)
   }
-  return top
+  return strip
 }
+
+/** From the page, as the skin Webamp comes with is only in its styles. */
+const background = (e: Element | null) => (e && /url\("?(.+?)"?\)/.exec(getComputedStyle(e).backgroundImage)?.[1]) || null
 
 let last = ''
 let turn = 0
@@ -56,11 +57,14 @@ export async function paintBars(tabs: HTMLElement, head: HTMLElement, plain: boo
   const mine = ++turn
   const face = parseColor(getComputedStyle(tabs).backgroundColor)
   const bottom = face ? hex(face) : '#000000'
-  // From the page, as the skin Webamp comes with is only in its styles.
-  const image = /url\("?(.+?)"?\)/.exec(getComputedStyle(head.querySelector('.playlist-top-left-fill')!).backgroundImage)?.[1]
-  const top = plain || !image ? bottom : ((await topOf(image)) ?? bottom)
-  if (mine !== turn || last === top + bottom) return
-  last = top + bottom
+  const corner = background(head.querySelector('.playlist-top-left'))
+  const tile = background(head.querySelector('.playlist-top-left-fill'))
+  const strip = plain || !corner || !tile ? null : await stripOf(corner, tile)
+  const line = parseColor(getComputedStyle(head.querySelector('.goamp-phone-title')!).borderTopColor)
+  const bars = { top: bottom, bottom, strip, scale: headScale(devicePixelRatio), edge: line ? hex(line) : bottom }
+  const now = JSON.stringify(bars)
+  if (mine !== turn || last === now) return
+  last = now
   // Only Android has this command; without it the bars stay black.
-  void invoke('set_bar_colors', { top, bottom }).catch(() => {})
+  void invoke('set_bar_colors', bars).catch(() => {})
 }
