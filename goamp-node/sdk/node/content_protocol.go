@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -35,17 +36,31 @@ func limitStream(ctx context.Context, s network.Stream) func() {
 func (n *P2PNode) registerContentProtocol() {
 	n.host.SetStreamHandler(ContentProtocolID, func(s network.Stream) {
 		defer s.Close()
-		if n.private.Load() {
+		if relayed(s.Conn().RemoteMultiaddr()) {
+			_ = s.Reset() // somebody else's computer is not for music
+			return
+		}
+		now := n.serving.now()
+		if now.Err() != nil {
 			return // same answer as for a track that is not held
 		}
+		defer context.AfterFunc(now, func() { _ = s.Reset() })()
 		_ = s.SetDeadline(time.Now().Add(streamTime))
 		// The client's CloseWrite delimits the id, so ReadAll returns just the id.
 		idBytes, err := io.ReadAll(io.LimitReader(s, maxID+1))
 		if err != nil || len(idBytes) > maxID {
 			return
 		}
+		who := s.Conn().RemotePeer()
+		free := n.slots.take(who)
+		if free == nil {
+			_ = s.Reset() // busy is not the same as not held
+			return
+		}
+		defer free()
+		defer n.hold(who)()
 		data, err := n.cfg.Archive.Retrieve(context.Background(), string(idBytes))
-		if err != nil {
+		if err != nil || now.Err() != nil {
 			return // miss/error → write nothing; client reads zero bytes.
 		}
 		_, _ = s.Write(data)
@@ -54,12 +69,28 @@ func (n *P2PNode) registerContentProtocol() {
 
 // FetchContent requests a track's bytes from peerID over the content protocol.
 // Returns an empty slice (no error) when the peer does not hold the track.
-func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID string) ([]byte, error) {
+func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID string) (_ []byte, err error) {
+	release := n.hold(peerID)
+	defer func() {
+		release()
+		if errors.Is(err, ErrRelayOnly) {
+			n.letGo(peerID)
+		}
+	}()
+	if n.internet {
+		if err := n.direct(ctx, peerID); err != nil {
+			return nil, fmt.Errorf("reach the peer: %w", err)
+		}
+	}
 	s, err := n.host.NewStream(ctx, peerID, ContentProtocolID)
 	if err != nil {
 		return nil, fmt.Errorf("open content stream: %w", err)
 	}
 	defer s.Close()
+	if relayed(s.Conn().RemoteMultiaddr()) {
+		_ = s.Reset()
+		return nil, ErrRelayOnly // the direct way was lost meanwhile
+	}
 	defer limitStream(ctx, s)()
 
 	if _, err := s.Write([]byte(trackID)); err != nil {

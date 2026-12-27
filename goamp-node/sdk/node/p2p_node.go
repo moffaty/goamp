@@ -27,18 +27,22 @@ type P2PNode struct {
 	mdns     mdns.Service
 	cancel   context.CancelFunc
 	stopOnce sync.Once
-	// private: peers get nothing from this node.
-	private atomic.Bool
+	serving  serving
+	slots    *slots
+	// internet: this half meets strangers (internet.go), not the local network.
+	internet bool
+	// table is kadDHT for those who may ask before it is there.
+	table atomic.Pointer[dht.IpfsDHT]
 	// shared wakes announceLoop when sharing goes on.
 	shared chan struct{}
 }
 
-// New creates a P2PNode. Call Start to connect to the network.
+// New creates a P2PNode for the local network. Call Start to connect to the network.
 func New(ctx context.Context, cfg Config) (*P2PNode, error) {
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = "/ip4/0.0.0.0/tcp/0"
 	}
-	opts := []libp2p.Option{libp2p.ListenAddrStrings(cfg.ListenAddr)}
+	opts := []libp2p.Option{libp2p.ListenAddrStrings(cfg.ListenAddr), libp2p.ConnectionGater(gater{allow: nearby, accept: nearby})}
 	if cfg.PrivKey != nil {
 		opts = append(opts, libp2p.Identity(cfg.PrivKey))
 	}
@@ -46,13 +50,22 @@ func New(ctx context.Context, cfg Config) (*P2PNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1)}, nil
+	n := &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1), slots: newSlots(8, 4)}
+	n.serving.set(true)
+	return n, nil
 }
 
-// Start initialises mDNS discovery, DHT, GossipSub, and the catalog protocol.
+// Start opens the network: for the local one it initialises mDNS discovery, DHT, GossipSub, and the catalog protocol.
 func (n *P2PNode) Start(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	n.cancel = cancel
+	if n.internet {
+		if err := n.startInternet(ctx); err != nil {
+			cancel()
+			return err
+		}
+		return nil
+	}
 
 	// mDNS for local peer discovery.
 	n.mdns = mdns.NewMdnsService(n.host, "goamp._tcp", &mdnsNotifee{h: n.host})
@@ -100,6 +113,10 @@ func (n *P2PNode) Start(ctx context.Context) error {
 // Stop shuts down the node. Safe to call multiple times.
 func (n *P2PNode) Stop() (err error) {
 	n.stopOnce.Do(func() {
+		n.serving.set(false)
+		if n.internet {
+			n.savePeers()
+		}
 		if n.cancel != nil {
 			n.cancel()
 		}
@@ -128,7 +145,7 @@ func (n *P2PNode) Stop() (err error) {
 // SetSharing turns serving tracks and the catalog to peers on or off. A new
 // node shares; the app turns it off unless the user agreed.
 func (n *P2PNode) SetSharing(on bool) {
-	if was := n.private.Swap(!on); was && on {
+	if n.serving.set(on) {
 		select {
 		case n.shared <- struct{}{}:
 		default:

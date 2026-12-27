@@ -1,6 +1,9 @@
 package node
 
 import (
+	"cmp"
+	"time"
+
 	"github.com/goamp/sdk/sdk"
 	"github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -19,6 +22,27 @@ type Config struct {
 	// Bootstrap peers to connect to on Start (optional).
 	Bootstrap []peer.AddrInfo
 
+	// Entry are the peers to enter the internet through, the public ones of
+	// IPFS when nil.
+	Entry []peer.AddrInfo
+
+	// InternetListen is ListenAddr for the internet; empty takes the kept port
+	// on every interface, over TCP and QUIC.
+	InternetListen string
+
+	// PeersFile keeps the internet peers met before (optional).
+	PeersFile string
+
+	// PortFile keeps the port for the internet (optional).
+	PortFile string
+
+	// anyAddr lets tests meet over the internet inside one computer.
+	anyAddr bool
+
+	// retryAfter is a shorter wait in tests before telling again what the table
+	// did not take.
+	retryAfter time.Duration
+
 	// Catalog is used by the catalog stream protocol handler (optional).
 	Catalog sdk.Catalog
 
@@ -31,3 +55,5 @@ type Config struct {
 	// EmitFn is called for every node event (optional).
 	EmitFn func(sdk.Event)
 }
+
+func (c Config) retry() time.Duration { return cmp.Or(c.retryAfter, provideTime) }

@@ -16,19 +16,22 @@ import (
 var ErrOffline = sdk.ErrOffline
 
 // Switch is a node whose network goes on and off while it runs. It starts off:
-// no port is open and nobody is looked for until SetNetwork.
+// no port is open and nobody is looked for until SetNetwork. The local network
+// and the internet are two halves that know nothing of each other, so what was
+// allowed for one cannot reach the other.
 type Switch struct {
 	cfg Config
 	id  peer.ID
 	// serving is held while sharing is remembered and applied, so that an old
 	// answer never lands after a newer one.
 	serving sync.Mutex
-	sharing bool
-	// current is nil while the network is off.
+	// sharing is where tracks are served.
+	sharing sdk.Network
+	// current is nil while the local network is off, online while the internet is.
 	current atomic.Pointer[P2PNode]
+	online  atomic.Pointer[P2PNode]
 
 	mu        sync.Mutex // held while the network changes
-	network   sdk.Network
 	stopped   bool
 	protocols []sdk.Protocol
 }
@@ -54,15 +57,24 @@ func (s *Switch) SetNetwork(want sdk.Network) error {
 	if s.stopped {
 		return errors.New("the node is stopped")
 	}
-	if want == s.network {
-		return nil
+	// Off first: that must not wait for the other half to open.
+	var errs []error
+	if !want.LAN {
+		errs = append(errs, s.closeHalf(&s.current))
 	}
-	if err := s.close(); err != nil {
-		return err
+	if !want.Internet {
+		errs = append(errs, s.closeHalf(&s.online))
 	}
-	if want == (sdk.Network{}) {
-		return nil
+	if want.LAN && s.current.Load() == nil {
+		errs = append(errs, s.openLAN())
 	}
+	if want.Internet && s.online.Load() == nil {
+		errs = append(errs, s.openInternet())
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Switch) openLAN() error {
 	// Not the context of a request: the network outlives it.
 	ctx := context.Background()
 	n, err := New(ctx, s.cfg)
@@ -73,6 +85,7 @@ func (s *Switch) SetNetwork(want sdk.Network) error {
 		n.RegisterProtocol(p)
 	}
 	// It serves nothing until told, so it may start before.
+	n.SetSharing(false)
 	if err := n.Start(ctx); err != nil {
 		_ = n.Stop()
 		return err
@@ -80,26 +93,39 @@ func (s *Switch) SetNetwork(want sdk.Network) error {
 	s.serving.Lock()
 	defer s.serving.Unlock()
 	s.current.Store(n)
-	s.network = want
-	n.SetSharing(s.sharing)
+	n.SetSharing(s.sharing.LAN)
 	return nil
 }
 
-// close is called with mu held.
-func (s *Switch) close() error {
-	n := s.current.Swap(nil)
-	s.network = sdk.Network{}
-	if n == nil {
-		return nil
+func (s *Switch) openInternet() error {
+	cfg := s.cfg
+	cfg.ListenAddr = s.cfg.InternetListen
+	n, err := NewInternet(cfg)
+	if err != nil {
+		return err
 	}
-	return n.Stop()
+	if err := n.Start(context.Background()); err != nil {
+		_ = n.Stop()
+		return err
+	}
+	s.serving.Lock()
+	defer s.serving.Unlock()
+	s.online.Store(n)
+	n.SetSharing(s.sharing.Internet)
+	return nil
+}
+
+// closeHalf is called with mu held.
+func (s *Switch) closeHalf(half *atomic.Pointer[P2PNode]) error {
+	if n := half.Swap(nil); n != nil {
+		return n.Stop()
+	}
+	return nil
 }
 
 // Network tells what is on now.
 func (s *Switch) Network() sdk.Network {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.network
+	return sdk.Network{LAN: s.current.Load() != nil, Internet: s.online.Load() != nil}
 }
 
 // Start does nothing: the network waits for SetNetwork.
@@ -110,11 +136,13 @@ func (s *Switch) Stop() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopped = true
-	return s.close()
+	return errors.Join(s.closeHalf(&s.current), s.closeHalf(&s.online))
 }
 
 func (s *Switch) ID() peer.ID { return s.id }
 
+// Peers are those in the local network. In the internet the node talks to
+// strangers who keep the table, mostly not users of GOAMP.
 func (s *Switch) Peers() []peer.AddrInfo {
 	if n := s.current.Load(); n != nil {
 		return n.Peers()
@@ -155,15 +183,26 @@ func (s *Switch) PublishProfile(ctx context.Context, profile *goamppb.TasteProfi
 // ProvideContent keeps the track; without a network it is announced later,
 // when sharing starts.
 func (s *Switch) ProvideContent(ctx context.Context, trackID string, data []byte) error {
-	if n := s.current.Load(); n != nil {
-		return n.ProvideContent(ctx, trackID, data)
-	}
 	if s.cfg.Archive == nil {
 		return errors.New("no archive configured")
 	}
-	return s.cfg.Archive.Store(ctx, trackID, data)
+	if err := s.cfg.Archive.Store(ctx, trackID, data); err != nil {
+		return fmt.Errorf("archive store: %w", err)
+	}
+	if n := s.online.Load(); n != nil {
+		// Takes many seconds, and is told again with everything else.
+		if now := n.serving.now(); now.Err() == nil {
+			go func() { _ = n.Announce(now, trackID) }()
+		}
+	}
+	if n := s.current.Load(); n != nil {
+		return n.Announce(ctx, trackID)
+	}
+	return nil
 }
 
+// GetContent asks the local network only: in the internet strangers would see
+// every track that is played.
 func (s *Switch) GetContent(ctx context.Context, trackID string) ([]byte, error) {
 	if n := s.current.Load(); n != nil {
 		return n.GetContent(ctx, trackID)
@@ -180,8 +219,18 @@ func (s *Switch) GetContent(ctx context.Context, trackID string) ([]byte, error)
 func (s *Switch) SetSharing(on bool) {
 	s.serving.Lock()
 	defer s.serving.Unlock()
-	s.sharing = on
+	s.sharing.LAN = on
 	if n := s.current.Load(); n != nil {
+		n.SetSharing(on)
+	}
+}
+
+// SetInternetSharing is remembered as well.
+func (s *Switch) SetInternetSharing(on bool) {
+	s.serving.Lock()
+	defer s.serving.Unlock()
+	s.sharing.Internet = on
+	if n := s.online.Load(); n != nil {
 		n.SetSharing(on)
 	}
 }

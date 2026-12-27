@@ -96,6 +96,8 @@ func main() {
 	n, err := node.NewSwitch(node.Config{
 		PrivKey:    privKey,
 		ListenAddr: "/ip4/0.0.0.0/tcp/0",
+		PeersFile:  filepath.Join(cfg.Node.DataDir, "internet-peers.json"),
+		PortFile:   filepath.Join(cfg.Node.DataDir, "internet-port"),
 		Catalog:    cat,
 		Archive:    arch,
 		Profiles:   prof,

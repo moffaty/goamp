@@ -7,6 +7,7 @@ import (
 	"github.com/ipfs/go-cid"
 	dht "github.com/libp2p/go-libp2p-kad-dht"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
 	mh "github.com/multiformats/go-multihash"
 )
 
@@ -60,7 +61,7 @@ func (n *P2PNode) announceArchive(ctx context.Context) {
 		return
 	}
 	for _, sum := range held.Hashes() {
-		if n.private.Load() || ctx.Err() != nil {
+		if n.serving.now().Err() != nil || ctx.Err() != nil {
 			return
 		}
 		if h, err := mh.Encode(sum, mh.SHA2_256); err == nil {
@@ -75,9 +76,7 @@ func (n *P2PNode) Announce(ctx context.Context, trackID string) error {
 	if err != nil {
 		return err
 	}
-	// broadcast=false stores the record locally; peers query it via GET_PROVIDERS.
-	// This avoids "no peers in table" errors on single-node or freshly-started nodes.
-	return n.kadDHT.Provide(ctx, c, false)
+	return n.provide(ctx, c)
 }
 
 // FindProviders looks up providers for trackID in the DHT.
@@ -87,12 +86,19 @@ func (n *P2PNode) FindProviders(ctx context.Context, trackID string) ([]peer.ID,
 	if err != nil {
 		return nil, err
 	}
-	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	limit := 5 * time.Second
+	if n.internet {
+		limit = 20 * time.Second
+	}
+	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	ch := n.kadDHT.FindProvidersAsync(tctx, c, 20)
 	var providers []peer.ID
 	for info := range ch {
+		if n.internet {
+			n.host.Peerstore().AddAddrs(info.ID, info.Addrs, peerstore.TempAddrTTL)
+		}
 		providers = append(providers, info.ID)
 	}
 	return providers, nil
