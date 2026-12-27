@@ -92,7 +92,20 @@ pub struct Playing {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Item {
     pub id: u32,
+    /// The line to show.
     pub title: String,
+    /// What the phone needs to play it itself. `source` is empty for files on
+    /// the computer: their paths stay there.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub length: f64,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub source_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

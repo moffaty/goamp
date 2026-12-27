@@ -10,6 +10,12 @@ import { formatDuration } from '../lib/ui-utils'
 import { isCardOpen } from '../onboarding/hint-card'
 import { t } from '../i18n'
 import { openSheet } from './sheet'
+import type { QueueItem } from '../remote/host'
+import { askYes } from '../webamp/ask'
+import { showStatus } from '../features/autoplay/autoplay-status'
+import { findAll } from '../youtube/external-import'
+import { findTrack, type Found } from '../youtube/find-track'
+import { hasOwnQueue, onComputerOnly, playTaken, takeTracks, wantedOf } from './take-queue'
 import { deckHtml, paintButtons } from './sprites'
 
 interface Computer {
@@ -35,7 +41,7 @@ type RemoteEvent =
   | { t: 'code'; code: string }
   | { t: 'connected'; id: string; name: string }
   | ({ t: 'state' } & Playing)
-  | { t: 'queue'; items: { id: number; title: string }[] }
+  | { t: 'queue'; items: QueueItem[] }
   | { t: 'closed'; why: string }
 
 const PANE = 'phone-remote'
@@ -72,6 +78,9 @@ let tries = 0
 let timer = 0
 let pane: HTMLElement | null = null
 let playing: Playing | null = null
+let queue: QueueItem[] = []
+/** Ends the search for the computer's files; set while the queue is being taken over. */
+let skipSearch: (() => void) | null = null
 let dragging = false
 
 const send = (c: string, v?: number) => void invoke('remote_send', { cmd: v === undefined ? { c } : { c, v } }).catch(() => {})
@@ -105,8 +114,8 @@ async function offer(): Promise<void> {
   openSheet(t('GOAMP is open on {name}', { name: pc.name }), [
     { label: t('Control {name}', { name: pc.name }), icon: 'peers', run: () => connect(pc, isKnown(pc.id)) },
     {
-      label: t('Listen on this phone'),
-      icon: 'play',
+      label: t('Not now'),
+      icon: 'close',
       // A new computer is offered once; "More" always has it.
       run: () => { if (!isKnown(pc.id)) localStorage.setItem(DECLINED, JSON.stringify([...declined(), pc.id].slice(-20))) },
     },
@@ -119,6 +128,7 @@ function connect(pc: Computer, known: boolean): void {
   ever = false
   tries = 0
   playing = null
+  queue = []
   openPane()
   dial()
 }
@@ -138,6 +148,7 @@ function retry(after: number): void {
 
 function leave(): void {
   clearTimeout(timer)
+  skipSearch = null
   target = null
   live = false
   void invoke('remote_close').catch(() => {})
@@ -162,13 +173,14 @@ function onEvent(e: RemoteEvent): void {
       // Webamp's pause() plays when nothing plays.
       if (player?.getMediaStatus() === 'PLAYING') player.pause()
       $('.remote-name').textContent = t('Playing on {name}', { name: e.name })
-      message('')
+      if (!skipSearch) message('')
       break
     case 'state':
       playing = e
       draw()
       break
     case 'queue':
+      queue = e.items
       drawQueue(e.items)
       break
     case 'closed': {
@@ -191,6 +203,7 @@ function message(text: string, again = false): void {
   $('.remote-text').textContent = text
   $('.remote-code').textContent = ''
   $('[data-r="again"]').hidden = !again
+  $('[data-r="skip"]').hidden = true
 }
 
 function openPane(): void {
@@ -201,8 +214,8 @@ function openPane(): void {
   pane.id = PANE
   pane.className = 'phone-ui goamp-skin-colors'
   pane.innerHTML = `
-    <div class="remote-head"><span class="remote-name"></span><button type="button" class="gr-btn" data-r="leave">${t('Listen on this phone')}</button></div>
-    <div class="remote-message" role="status"><div class="remote-text"></div><div class="remote-code"></div><button type="button" class="gr-btn" data-r="again" hidden>${t('Try again')}</button></div>
+    <div class="remote-head"><span class="remote-name"></span><button type="button" class="gr-btn" data-r="leave">${t('Disconnect')}</button></div>
+    <div class="remote-message" role="status"><div class="remote-text"></div><div class="remote-code"></div><button type="button" class="gr-btn" data-r="again" hidden>${t('Try again')}</button><button type="button" class="gr-btn" data-r="skip" hidden>${t('Go on without them')}</button></div>
     <div class="remote-on">
       <div class="remote-title"></div>
       <div class="remote-artist"></div>
@@ -210,6 +223,7 @@ function openPane(): void {
       <div class="remote-times"><span></span><span></span></div>
       <div class="remote-deck">${deckHtml()}</div>
       <label class="remote-volume"><span>${t('Volume')}</span><input class="remote-range" data-r="volume" type="range" min="0" max="100" value="0" /></label>
+      <button type="button" class="gr-btn gr-btn--primary" data-r="take" disabled>${t('Continue on this phone')}</button>
     </div>
     <div class="phone-queue-list remote-queue" role="list"></div>`
   $('.remote-name').textContent = target!.name
@@ -218,6 +232,8 @@ function openPane(): void {
     const r = at.closest<HTMLElement>('[data-r]')?.dataset.r
     if (r === 'leave') return leave()
     if (r === 'again') return dial()
+    if (r === 'skip') return skipSearch?.()
+    if (r === 'take') return void take()
     const act = at.closest<HTMLElement>('[data-act]')?.dataset.act
     if (act === 'toggle') send(playing?.playing ? 'pause' : 'play')
     else if (act) send(act === 'previous' ? 'prev' : act)
@@ -261,7 +277,46 @@ function draw(): void {
   }
 }
 
-function drawQueue(items: { id: number; title: string }[]): void {
+/** Moves the queue here: the phone plays on, the computer pauses. */
+async function take(): Promise<void> {
+  if (skipSearch || !queue.length || !player) return
+  const from = target
+  if (hasOwnQueue(player) && !(await askYes(t('The queue on this phone will be replaced. Continue?'), t('Replace')))) return
+  if (!pane || target !== from || skipSearch) return
+  const items = queue
+  const files = items.filter(onComputerOnly)
+  const found = new Map<number, Found>()
+  let skipped = false
+  const enough = new Promise<void>((resolve) => { skipSearch = () => { skipped = true; resolve() } })
+  if (files.length) {
+    const search = findAll(files.map(wantedOf), ({ done, total }) => {
+      if (skipped || !skipSearch || !pane) return
+      message(t('Looking on YouTube for songs that are only on the computer: {done} of {total}', { done, total }))
+      $('[data-r="skip"]').hidden = false
+    }, (want) => (skipped || target !== from ? Promise.resolve(null) : findTrack(want)), async (i, f) => { if (!skipped) found.set(files[i]!.id, f) })
+    // Not one could be asked about: the rest still goes over.
+    await Promise.race([search.catch(() => {}), enough])
+    skipped = true
+  }
+  // Left while it searched.
+  if (!pane || target?.id !== from?.id || !skipSearch) return
+  skipSearch = null
+  const tracks = takeTracks(items, found)
+  if (!tracks.length) {
+    message('')
+    showStatus(t('None of the tracks were found'))
+    return
+  }
+  const now = playing
+  if (now?.playing) await invoke('remote_send', { cmd: { c: 'pause' } }).catch(() => {})
+  leave()
+  playTaken(player, tracks, now?.current ?? null, now?.position ?? 0, true)
+  const lost = items.length - tracks.length
+  showStatus(t('Moved to this phone: {n}', { n: tracks.length }) + (lost ? '. ' + t('Stayed on the computer: {n}', { n: lost }) : ''))
+}
+
+function drawQueue(items: QueueItem[]): void {
+  $<HTMLButtonElement>('[data-r="take"]').disabled = !items.length
   $('.remote-queue').replaceChildren(...items.map((x) => {
     const row = document.createElement('div')
     row.className = 'phone-row'

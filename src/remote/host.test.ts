@@ -13,6 +13,17 @@ describe('what a phone gets', () => {
     expect(snapshot(s)).toEqual({ title: 'T1', artist: 'A', length: 60, position: 5, playing: true, volume: 70, shuffle: false, repeat: true, current: 1 })
     expect(JSON.stringify([snapshot(s), queueSnapshot(s)])).not.toContain('secret')
   })
+  it('says where to play it from, unless it is a file', () => {
+    const s = state(5, 0)
+    const urls = ['http://goampaudio.localhost/dQw4w9WgXcQ', 'https://api.audius.co/v1/tracks/x/stream', 'http://asset.localhost/C%3A%2Fsecret.mp3', 'blob:abc', 'C:\\Music\\secret.mp3']
+    urls.forEach((url, i) => { s.tracks[i]!.url = url })
+    const q = queueSnapshot(s)
+    expect(q.map((x) => [x.source, x.source_id])).toEqual([
+      ['youtube', 'dQw4w9WgXcQ'], ['link', urls[1]], ['', ''], ['', ''], ['', ''],
+    ])
+    expect(q[0]).toMatchObject({ name: 'T0', artist: 'A', length: 60 })
+    expect(JSON.stringify(q)).not.toContain('secret')
+  })
   it('keeps what plays inside the part of a long queue', () => {
     const q = queueSnapshot(state(2000, 1990))
     expect(q).toHaveLength(500)

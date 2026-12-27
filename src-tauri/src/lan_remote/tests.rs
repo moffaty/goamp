@@ -256,6 +256,11 @@ async fn stand() {
             .map(|id| Item {
                 id,
                 title: format!("Artist - Song {id}"),
+                name: format!("Song {id}"),
+                artist: "Artist".into(),
+                length: 200.0,
+                source: "youtube".into(),
+                source_id: "dQw4w9WgXcQ".into(),
             })
             .collect(),
     );

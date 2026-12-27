@@ -8,6 +8,8 @@ import type Webamp from 'webamp'
 import { isMobile } from '../lib/platform'
 import { seekTo } from '../media/system-media'
 import { askYes } from '../webamp/ask'
+import { sourceOf } from '../playlists/session'
+import { videoIdFromUrl } from '../sponsorblock/skip'
 import { showStatus } from '../features/autoplay/autoplay-status'
 import { t } from '../i18n'
 
@@ -43,12 +45,41 @@ export function snapshot(state: any) {
   }
 }
 
-export function queueSnapshot(state: any): { id: number; title: string }[] {
+/** What another device can play as well. Files stay on this computer, and so do their paths. */
+function portable(id: number, url: string): { source: string; source_id: string } {
+  const from = sourceOf(id, url)
+  const none = { source: '', source_id: '' }
+  if (!from || from.source_id.length > 2000) return none
+  // The address of a video is different on each system, its number is not.
+  if (from.source === 'youtube') return { source: 'youtube', source_id: videoIdFromUrl(url)! + (/#goamp-part=.*$/.exec(from.source_id)?.[0] ?? '') }
+  if (from.source === 'radio') return from
+  return /^https?:\/\/(?!asset\.localhost|goampaudio\.localhost)/i.test(url) ? { source: 'link', source_id: from.source_id } : none
+}
+
+export interface QueueItem {
+  id: number
+  title: string
+  name: string
+  artist: string
+  length: number
+  source: string
+  source_id: string
+}
+
+export function queueSnapshot(state: any): QueueItem[] {
   const { trackOrder, currentTrack } = state.playlist
   const from = Math.max(0, Math.min(trackOrder.indexOf(currentTrack) - 50, trackOrder.length - QUEUE))
   return trackOrder.slice(from, from + QUEUE).map((id: number) => {
-    const { title, artist } = nameOf(state.tracks[id])
-    return { id, title: artist ? `${artist} - ${title}` : title }
+    const x = state.tracks[id]
+    const { title, artist } = nameOf(x)
+    return {
+      id,
+      title: artist ? `${artist} - ${title}` : title,
+      name: title,
+      artist,
+      length: Number.isFinite(x?.duration) && x.duration > 0 ? x.duration : 0,
+      ...portable(id, String(x?.url ?? '')),
+    }
   })
 }
 

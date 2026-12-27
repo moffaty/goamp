@@ -45,6 +45,18 @@ const partOf = (address: string): Chapter | null => {
   return m ? { start: Number(m[1]), end: Number(m[2]), title: '' } : null
 }
 
+/** Where a track of the player comes from; null when it cannot be played again later. */
+export function sourceOf(id: number, url: string): { source: 'radio' | 'youtube' | 'local'; source_id: string } | null {
+  const station = savedStation(url)
+  if (station) return { source: 'radio', source_id: station }
+  if (!survivesRestart(url)) return null
+  const part = chapterOfEntry(id)
+  return {
+    source: videoIdFromUrl(url) ? 'youtube' : 'local',
+    source_id: part ? `${url}#goamp-part=${part.start}-${part.end}` : url,
+  }
+}
+
 /** The queue as it is saved, and the place of the current track in it. */
 export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInput[]; index: number } {
   const tracks: TrackInput[] = []
@@ -52,17 +64,13 @@ export function queueOf(state: any, skip = autoplayVideos()): { tracks: TrackInp
   for (const id of state?.playlist?.trackOrder ?? []) {
     const track = state.tracks?.[id]
     const url = String(track?.url ?? '')
-    const station = savedStation(url)
-    if (!station && !survivesRestart(url)) continue
-    const video = videoIdFromUrl(url)
-    if (video && skip.has(video)) continue
-    const part = chapterOfEntry(id)
+    const from = sourceOf(id, url)
+    if (!from || (from.source === 'youtube' && skip.has(videoIdFromUrl(url)!))) continue
     tracks.push({
       title: track.title ?? track.defaultName ?? '',
       artist: track.artist ?? '',
       duration: Number(track.duration) || 0,
-      source: station ? 'radio' : video ? 'youtube' : 'local',
-      source_id: station ? station : part ? `${url}#goamp-part=${part.start}-${part.end}` : url,
+      ...from,
     })
     if (id === state.playlist.currentTrack) index = tracks.length - 1
   }

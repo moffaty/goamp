@@ -145,7 +145,7 @@ async fn talk(
     };
     let cert = seen.print.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let (r, mut w) = tokio::io::split(tls);
-    let mut lines = Lines::new(r, 1 << 20);
+    let mut lines = Lines::new(r, 4 << 20);
 
     // The token goes only to the computer that gave it.
     if known.as_ref().is_some_and(|k| k.cert != cert) {
