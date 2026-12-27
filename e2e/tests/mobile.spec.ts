@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test'
+import JSZip from 'jszip'
 import { test, expect } from '../fixtures/network-lockdown'
 
 // Mobile mode (openspec android-app): the phone layout, GOAMP windows one at
@@ -82,9 +83,10 @@ test('the player fills the screen: display, big buttons, queue, tabs', async ({ 
   await openPlayer(page)
   const main = (await page.locator('#main-window').boundingBox())!
   expect(main.width).toBeGreaterThan(409)
-  // Its title bar is above the screen; the display starts at the top.
-  expect(main.y).toBeLessThan(-14)
-  expect((await page.locator('#main-window #volume').boundingBox())!.y).toBeGreaterThan(5)
+  // GOAMP's header is over its title bar; the display starts under the header.
+  const head = (await page.locator('#phone-head').boundingBox())!
+  expect(head.y).toBe(0)
+  expect(main.y + 14 * (main.height / 116)).toBeCloseTo(head.height, 0)
   let last = 0
   for (const id of ['phone-deck', 'phone-actions', 'phone-queue', 'phone-tabs']) {
     const box = (await page.locator(`#${id}`).boundingBox())!
@@ -98,11 +100,64 @@ test('the player fills the screen: display, big buttons, queue, tabs', async ({ 
   }
   await expect(page.locator('#playlist-window, #equalizer-window')).toHaveCount(0)
   await page.screenshot({ path: 'e2e/artifacts/phone-player.png' })
-  // The clock gets the player's color, and the window's own under a window.
+  // The clock gets the color of the header, in the player and in windows.
   const bar = async () => ((await sent(page, 'set_bar_colors')).at(-1) as { top: string; bottom: string } | undefined)?.top
   await expect.poll(bar).toMatch(/^#(?!000000)/)
+  const top = await bar()
   await tab(page, 'Search').tap()
-  await expect.poll(bar).toBe('#000000')
+  await expect(page.locator('#yt-search-overlay .goamp-phone-head')).toBeVisible()
+  expect(await bar()).toBe(top)
+})
+
+test('a skin colors everything, stays readable and starts without the internet', async ({ page }) => {
+  // Nearly black text on black, and blue on blue for the current song.
+  const zip = new JSZip()
+  zip.file('pledit.txt', '[Text]\nNormal=#102010\nCurrent=#0000F0\nNormalBG=#000000\nSelectedBG=#0000FF\nFont=Arial\n')
+  const body = await zip.generateAsync({ type: 'nodebuffer' })
+  let online = true
+  let asked = 0
+  await page.route('https://r2.webampskins.org/**', (route) => {
+    asked++
+    return online ? route.fulfill({ body, headers: { 'access-control-allow-origin': '*' } }) : route.abort()
+  })
+  await openPlayer(page)
+  await openTracks(page, 2)
+  await tab(page, 'More').tap()
+  await page.locator('#phone-more').getByText('Skins', { exact: true }).tap()
+  await page.locator('#skins-featured button').first().tap()
+  await expect(page.locator('#skins-status')).toContainText('Winamp3 Classified')
+  await tab(page, 'Player').tap()
+  const contrast = (selector: string) => page.locator(selector).first().evaluate((e) => {
+    const lum = (css: string) => {
+      const c = css.match(/[\d.]+/g)!.slice(0, 3).map((v) => { const s = Number(v) / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
+    }
+    let under: Element | null = e
+    while (under && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(under).backgroundColor)) under = under.parentElement
+    const [a, b] = [lum(getComputedStyle(e).color), lum(getComputedStyle(under!).backgroundColor)].sort((x, y) => y - x)
+    return (a! + 0.05) / (b! + 0.05)
+  })
+  await expect.poll(() => contrast('.phone-row.is-current')).toBeGreaterThanOrEqual(4.4)
+  expect(await contrast('.phone-row:not(.is-current)')).toBeGreaterThanOrEqual(7)
+  const color = await page.locator('#phone-tabs').evaluate((e) => getComputedStyle(e).color)
+  await page.waitForTimeout(300) // the file is written to the disk after the skin is shown
+
+  online = false
+  const before = asked
+  await page.reload()
+  await expect(page.locator('#phone-tabs')).toBeVisible({ timeout: 15_000 })
+  expect(await page.locator('#phone-tabs').evaluate((e) => getComputedStyle(e).color)).toBe(color)
+  expect(asked).toBe(before)
+})
+
+test('a skin that cannot be downloaded says so and leaves the old one', async ({ page }) => {
+  await page.route('https://r2.webampskins.org/**', (route) => route.abort())
+  await openPlayer(page)
+  await tab(page, 'More').tap()
+  await page.locator('#phone-more').getByText('Skins', { exact: true }).tap()
+  await page.locator('#skins-featured button').first().tap()
+  await expect(page.locator('#skins-status')).toHaveClass(/error/)
+  expect(await page.evaluate(() => localStorage.getItem('goamp:skin'))).toBeNull()
 })
 
 test('a long press opens the menu, and back closes only the menu', async ({ page }) => {

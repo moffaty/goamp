@@ -16,7 +16,7 @@ export function parseColor(css: string): Rgb | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
-/** The player's color right under its title bar, one per skin. */
+/** The color of the header's upper edge, one per skin. */
 const tops = new Map<string, Promise<string | null>>()
 
 function topOf(image: string): Promise<string | null> {
@@ -32,7 +32,7 @@ function topOf(image: string): Promise<string | null> {
           c.width = img.width
           c.height = 1
           const g = c.getContext('2d')!
-          g.drawImage(img, 0, -15)
+          g.drawImage(img, 0, 0)
           const d = g.getImageData(0, 0, img.width, 1).data
           const sum: Rgb = [0, 0, 0]
           for (let i = 0; i < d.length; i += 4) for (const k of [0, 1, 2] as const) sum[k] += d[i + k]!
@@ -51,14 +51,14 @@ function topOf(image: string): Promise<string | null> {
 let last = ''
 let turn = 0
 
-export async function paintBars(tabs: HTMLElement, windowOpen: boolean): Promise<void> {
+/** `plain`: what is on screen has no header drawn by the skin. */
+export async function paintBars(tabs: HTMLElement, head: HTMLElement, plain: boolean): Promise<void> {
   const mine = ++turn
   const face = parseColor(getComputedStyle(tabs).backgroundColor)
   const bottom = face ? hex(face) : '#000000'
   // From the page, as the skin Webamp comes with is only in its styles.
-  const main = document.getElementById('main-window')
-  const image = main && /url\("?(.+?)"?\)/.exec(getComputedStyle(main).backgroundImage)?.[1]
-  const top = windowOpen || !image ? bottom : ((await topOf(image)) ?? bottom)
+  const image = /url\("?(.+?)"?\)/.exec(getComputedStyle(head.querySelector('.playlist-top-left-fill')!).backgroundImage)?.[1]
+  const top = plain || !image ? bottom : ((await topOf(image)) ?? bottom)
   if (mine !== turn || last === top + bottom) return
   last = top + bottom
   // Only Android has this command; without it the bars stay black.

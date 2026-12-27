@@ -9,6 +9,11 @@ const STYLES = `
 html.goamp-mobile { --u: 1px; overscroll-behavior: none; }
 html.goamp-mobile #webamp { --u: calc(1px / var(--phone-zoom, 1)); }
 html.goamp-mobile body { background: #000; }
+html.phone-starting #webamp { opacity: 0; }
+/* WebViews before 128 do not scale the skin's own window shape with the zoom. */
+html.phone-old-zoom #webamp :is(#main-window, #equalizer-window) { clip-path: none !important; }
+/* Behind the player, out of reach. */
+html.goamp-mobile #webamp #mood-tabs { display: none !important; }
 /* The player may be a few pixels wider than the screen, see mobileZoom. */
 html.goamp-mobile, html.goamp-mobile body { overflow: clip; }
 .phone-ui { position: fixed; left: 0; right: 0; box-sizing: border-box; z-index: 19500; color: var(--gr-text); background: var(--gr-face); font-family: var(--gr-font); font-size: 14px; line-height: 18px; -webkit-tap-highlight-color: transparent; user-select: none; }
@@ -49,7 +54,7 @@ html.phone-window-open:not(.phone-first-run) #phone-mini { display: flex; }
 
 .phone-row { display: flex; align-items: center; gap: calc(12 * var(--u)); width: 100%; min-height: calc(52 * var(--u)); padding: 0 0 0 calc(12 * var(--u)); background: none; border: 0; border-bottom: 1px solid var(--gr-raised); color: var(--gr-text); font-family: var(--gr-font); font-size: calc(15 * var(--u)); line-height: calc(19 * var(--u)); text-align: left; content-visibility: auto; contain-intrinsic-size: auto calc(52 * var(--u)); }
 .phone-row:active { background: var(--gr-hover); }
-.phone-row.is-current { color: var(--gr-lcd); background: var(--skin-selected, var(--gr-lcd-bg)); }
+.phone-row.is-current { color: var(--skin-on-selected, var(--gr-lcd)); background: var(--skin-selected, var(--gr-lcd-bg)); }
 .phone-row-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone-row-text small { display: block; font-size: calc(12 * var(--u)); line-height: calc(16 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
 .phone-row-meta { flex: none; font-size: calc(12 * var(--u)); }
@@ -90,14 +95,27 @@ html.goamp-mobile :is(#goamp-hint, .goamp-ask, .gr-btn, .gr-select, .gr-input, #
 /* Android has its own way to leave the app */
 html.goamp-mobile :is(#main-window :is(#minimize, #shade, #close), #equalizer-window :is(#equalizer-shade, #equalizer-close)) { visibility: hidden; }
 
-/* Their header: back and the title, no frame around */
-html.goamp-mobile #webamp .goamp-skin-window :is(.gen-middle-left, .gen-middle-right, .gen-bottom), html.goamp-mobile #webamp .goamp-skin-window .gen-top > :not(.goamp-phone-title, .gen-top-right) { display: none; }
-html.goamp-mobile #webamp .goamp-skin-window .gen-top { flex: none; display: flex; align-items: center; height: calc(52 * var(--u)); background: var(--gr-face); border-bottom: calc(1 * var(--u)) solid var(--gr-hi); }
-html.goamp-mobile #webamp .goamp-skin-window .gen-top-right { order: -1; position: static; flex: none; width: calc(52 * var(--u)); height: 100%; background: none; }
+/* Their header, drawn by the skin: back and the title, no frame around */
+html.goamp-mobile #webamp .goamp-skin-window :is(.gen-middle-left, .gen-middle-right, .gen-bottom), html.goamp-mobile #webamp .goamp-skin-window .gen-top > :not(.goamp-phone-title, .gen-top-right, .goamp-phone-head) { display: none; }
+html.goamp-mobile #webamp .goamp-skin-window .gen-top { flex: none; position: relative; display: flex; align-items: center; justify-content: center; height: calc(var(--phone-head-height) * var(--u)); background: var(--gr-face); }
+html.goamp-mobile .goamp-phone-head { display: flex; position: absolute; inset: 0; height: 20px; zoom: var(--phone-head); image-rendering: pixelated; pointer-events: none; }
+html.goamp-mobile .goamp-phone-head i { height: 20px; }
+html.goamp-mobile .goamp-phone-head .goamp-flip { transform: scaleX(-1); }
+html.goamp-mobile #webamp .goamp-skin-window .gen-top-right { position: absolute; left: 0; top: 0; width: calc(56 * var(--u)); height: 100%; background: none; z-index: 1; }
 html.goamp-mobile #webamp .goamp-skin-window .gen-close { position: static; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: none; }
+/* What is on the skin's picture stands on a plate, to be readable on any. */
+html.goamp-mobile #webamp :is(.gen-close, #phone-head button)::after { content: ''; position: absolute; z-index: -1; left: calc(10 * var(--u)); right: calc(10 * var(--u)); top: calc(5 * var(--u)); bottom: calc(5 * var(--u)); background: var(--gr-face); border: calc(1 * var(--u)) solid var(--gr-hi); }
+html.goamp-mobile #webamp :is(.gen-close, #phone-head button):active::after { background: var(--gr-hover); }
+#phone-head { position: fixed; z-index: 19400; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center; height: calc(var(--phone-head-height) * var(--u)); overflow: hidden; }
+html.phone-window-open #phone-head { display: none; }
+/* It may be wider than the window over it. */
+html.phone-window-open #main-window { opacity: 0; }
+#phone-head button { position: absolute; z-index: 1; right: 0; top: 0; display: flex; align-items: center; justify-content: center; width: calc(56 * var(--u)); height: 100%; padding: 0; border: 0; background: none; color: var(--gr-text); }
+#phone-head button :is(.phone-icon, svg) { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
 html.goamp-mobile #webamp .goamp-skin-window .gen-close::before { content: ''; width: calc(18 * var(--u)); height: calc(18 * var(--u)); background: var(--gr-text); clip-path: polygon(0 44.4%, 11.1% 44.4%, 11.1% 33.3%, 22.2% 33.3%, 22.2% 22.2%, 33.3% 22.2%, 33.3% 11.1%, 55.5% 11.1%, 55.5% 22.2%, 44.4% 22.2%, 44.4% 33.3%, 33.3% 33.3%, 33.3% 44.4%, 100% 44.4%, 100% 55.5%, 33.3% 55.5%, 33.3% 66.6%, 44.4% 66.6%, 44.4% 77.7%, 55.5% 77.7%, 55.5% 88.8%, 33.3% 88.8%, 33.3% 77.7%, 22.2% 77.7%, 22.2% 66.6%, 11.1% 66.6%, 11.1% 55.5%, 0 55.5%); }
-html.goamp-mobile #webamp .goamp-skin-window .gen-close:active { background: var(--gr-hover); }
-html.goamp-mobile .goamp-phone-title { display: block; flex: 1; min-width: 0; padding-right: calc(16 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gr-text); font-family: var(--gr-font); font-size: calc(18 * var(--u)); line-height: calc(24 * var(--u)); }
+html.goamp-mobile .goamp-phone-title { display: block; position: relative; max-width: calc(100% - 120 * var(--u)); padding: calc(2 * var(--u)) calc(12 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--gr-face); border: calc(1 * var(--u)) solid var(--gr-hi); color: var(--gr-text); font-family: var(--gr-font); font-size: calc(16 * var(--u)); line-height: calc(22 * var(--u)); }
+/* The first run is always green, whatever the skin. */
+html.goamp-mobile #goamp-welcome .goamp-phone-head { display: none; }
 
 /* GOAMP's windows, in finger sizes */
 html.goamp-mobile #webamp .goamp-skin-body, html.goamp-mobile #webamp .goamp-skin-body :is(.gr-label, .gr-hint, .gr-meta, .gr-msg, .gr-mono, .gr-empty, .gr-row-meta, .gr-check-text, .gr-section-title, .gr-details > summary) { font-size: calc(14 * var(--u)); line-height: calc(19 * var(--u)); }

@@ -2,6 +2,8 @@ package com.goamp.app
 
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.ViewTreeObserver
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -12,9 +14,11 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   private val bars = BarsDrawable()
+  private var drawn = false
 
   /** The page says what is next to the bars (src/phone/bars.ts). */
   fun setBarColors(top: Int, bottom: Int) {
+    drawn = true // the player is laid out by then
     bars.setColors(top, bottom)
     // Dark icons on a light skin.
     WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -41,6 +45,15 @@ class MainActivity : TauriActivity() {
     // keep the player out from under them and the camera cutout.
     val content = findViewById<android.view.View>(android.R.id.content)
     content.background = bars
+    // The start picture stays until there is a player to show, 4 s at most.
+    val since = SystemClock.uptimeMillis()
+    content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        if (!drawn && SystemClock.uptimeMillis() - since < 4000) return false
+        content.viewTreeObserver.removeOnPreDrawListener(this)
+        return true
+      }
+    })
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val edges = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()

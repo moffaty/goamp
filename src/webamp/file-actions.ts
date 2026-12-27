@@ -1,4 +1,4 @@
-import { rememberSkin } from '../skins/skin-museum'
+import { skinName } from '../skins/skin-museum'
 import { open } from '@tauri-apps/plugin-dialog'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { track, trackError } from '../lib/analytics'
@@ -88,20 +88,27 @@ export async function openFiles(webamp: Webamp): Promise<void> {
   } catch (e) { failed(e, 'open_files', t('Could not open the files')) }
 }
 
-export async function loadSkin(webamp: Webamp): Promise<void> {
+export async function loadSkin(): Promise<void> {
   const selected = await open({
     multiple: false, title: t('Choose a Winamp skin (.wsz)'),
-    filters: [{ name: t('Winamp skin'), extensions: ['wsz', 'zip'] }],
+    // Android knows no type for .wsz and would show such files greyed out.
+    ...(isMobile() ? {} : { filters: [{ name: t('Winamp skin'), extensions: ['wsz', 'zip'] }] }),
   })
   if (!selected) return
   const path = typeof selected === 'string' ? selected : selected[0]
   if (!path) return
   try {
-    const url = isMobile() ? await blobUrl(path, 'application/zip') : convertFileSrc(path)
-    webamp.setSkinFromUrl(url)
-    // A file on disk can be loaded again at the next start; a phone's blob URL cannot.
-    if (!isMobile()) rememberSkin({ url, name: path.split(/[\\/]/).pop()?.replace(/\.(wsz|zip)$/i, '') ?? '' })
-    track('skin_loaded')
+    const { applySkin } = await import('../skins/SkinsPanel')
+    let done: boolean
+    if (isMobile()) {
+      const { readFile } = await import('@tauri-apps/plugin-fs')
+      const bytes = await readFile(path)
+      // Not an address: only the kept copy of the file can be loaded again.
+      done = await applySkin({ url: `file:${path}`, name: skinName(titleFromUri(path)) }, new Uint8Array(bytes).buffer)
+    } else {
+      done = await applySkin({ url: convertFileSrc(path), name: skinName(path.split(/[\\/]/).pop() ?? '') })
+    }
+    if (done) track('skin_loaded')
   }
   catch (e) { failed(e, 'load_skin', t('Could not load the skin')) }
 }

@@ -8,6 +8,7 @@
 import { isDrawnCyrillic, genClass } from './marquee-text'
 import { skinFontStack, applyPlaylistFont, storeMonoFont } from './skin-font'
 import { readable } from './contrast'
+import { isMobile } from '../lib/platform'
 import type Webamp from 'webamp'
 
 /** Webamp's own snap distance (snapUtils.ts), in skin pixels. */
@@ -327,8 +328,11 @@ export function skinStyle(): SkinStyle {
 export function applySkinColors(win: HTMLElement): void {
   const s = skinStyle()
   // Some skins put text on a background of nearly the same color.
-  win.style.setProperty('--skin-text', readable(s.normal, s.normalbg))
-  win.style.setProperty('--skin-current', readable(s.current, s.normalbg))
+  // A phone is also read outdoors.
+  const min = isMobile() ? 7 : 4.5
+  win.style.setProperty('--skin-text', readable(s.normal, s.normalbg, min))
+  win.style.setProperty('--skin-current', readable(s.current, s.normalbg, min))
+  win.style.setProperty('--skin-on-selected', readable(s.current, s.selectedbg))
   win.style.setProperty('--skin-bg', s.normalbg)
   win.style.setProperty('--skin-selected', s.selectedbg)
   win.style.setProperty('--gr-font', skinFontStack(s.font))
@@ -385,6 +389,12 @@ export function titleLetters(title: string): string {
 }
 
 
+/**
+ * A phone's header, in the pieces of the playlist window: every skin draws
+ * those, while many come without a frame for other windows.
+ */
+export const PHONE_HEAD = '<div class="goamp-phone-head" aria-hidden="true"><i class="playlist-top-left"></i><i class="playlist-top-left-fill"></i><i class="playlist-top-left goamp-flip"></i></div>'
+
 /** Changes the title in the frame. */
 export function setFrameTitle(panel: Element, title: string): void {
   panel.querySelector('.gen-top-title')!.innerHTML = titleLetters(title)
@@ -405,6 +415,7 @@ export function skinFrameHtml(opts: {
     <div class="gen-top-left-fill"></div>
     <div class="gen-top-left-end"></div>
     <div class="gen-top-title" aria-hidden="true">${titleLetters(opts.title)}</div>
+    ${PHONE_HEAD}
     <span class="goamp-phone-title" aria-hidden="true">${attr(opts.title)}</span>
     <div class="gen-top-right-end"></div>
     <div class="gen-top-right-fill"></div>
@@ -475,8 +486,8 @@ export function ensureSkinStyles(): void {
   padding: 0 3px;
   margin-top: 1px;
 }
-/* Phones have a plain header instead of the frame (phone/styles.ts). */
-.goamp-phone-title { display: none; }
+/* Phones have their own header instead of the frame (phone/styles.ts). */
+.goamp-phone-title, .goamp-phone-head { display: none; }
 #webamp .goamp-skin-window .gen-middle { min-height: 0; }
 #webamp .goamp-skin-window .gen-middle-left, #webamp .goamp-skin-window .gen-middle-right { flex: none; }
 #webamp .goamp-skin-window .gen-middle-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

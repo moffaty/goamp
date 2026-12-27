@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest'
-import { mobileZoom, SKIN_WIDTH } from './mobile-layout'
+import { headScale, mobileZoom, playerTop, SKIN_WIDTH } from './mobile-layout'
+
+describe('the header', () => {
+  it('has whole device pixels and is about a finger high', () => {
+    for (const dpr of [1, 1.5, 2, 2.625, 3, 3.5]) {
+      const k = headScale(dpr)
+      expect(Number.isInteger(k)).toBe(true)
+      expect((20 * k) / dpr).toBeGreaterThan(26)
+      expect((20 * k) / dpr).toBeLessThanOrEqual(42)
+    }
+  })
+
+  it('has the player right under it', () => {
+    expect(playerTop(4 / 2.625, 2.625)).toBe(25) // 100 device pixels, 4 per skin pixel
+  })
+})
 
 describe('mobileZoom', () => {
   it('fills the width of a phone', () => {

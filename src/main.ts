@@ -33,6 +33,8 @@ import { initSponsorBlock } from './sponsorblock/skip'
 import { initPlaybackErrors } from './player/playback-errors'
 import { initChapters } from './youtube/chapters'
 import { initSkins } from './skins/SkinsPanel'
+import { keptSkinUrl } from './skins/skin-file'
+import { phoneReady, startPhone } from './phone/start'
 import { initEmptyQueue } from './player/empty-queue'
 import { initPlayerPosition } from './webamp/player-position'
 
@@ -44,10 +46,14 @@ installGlobalErrorHandlers()
 try {
   initAnalytics()
 
+  if (isMobile()) startPhone()
   const eqOpen = eqStartsOpen()
+  const skin = await keptSkinUrl()
   const webamp = new Webamp({
     __initialWindowLayout: initialWindowLayout(eqOpen),
     __butterchurnOptions: getButterchurnOptions(),
+    // From the first frame on, not after a moment of the default skin.
+    ...(skin ? { initialSkin: { url: skin } } : {}),
     // Winamp's own keys: Z X C V B, S, R and the arrows.
     enableHotkeys: true,
   } as any)
@@ -75,10 +81,10 @@ try {
   // Webamp creates #webamp while rendering, so the zoom goes on after start.
   const webampEl = document.getElementById('webamp')
   if (webampEl && isMobile()) {
-    document.documentElement.classList.add('goamp-mobile')
     applyMobileLayout(webampEl, webamp)
     installTouchShim()
     initPhoneShell(webamp)
+    phoneReady()
   } else if (webampEl) {
     applyPixelSnap(webampEl)
     initPlayerPosition(webamp)
@@ -93,7 +99,7 @@ try {
   initPlaybackErrors(webamp)
   initSponsorBlock(webamp)
   initChapters(webamp)
-  initSkins(webamp)
+  initSkins(webamp, !!skin)
   initRemoteHost(webamp)
 
   appStarted()

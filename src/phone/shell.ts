@@ -4,7 +4,7 @@
  * a small player on every other tab. GOAMP's windows open full screen between
  * the top and the tabs (retro-ui.ts), and back returns to the player.
  */
-import { applySkinColors, ensureSkinStyles } from '../webamp/skin-window'
+import { applySkinColors, ensureSkinStyles, PHONE_HEAD } from '../webamp/skin-window'
 import { ensureRetroStyles, mobileStack, onStackChange, retroPanel, mountPanel } from '../webamp/retro-ui'
 import { retroIcon } from '../webamp/retro'
 import { toggleSearchOverlay } from '../youtube/SearchOverlay'
@@ -16,7 +16,7 @@ import { ratePlaying } from '../features/autoplay/AutoplayFeature'
 import { phoneMenuItems, type MenuItem } from '../webamp/goamp-menu'
 import { closeCard } from '../onboarding/hint-card'
 import { t } from '../i18n'
-import { TITLE_HEIGHT } from '../webamp/mobile-layout'
+import { TITLE_HEIGHT, playerTop } from '../webamp/mobile-layout'
 import { paintBars } from './bars'
 import { ACTIONS_HEIGHT, DECK_HEIGHT, ensurePhoneStyles } from './styles'
 import { deckHtml, paintButtons } from './sprites'
@@ -80,7 +80,14 @@ export function initPhoneShell(webamp: unknown): void {
   ].map(([id, text, icon]) => `<button type="button" data-do="${id}"><span class="phone-icon">${retroIcon(icon!)}</span><span>${text}</span></button>`).join(''))
   const queue = el('phone-queue')
   mountQueue(queue, webamp)
-  const all = [tabs, mini, deck, actions, queue]
+  // In #webamp, where the skin's pictures are.
+  const head = document.createElement('div')
+  head.id = 'phone-head'
+  head.className = 'selected goamp-skin-colors'
+  head.innerHTML = `${PHONE_HEAD}<span class="goamp-phone-title">GOAMP</span><button type="button" aria-label="${t('Control a computer')}"><span class="phone-icon">${retroIcon('peers')}</span></button>`
+  head.querySelector('button')!.addEventListener('click', () => openComputers())
+  document.getElementById('webamp')!.append(head)
+  const all = [head, tabs, mini, deck, actions, queue]
 
   // --- tabs ---
   let tab: Tab = 'player'
@@ -116,7 +123,7 @@ export function initPhoneShell(webamp: unknown): void {
   }
   onStackChange(() => { show(); bars() })
 
-  const bars = () => paintBars(tabs, root.classList.contains('phone-window-open') || !!document.getElementById('phone-remote'))
+  const bars = () => paintBars(tabs, head, root.classList.contains('phone-first-run') || !!document.getElementById('phone-remote'))
 
   // --- playing ---
   const player = webamp as { nextTrack(): void; previousTrack(): void }
@@ -156,7 +163,8 @@ export function initPhoneShell(webamp: unknown): void {
    * WebViews measure inside a zoomed page in other units than newer ones. */
   const place = () => {
     const zoom = Number(root.style.getPropertyValue('--phone-zoom')) || 1
-    const deckTop = DECK_TOP * zoom
+    const top = playerTop(zoom, devicePixelRatio)
+    const deckTop = (top + DECK_TOP) * zoom
     // Whole screen pixels for the buttons too, where the screen is fine enough.
     const k = Math.min(2.6, Math.max(1.9, document.documentElement.clientWidth / 170))
     root.style.setProperty('--phone-k', String(Math.max(1, Math.floor(k * devicePixelRatio)) / devicePixelRatio))
@@ -166,7 +174,7 @@ export function initPhoneShell(webamp: unknown): void {
     queue.style.top = `${under + (eqOpen() ? EQ_HEIGHT * zoom : 0)}px`
     if (!eqOpen()) return
     const { x, y } = store.getState().windows.genWindows.main.position
-    store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', absolute: false, positions: { equalizer: { x, y: y + Math.round(under / zoom) } } })
+    store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', absolute: false, positions: { equalizer: { x, y: y - top + Math.round(under / zoom) } } })
   }
   const colors = () => { all.forEach((e) => applySkinColors(e)); bars() }
   let last: unknown[] = []

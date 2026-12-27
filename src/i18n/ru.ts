@@ -485,6 +485,8 @@ export const ru: Record<string, string> = {
   "Could not get this from the site. Try again later": "Не удалось получить это с сайта. Попробуйте позже",
   "Could not open the folder": "Не удалось открыть папку",
   "Could not open the files": "Не удалось открыть файлы",
+  "This file is not a Winamp skin": "Этот файл не скин Winamp",
+  "Loading the skin": "Загружается скин",
   "Could not load the skin": "Не удалось загрузить скин",
   "No music in this folder": "В этой папке нет музыки",
   "Choose a music folder": "Выберите папку с музыкой",
