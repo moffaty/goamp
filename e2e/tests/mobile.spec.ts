@@ -98,6 +98,11 @@ test('the player fills the screen: display, big buttons, queue, tabs', async ({ 
   }
   await expect(page.locator('#playlist-window, #equalizer-window')).toHaveCount(0)
   await page.screenshot({ path: 'e2e/artifacts/phone-player.png' })
+  // The clock gets the player's color, and the window's own under a window.
+  const bar = async () => ((await sent(page, 'set_bar_colors')).at(-1) as { top: string; bottom: string } | undefined)?.top
+  await expect.poll(bar).toMatch(/^#(?!000000)/)
+  await tab(page, 'Search').tap()
+  await expect.poll(bar).toBe('#000000')
 })
 
 test('a long press opens the menu, and back closes only the menu', async ({ page }) => {

@@ -116,7 +116,7 @@ export function initPhoneShell(webamp: unknown): void {
   }
   onStackChange(() => { show(); bars() })
 
-  const bars = () => paintBars(store, tabs, root.classList.contains('phone-window-open'))
+  const bars = () => paintBars(tabs, root.classList.contains('phone-window-open') || !!document.getElementById('phone-remote'))
 
   // --- playing ---
   const player = webamp as { nextTrack(): void; previousTrack(): void }
@@ -157,7 +157,9 @@ export function initPhoneShell(webamp: unknown): void {
   const place = () => {
     const zoom = Number(root.style.getPropertyValue('--phone-zoom')) || 1
     const deckTop = DECK_TOP * zoom
-    root.style.setProperty('--phone-k', String(Math.min(2.6, Math.max(1.9, document.documentElement.clientWidth / 170))))
+    // Whole screen pixels for the buttons too, where the screen is fine enough.
+    const k = Math.min(2.6, Math.max(1.9, document.documentElement.clientWidth / 170))
+    root.style.setProperty('--phone-k', String(Math.max(1, Math.floor(k * devicePixelRatio)) / devicePixelRatio))
     deck.style.top = `${deckTop}px`
     actions.style.top = `${deckTop + DECK_HEIGHT}px`
     const under = deckTop + DECK_HEIGHT + ACTIONS_HEIGHT

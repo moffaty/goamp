@@ -69,6 +69,7 @@ export function playTaken(webamp: any, tracks: Taken[], current: number | null, 
   const stop = store.subscribe(() => {
     const s = store.getState()
     if (s.playlist.currentTrack !== id) { clearTimeout(over); stop() }
-    else if (s.media.status === 'PLAYING' && s.media.length > 0) { clearTimeout(over); stop(); seekTo(webamp, position) }
+    // Webamp says PLAYING before there is sound, and a jump then is lost.
+    else if (s.media.status === 'PLAYING' && s.media.timeElapsed > 0) { clearTimeout(over); stop(); seekTo(webamp, position) }
   })
 }

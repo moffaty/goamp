@@ -13,7 +13,7 @@ const item = (id: number, x: Partial<QueueItem> = {}): QueueItem => ({ id, title
 /** As much of the player as the queue needs. */
 function player() {
   let next = 0
-  let state: any = { playlist: { trackOrder: [] as number[], currentTrack: null }, tracks: {}, media: { status: 'STOPPED', length: 0 } }
+  let state: any = { playlist: { trackOrder: [] as number[], currentTrack: null }, tracks: {}, media: { status: 'STOPPED', timeElapsed: 0 } }
   const subs = new Set<() => void>()
   const store = {
     getState: () => state,
@@ -50,9 +50,11 @@ describe('taking the queue over', () => {
     const tracks = takeTracks([1, 2].map((id) => item(id, { source: 'youtube', source_id: 'dQw4w9WgXcQ' })), new Map())
     playTaken(p, tracks, 2, 40, true)
     expect(p.store.dispatch).toHaveBeenLastCalledWith({ type: 'PLAY_TRACK', id: 2 })
-    p.set({ status: 'STOPPED', length: 0 })
+    p.set({ status: 'STOPPED', timeElapsed: 0 })
+    p.set({ status: 'PLAYING', timeElapsed: 0 })
     expect(p.subs.size).toBe(1)
-    p.set({ status: 'PLAYING', length: 100 })
+    expect(seekTo).not.toHaveBeenCalled()
+    p.set({ status: 'PLAYING', timeElapsed: 1 })
     expect(p.subs.size).toBe(0)
     expect(seekTo).toHaveBeenCalledExactlyOnceWith(p, 40)
   })

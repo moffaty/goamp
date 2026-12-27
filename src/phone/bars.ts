@@ -51,11 +51,13 @@ function topOf(image: string): Promise<string | null> {
 let last = ''
 let turn = 0
 
-export async function paintBars(store: { getState(): any }, tabs: HTMLElement, windowOpen: boolean): Promise<void> {
+export async function paintBars(tabs: HTMLElement, windowOpen: boolean): Promise<void> {
   const mine = ++turn
   const face = parseColor(getComputedStyle(tabs).backgroundColor)
   const bottom = face ? hex(face) : '#000000'
-  const image = store.getState().display?.skinImages?.MAIN_WINDOW_BACKGROUND
+  // From the page, as the skin Webamp comes with is only in its styles.
+  const main = document.getElementById('main-window')
+  const image = main && /url\("?(.+?)"?\)/.exec(getComputedStyle(main).backgroundImage)?.[1]
   const top = windowOpen || !image ? bottom : ((await topOf(image)) ?? bottom)
   if (mine !== turn || last === top + bottom) return
   last = top + bottom
