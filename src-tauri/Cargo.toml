@@ -26,7 +26,7 @@ walkdir = "2"
 uuid = { version = "1", features = ["v4"] }
 # rustls, not native-tls: no system OpenSSL to link on Android.
 sentry = { version = "0.42", default-features = false, features = ["backtrace", "contexts", "debug-images", "panic", "reqwest", "rustls"] }
-tokio = { version = "1", features = ["process", "time", "rt"] }
+tokio = { version = "1", features = ["process", "time", "rt", "net", "io-util", "sync", "macros"] }
 tokio-tungstenite = "0.24"
 rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { version = "0.12", features = ["rustls-tls", "stream", "blocking", "json"], default-features = false }

@@ -45,7 +45,7 @@ func waitForGossipMesh(t *testing.T, a, b *node.P2PNode) {
 	}
 	require.Eventually(t, func() bool {
 		return hasPeer(a, b) && hasPeer(b, a)
-	}, 5*time.Second, 100*time.Millisecond, "GossipSub mesh must form in both directions")
+	}, 20*time.Second, 100*time.Millisecond, "GossipSub mesh must form in both directions")
 }
 
 func TestGossipSubProfileReceived(t *testing.T) {

@@ -51,6 +51,7 @@ func (s *Server) Serve(l net.Listener) error {
 	// Content (P2P seeding)
 	mux.HandleFunc("POST /content/provide", s.handleContentProvide)
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
+	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
 
 	// WebSocket events
@@ -93,6 +94,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("GET /recommendations", s.handleRecommendations)
 	mux.HandleFunc("POST /content/provide", s.handleContentProvide)
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
+	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
 	mux.HandleFunc("GET /plugins", s.handlePluginList)

@@ -132,15 +132,18 @@ pub fn get_taste_sharing<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<
 }
 
 #[tauri::command]
-pub fn set_taste_sharing<R: tauri::Runtime>(
+pub async fn set_taste_sharing<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     enabled: bool,
 ) -> Result<(), String> {
     app.state::<crate::db::Db>()
         .set_setting(TASTE_SHARING_SETTING, if enabled { "1" } else { "0" });
+    crate::p2p_consent::push(&app).await;
     if enabled {
-        // Now, not after the next track.
+        // Now, not after the next track. The network may have just gone on:
+        // it takes a moment to meet anyone.
         tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             if let Err(e) = sync_profile(app).await {
                 eprintln!("[GOAMP] Profile not shared yet: {e}");
             }

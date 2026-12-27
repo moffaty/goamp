@@ -24,6 +24,7 @@ type P2PNode struct {
 	ps       *pubsub.PubSub
 	topic    *pubsub.Topic
 	sub      *pubsub.Subscription
+	mdns     mdns.Service
 	cancel   context.CancelFunc
 	stopOnce sync.Once
 	// private: peers get nothing from this node.
@@ -54,8 +55,8 @@ func (n *P2PNode) Start(ctx context.Context) error {
 	n.cancel = cancel
 
 	// mDNS for local peer discovery.
-	svc := mdns.NewMdnsService(n.host, "goamp._tcp", &mdnsNotifee{h: n.host})
-	if err := svc.Start(); err != nil {
+	n.mdns = mdns.NewMdnsService(n.host, "goamp._tcp", &mdnsNotifee{h: n.host})
+	if err := n.mdns.Start(); err != nil {
 		cancel()
 		return err
 	}
@@ -101,6 +102,10 @@ func (n *P2PNode) Stop() (err error) {
 	n.stopOnce.Do(func() {
 		if n.cancel != nil {
 			n.cancel()
+		}
+		// Or it goes on telling the local network about a closed node.
+		if n.mdns != nil {
+			_ = n.mdns.Close()
 		}
 		if n.sub != nil {
 			n.sub.Cancel()

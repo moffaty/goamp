@@ -6,6 +6,7 @@ package sdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/goamp/sdk/proto"
 	"github.com/goamp/sdk/store"
@@ -36,6 +37,23 @@ type Node interface {
 	GetContent(ctx context.Context, trackID string) ([]byte, error)
 	// SetSharing turns serving tracks and the catalog to peers on or off.
 	SetSharing(on bool)
+}
+
+// ErrOffline is the answer to anything that needs peers while the network is off.
+var ErrOffline = errors.New("the network is off")
+
+// Networked is a Node whose network goes on and off while it runs.
+type Networked interface {
+	Node
+	// SetNetwork chooses where peers are met. Everything off means no
+	// connection at all.
+	SetNetwork(want Network) error
+	Network() Network
+}
+
+// Network is where the node may meet peers. The zero value is silence.
+type Network struct {
+	LAN bool `json:"lan"`
 }
 
 // Protocol is a libp2p stream handler with an ID.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -33,6 +34,7 @@ func main() {
 		configPath = flag.String("config", "", "path to node.toml (default: ~/.goamp/node.toml)")
 		dataDir    = flag.String("data-dir", "", "data directory (overrides config; host passes the OS app-data folder)")
 	)
+	withParent := flag.Bool("with-parent", false, "stop when stdin closes: the app that started the node is gone")
 	flag.Parse()
 
 	// 1. Load config — default location follows OS conventions (see config.DefaultDataDir).
@@ -91,7 +93,7 @@ func main() {
 
 	// 7. Build P2P node (real libp2p, Plan 2)
 	var srv *api.Server
-	n, err := node.New(ctx, node.Config{
+	n, err := node.NewSwitch(node.Config{
 		PrivKey:    privKey,
 		ListenAddr: "/ip4/0.0.0.0/tcp/0",
 		Catalog:    cat,
@@ -107,21 +109,24 @@ func main() {
 		log.Fatalf("node: %v", err)
 	}
 
-	// Nothing is served to peers until the app says the user shares.
-	n.SetSharing(false)
-
+	// Silent and serving nothing until the app says what the user chose:
+	// POST /network and /content/sharing.
 	// 8. Build HTTP server
 	srv = api.New(n, cat, prof, loader)
 
-	// 9. Start P2P node (mDNS, DHT, GossipSub)
-	if err := n.Start(ctx); err != nil {
-		log.Fatalf("node start: %v", err)
-	}
 	defer n.Stop()
 
 	// Signal handling — graceful shutdown on SIGTERM or SIGINT
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	if *withParent {
+		go func() {
+			// Closes however the app ends, a crash too. Without this the node
+			// would go on sharing where no switch reaches it.
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			sigCh <- syscall.SIGTERM
+		}()
+	}
 	go func() {
 		<-sigCh
 		log.Println("[goamp-node] shutting down…")

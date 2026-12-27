@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -31,7 +32,11 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 	// Only sent out: kept here it would come back as another person's.
 	if s.node != nil {
 		if err := s.node.PublishProfile(r.Context(), &profile); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			status := http.StatusInternalServerError
+			if errors.Is(err, goampsdk.ErrOffline) {
+				status = http.StatusServiceUnavailable
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	}
