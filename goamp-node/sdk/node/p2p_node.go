@@ -27,8 +27,8 @@ type P2PNode struct {
 	mdns     mdns.Service
 	cancel   context.CancelFunc
 	stopOnce sync.Once
-	// private: peers get nothing from this node.
-	private atomic.Bool
+	serving  serving
+	slots    *slots
 	// internet: this half meets strangers (internet.go), not the local network.
 	internet bool
 	// table is kadDHT for those who may ask before it is there.
@@ -50,7 +50,9 @@ func New(ctx context.Context, cfg Config) (*P2PNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1)}, nil
+	n := &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1), slots: newSlots(8, 4)}
+	n.serving.set(true)
+	return n, nil
 }
 
 // Start opens the network: for the local one it initialises mDNS discovery, DHT, GossipSub, and the catalog protocol.
@@ -111,6 +113,7 @@ func (n *P2PNode) Start(ctx context.Context) error {
 // Stop shuts down the node. Safe to call multiple times.
 func (n *P2PNode) Stop() (err error) {
 	n.stopOnce.Do(func() {
+		n.serving.set(false)
 		if n.internet {
 			n.savePeers()
 		}
@@ -142,7 +145,7 @@ func (n *P2PNode) Stop() (err error) {
 // SetSharing turns serving tracks and the catalog to peers on or off. A new
 // node shares; the app turns it off unless the user agreed.
 func (n *P2PNode) SetSharing(on bool) {
-	if was := n.private.Swap(!on); was && on {
+	if n.serving.set(on) {
 		select {
 		case n.shared <- struct{}{}:
 		default:

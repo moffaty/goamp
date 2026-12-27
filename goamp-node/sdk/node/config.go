@@ -1,6 +1,9 @@
 package node
 
 import (
+	"cmp"
+	"time"
+
 	"github.com/goamp/sdk/sdk"
 	"github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -36,6 +39,10 @@ type Config struct {
 	// anyAddr lets tests meet over the internet inside one computer.
 	anyAddr bool
 
+	// retryAfter is a shorter wait in tests before telling again what the table
+	// did not take.
+	retryAfter time.Duration
+
 	// Catalog is used by the catalog stream protocol handler (optional).
 	Catalog sdk.Catalog
 
@@ -48,3 +55,5 @@ type Config struct {
 	// EmitFn is called for every node event (optional).
 	EmitFn func(sdk.Event)
 }
+
+func (c Config) retry() time.Duration { return cmp.Or(c.retryAfter, provideTime) }

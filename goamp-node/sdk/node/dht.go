@@ -61,7 +61,7 @@ func (n *P2PNode) announceArchive(ctx context.Context) {
 		return
 	}
 	for _, sum := range held.Hashes() {
-		if n.private.Load() || ctx.Err() != nil {
+		if n.serving.now().Err() != nil || ctx.Err() != nil {
 			return
 		}
 		if h, err := mh.Encode(sum, mh.SHA2_256); err == nil {

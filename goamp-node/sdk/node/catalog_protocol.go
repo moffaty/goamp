@@ -24,7 +24,7 @@ func (n *P2PNode) registerCatalogProtocol() {
 		if err := readProto(s, &req); err != nil {
 			return
 		}
-		if n.private.Load() {
+		if n.serving.now().Err() != nil {
 			_ = writeProto(s, &goamppb.SearchResponse{})
 			return
 		}

@@ -1,9 +1,9 @@
 package node
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -18,6 +18,7 @@ import (
 	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p"
 	dht "github.com/libp2p/go-libp2p-kad-dht"
+	pb "github.com/libp2p/go-libp2p-kad-dht/pb"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/p2p/host/autorelay"
@@ -25,6 +26,7 @@ import (
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 	mh "github.com/multiformats/go-multihash"
+	"google.golang.org/protobuf/proto"
 )
 
 // ErrRelayOnly: the peer is there, but only through somebody else's computer,
@@ -49,13 +51,12 @@ const (
 // It only asks the table and serves tracks once sharing is on. Tastes and the
 // catalog stay in the local network.
 func NewInternet(cfg Config) (*P2PNode, error) {
-	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1)}
-	n.private.Store(true)
-	cm, err := connmgr.NewConnManager(32, 64)
-	if err != nil {
-		return nil, err
-	}
+	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1), slots: newSlots(3, 1)}
 	build := func(listen []string) error {
+		cm, err := connmgr.NewConnManager(32, 64)
+		if err != nil {
+			return err
+		}
 		opts := []libp2p.Option{
 			libp2p.ListenAddrStrings(listen...),
 			libp2p.ConnectionManager(cm),
@@ -69,20 +70,51 @@ func NewInternet(cfg Config) (*P2PNode, error) {
 		if cfg.PrivKey != nil {
 			opts = append(opts, libp2p.Identity(cfg.PrivKey))
 		}
-		var err error
-		n.host, err = libp2p.New(opts...)
+		// It closes the manager together with itself.
+		if n.host, err = libp2p.New(opts...); err != nil {
+			cm.Close()
+		}
 		return err
 	}
 	if cfg.ListenAddr != "" {
-		err = build([]string{cfg.ListenAddr})
-	} else if err = build(listenOn(keptPort(cfg.PortFile))); err != nil {
-		err = build(listenOn(0))
+		if err := build([]string{cfg.ListenAddr}); err != nil {
+			return nil, err
+		}
+		return n, nil
 	}
-	if err != nil {
-		cm.Close()
+	err := build(listenOn(keptPort(cfg.PortFile)))
+	if err == nil && listensFully(n.host.Network().ListenAddresses()) {
+		return n, nil
+	}
+	// Another program has the port, maybe for one of the two only. Take a new
+	// one and keep that.
+	if err == nil {
+		_ = n.host.Close()
+	}
+	if cfg.PortFile != "" {
+		_ = os.Remove(cfg.PortFile)
+	}
+	if err := build(listenOn(keptPort(cfg.PortFile))); err != nil {
 		return nil, err
 	}
 	return n, nil
+}
+
+// listensFully: over TCP and QUIC. Not every computer has IPv6.
+func listensFully(as []ma.Multiaddr) bool {
+	var tcp, quic bool
+	for _, a := range as {
+		if _, err := a.ValueForProtocol(ma.P_IP4); err != nil {
+			continue
+		}
+		if _, err := a.ValueForProtocol(ma.P_TCP); err == nil {
+			tcp = true
+		}
+		if _, err := a.ValueForProtocol(ma.P_QUIC_V1); err == nil {
+			quic = true
+		}
+	}
+	return tcp && quic
 }
 
 func listenOn(port int) []string {
@@ -105,14 +137,22 @@ func keptPort(path string) int {
 			return p
 		}
 	}
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		return 0
+	for range 10 {
+		l, err := net.Listen("tcp4", ":0")
+		if err != nil {
+			return 0
+		}
+		p := l.Addr().(*net.TCPAddr).Port
+		u, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", p))
+		_ = l.Close()
+		if err != nil {
+			continue
+		}
+		_ = u.Close()
+		_ = os.WriteFile(path, []byte(strconv.Itoa(p)), 0o600)
+		return p
 	}
-	p := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	_ = os.WriteFile(path, []byte(strconv.Itoa(p)), 0o600)
-	return p
+	return 0
 }
 
 func relayed(a ma.Multiaddr) bool {
@@ -133,9 +173,16 @@ func publicOnly(as []ma.Multiaddr) []ma.Multiaddr {
 }
 
 // mayDial keeps strangers from sending this node to addresses in the home
-// network.
+// network. With IPv6 those look like public ones.
 func (n *P2PNode) mayDial(a ma.Multiaddr) bool {
-	return n.cfg.anyAddr || manet.IsPublicAddr(a)
+	return n.cfg.anyAddr || (manet.IsPublicAddr(a) && !nearby(a) && !translated(a))
+}
+
+// translated: 64:ff9b:1::/48 is a way to IPv4 addresses inside a network.
+func translated(a ma.Multiaddr) bool {
+	ip, err := manet.ToIP(a)
+	_, local, _ := net.ParseCIDR("64:ff9b:1::/48")
+	return err == nil && local.Contains(ip)
 }
 
 func (n *P2PNode) startInternet(ctx context.Context) error {
@@ -245,11 +292,13 @@ func (n *P2PNode) savePeers() {
 }
 
 // announceOnline tells the public table what is shared: when sharing goes on,
-// when the addresses change and before the records are forgotten.
+// when the addresses change and before the records are forgotten. What the
+// table did not take is told again in a minute.
 func (n *P2PNode) announceOnline(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var where string
+	var left [][]byte
 	var last, next time.Time
 	for {
 		select {
@@ -262,17 +311,33 @@ func (n *P2PNode) announceOnline(ctx context.Context) {
 		}
 		now := addrsText(n.host.Addrs())
 		// Without an address nobody could come, and the table refuses it.
-		if n.private.Load() || now == "" || n.kadDHT.RoutingTable().Size() == 0 || time.Now().Before(next) {
+		if now == "" || n.kadDHT.RoutingTable().Size() == 0 {
+			where, next = "", time.Time{}
 			continue
 		}
-		if where != "" && now == where && time.Since(last) < announceEvery {
+		serving := n.serving.now()
+		if serving.Err() != nil {
 			continue
 		}
-		where, last, next = now, time.Now(), time.Now().Add(moveEvery)
-		if !n.announceHeld(ctx) {
-			where, next = "", time.Now().Add(provideTime)
+		// The first address is often one nobody reaches, and then one through a
+		// relay comes: that is told at once.
+		if way(now) != way(where) || (now != where && !time.Now().Before(next)) || time.Since(last) >= announceEvery {
+			where, last, next = now, time.Now(), time.Now().Add(moveEvery)
+			left = n.held()
+		} else if len(left) == 0 || time.Since(last) < n.cfg.retry() {
+			continue
+		} else {
+			last = time.Now()
 		}
+		left = n.announceAll(serving, left, way(now))
 	}
+}
+
+func (n *P2PNode) held() [][]byte {
+	if held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte }); ok {
+		return held.Hashes()
+	}
+	return nil
 }
 
 func addrsText(as []ma.Multiaddr) string {
@@ -284,35 +349,51 @@ func addrsText(as []ma.Multiaddr) string {
 	return strings.Join(texts, " ")
 }
 
-// announceHeld is false when no record at all was taken.
-func (n *P2PNode) announceHeld(ctx context.Context) bool {
-	held, ok := n.cfg.Archive.(interface{ Hashes() [][]byte })
-	if !ok {
-		return true
+// way tells how others come to these addresses.
+func way(addrs string) string {
+	var direct, relay bool
+	for _, a := range strings.Fields(addrs) {
+		if strings.Contains(a, "/p2p-circuit") {
+			relay = true
+		} else {
+			direct = true
+		}
 	}
-	sums := held.Hashes()
+	return fmt.Sprint(direct, relay)
+}
+
+// announceAll returns what the table did not take. It gives up when others come
+// another way than when it began.
+func (n *P2PNode) announceAll(ctx context.Context, sums [][]byte, came string) (left [][]byte) {
 	todo := make(chan []byte)
-	var done atomic.Int64
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for range min(provideJobs, len(sums)) {
 		wg.Go(func() {
 			for sum := range todo {
 				h, err := mh.Encode(sum, mh.SHA2_256)
-				if err == nil && n.provide(ctx, cid.NewCidV1(cid.Raw, h)) == nil {
-					done.Add(1)
+				if err == nil {
+					err = n.provide(ctx, cid.NewCidV1(cid.Raw, h))
+				}
+				if err != nil {
+					mu.Lock()
+					left = append(left, sum)
+					mu.Unlock()
 				}
 			}
 		})
 	}
+	sent := 0
 	for _, sum := range sums {
-		if n.private.Load() || ctx.Err() != nil {
+		if ctx.Err() != nil || way(addrsText(n.host.Addrs())) != came {
 			break
 		}
 		todo <- sum
+		sent++
 	}
 	close(todo)
 	wg.Wait()
-	return len(sums) == 0 || done.Load() > 0 || n.private.Load()
+	return append(left, sums[sent:]...)
 }
 
 // provide puts a record where peers of this half look for it: in the local
@@ -323,11 +404,60 @@ func (n *P2PNode) provide(ctx context.Context, c cid.Cid) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, provideTime)
 	defer cancel()
-	return n.kadDHT.Provide(ctx, c, true)
+	// Not kadDHT.Provide: without the internet it says that all went well.
+	near, err := n.kadDHT.GetClosestPeers(ctx, string(c.Hash()))
+	if err != nil {
+		return err
+	}
+	msg := pb.NewMessage(pb.Message_ADD_PROVIDER, c.Hash(), 0)
+	msg.ProviderPeers = pb.RawPeerInfosToPBPeers([]peer.AddrInfo{{ID: n.host.ID(), Addrs: n.host.Addrs()}})
+	body, err := proto.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	body = append(binary.AppendUvarint(nil, uint64(len(body))), body...)
+	var took atomic.Int64
+	var wg sync.WaitGroup
+	for _, p := range near {
+		wg.Go(func() {
+			if n.tell(ctx, p, body) == nil {
+				took.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if took.Load() == 0 {
+		return errors.New("no peer took the record")
+	}
+	return nil
 }
 
-// direct waits until the peer is reached without a relay.
+// tell sends one message of the table. A record gets no answer.
+func (n *P2PNode) tell(ctx context.Context, to peer.ID, body []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	s, err := n.host.NewStream(ctx, to, dht.ProtocolDHT)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	_ = s.SetDeadline(time.Now().Add(10 * time.Second))
+	_, err = s.Write(body)
+	return err
+}
+
+func (n *P2PNode) reached(id peer.ID) bool {
+	return slices.ContainsFunc(n.host.Network().ConnsToPeer(id), func(c network.Conn) bool {
+		return !relayed(c.RemoteMultiaddr())
+	})
+}
+
+// direct waits until the peer is reached without a relay. A relay that sets no
+// limits looks like a plain connection, so the address decides.
 func (n *P2PNode) direct(ctx context.Context, id peer.ID) error {
+	if n.reached(id) {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, directTime)
 	defer cancel()
 	_, err := n.host.Network().DialPeer(network.WithForceDirectDial(ctx, "music"), id)
@@ -339,16 +469,29 @@ func (n *P2PNode) direct(ctx context.Context, id peer.ID) error {
 		return e
 	}
 	for {
-		switch n.host.Network().Connectedness(id) {
-		case network.Connected:
+		if n.reached(id) {
 			return nil
-		case network.NotConnected:
-			return cmp.Or(err, errors.New("not connected"))
+		}
+		if len(n.host.Network().ConnsToPeer(id)) == 0 {
+			return err
 		}
 		select {
 		case <-ctx.Done():
 			return ErrRelayOnly
 		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// letGo closes the way through a relay after it did not become a direct one:
+// only a new one makes both sides try again. Not while another exchange waits.
+func (n *P2PNode) letGo(id peer.ID) {
+	if n.host.ConnManager().IsProtected(id, "") {
+		return
+	}
+	for _, c := range n.host.Network().ConnsToPeer(id) {
+		if relayed(c.RemoteMultiaddr()) {
+			_ = c.Close()
 		}
 	}
 }

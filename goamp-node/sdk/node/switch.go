@@ -189,9 +189,11 @@ func (s *Switch) ProvideContent(ctx context.Context, trackID string, data []byte
 	if err := s.cfg.Archive.Store(ctx, trackID, data); err != nil {
 		return fmt.Errorf("archive store: %w", err)
 	}
-	if n := s.online.Load(); n != nil && !n.private.Load() {
+	if n := s.online.Load(); n != nil {
 		// Takes many seconds, and is told again with everything else.
-		go func() { _ = n.Announce(context.Background(), trackID) }()
+		if now := n.serving.now(); now.Err() == nil {
+			go func() { _ = n.Announce(now, trackID) }()
+		}
 	}
 	if n := s.current.Load(); n != nil {
 		return n.Announce(ctx, trackID)
