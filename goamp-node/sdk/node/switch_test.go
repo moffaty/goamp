@@ -25,11 +25,16 @@ import (
 
 var _ sdk.Networked = (*node.Switch)(nil)
 
-func newSwitch(t *testing.T, listen string) *node.Switch {
+func newKey(t *testing.T) crypto.PrivKey {
 	t.Helper()
 	key, _, err := crypto.GenerateEd25519Key(rand.Reader)
 	require.NoError(t, err)
-	s, err := node.NewSwitch(node.Config{PrivKey: key, ListenAddr: listen, Archive: archive.New(t.TempDir(), 0)})
+	return key
+}
+
+func newSwitch(t *testing.T, listen string) *node.Switch {
+	t.Helper()
+	s, err := node.NewSwitch(node.Config{PrivKey: newKey(t), ListenAddr: listen, Archive: archive.New(t.TempDir(), 0)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Stop() })
 	return s

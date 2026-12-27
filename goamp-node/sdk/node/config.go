@@ -19,6 +19,23 @@ type Config struct {
 	// Bootstrap peers to connect to on Start (optional).
 	Bootstrap []peer.AddrInfo
 
+	// Entry are the peers to enter the internet through, the public ones of
+	// IPFS when nil.
+	Entry []peer.AddrInfo
+
+	// InternetListen is ListenAddr for the internet; empty takes the kept port
+	// on every interface, over TCP and QUIC.
+	InternetListen string
+
+	// PeersFile keeps the internet peers met before (optional).
+	PeersFile string
+
+	// PortFile keeps the port for the internet (optional).
+	PortFile string
+
+	// anyAddr lets tests meet over the internet inside one computer.
+	anyAddr bool
+
 	// Catalog is used by the catalog stream protocol handler (optional).
 	Catalog sdk.Catalog
 

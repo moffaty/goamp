@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+
+	"github.com/goamp/sdk/sdk"
 )
 
 // handleContentProvide reads a local file and provides it to the network as the
@@ -49,15 +51,20 @@ func (s *Server) handleContentGet(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// handleContentSharing turns serving to peers on or off: {"enabled":true}.
+// handleContentSharing turns serving to peers on or off: {"enabled":true} is for
+// the local network, with "internet":true for everybody.
 func (s *Server) handleContentSharing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Enabled *bool `json:"enabled"`
+		Enabled  *bool `json:"enabled"`
+		Internet bool  `json:"internet"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil {
 		http.Error(w, "enabled required", http.StatusBadRequest)
 		return
 	}
 	s.node.SetSharing(*body.Enabled)
+	if n, ok := s.node.(sdk.Networked); ok {
+		n.SetInternetSharing(*body.Enabled && body.Internet)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

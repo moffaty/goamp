@@ -35,6 +35,10 @@ func limitStream(ctx context.Context, s network.Stream) func() {
 func (n *P2PNode) registerContentProtocol() {
 	n.host.SetStreamHandler(ContentProtocolID, func(s network.Stream) {
 		defer s.Close()
+		if s.Conn().Stat().Limited {
+			_ = s.Reset() // somebody else's computer is not for music
+			return
+		}
 		if n.private.Load() {
 			return // same answer as for a track that is not held
 		}
@@ -55,6 +59,11 @@ func (n *P2PNode) registerContentProtocol() {
 // FetchContent requests a track's bytes from peerID over the content protocol.
 // Returns an empty slice (no error) when the peer does not hold the track.
 func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID string) ([]byte, error) {
+	if n.internet {
+		if err := n.direct(ctx, peerID); err != nil {
+			return nil, fmt.Errorf("reach the peer: %w", err)
+		}
+	}
 	s, err := n.host.NewStream(ctx, peerID, ContentProtocolID)
 	if err != nil {
 		return nil, fmt.Errorf("open content stream: %w", err)

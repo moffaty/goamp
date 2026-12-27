@@ -49,11 +49,16 @@ type Networked interface {
 	// connection at all.
 	SetNetwork(want Network) error
 	Network() Network
+	// SetInternetSharing serves tracks to anybody over the internet.
+	// SetSharing is for the local network only.
+	SetInternetSharing(on bool)
 }
 
 // Network is where the node may meet peers. The zero value is silence.
 type Network struct {
 	LAN bool `json:"lan"`
+	// Internet is everybody: the address and the number of the node are seen.
+	Internet bool `json:"internet"`
 }
 
 // Protocol is a libp2p stream handler with an ID.
