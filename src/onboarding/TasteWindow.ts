@@ -9,7 +9,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { t, getLang } from '../i18n'
 import { retroPanel, mountPanel, errorText, showLoadError, mobileStack } from '../webamp/retro-ui'
-import { titleLetters } from '../webamp/skin-window'
+import { setFrameTitle } from '../webamp/skin-window'
 import { escapeHtml as esc, wireEscape } from '../lib/ui-utils'
 import { isMobile } from '../lib/platform'
 import { hideAutoplayStatus, showStatus } from '../features/autoplay/autoplay-status'
@@ -186,7 +186,7 @@ export async function openTaste(actions: TasteActions, opts: TasteOptions = {}):
     // Back on a phone goes one step back, and closes from the first.
     mobileStack.remove(STEP)
     if (isMobile() && (next === 'picker' || next === 'card')) mobileStack.push(step)
-    panel.querySelector('.gen-top-title')!.innerHTML = titleLetters(TITLES[next])
+    setFrameTitle(panel, TITLES[next])
     panel.setAttribute('aria-label', TITLES[next])
     if (!calm()) {
       const o = { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }

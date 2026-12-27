@@ -232,6 +232,8 @@ pub fn run() {
             android::update_media_playback,
             #[cfg(target_os = "android")]
             android::export_to_music,
+            #[cfg(target_os = "android")]
+            android::set_bar_colors,
             scrobble::lastfm_setup,
             scrobble::lastfm_begin_auth,
             scrobble::lastfm_finish_auth,

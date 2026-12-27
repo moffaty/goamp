@@ -2,6 +2,7 @@ package com.goamp.app
 
 import android.app.Activity
 import android.content.ContentValues
+import android.graphics.Color
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -41,6 +42,12 @@ class MediaWatchArgs {
 }
 
 @InvokeArg
+class BarColorsArgs {
+  lateinit var top: String
+  lateinit var bottom: String
+}
+
+@InvokeArg
 class ExportArgs {
   lateinit var path: String
 }
@@ -74,6 +81,20 @@ class GoampPlugin(private val activity: Activity) : Plugin(activity) {
         })
       } catch (e: Throwable) {
         invoke.reject("yt-dlp failed to run: ${e.message ?: e}")
+      }
+    }
+  }
+
+  /** Colors behind the clock and behind the navigation bar. */
+  @Command
+  fun barColors(invoke: Invoke) {
+    val a = invoke.parseArgs(BarColorsArgs::class.java)
+    activity.runOnUiThread {
+      try {
+        (activity as? MainActivity)?.setBarColors(Color.parseColor(a.top), Color.parseColor(a.bottom))
+        invoke.resolve()
+      } catch (e: IllegalArgumentException) {
+        invoke.reject("bar colors: ${e.message}")
       }
     }
   }

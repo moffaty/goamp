@@ -4,16 +4,24 @@
 
 /** Width of Webamp's windows, in skin pixels. */
 export const SKIN_WIDTH = 275
-/** From this many device pixels per skin pixel uneven ones cannot be seen. */
+/** The main window's title bar is above the screen: its buttons do nothing on a phone. */
+export const TITLE_HEIGHT = 14
+/** From this many device pixels per skin pixel uneven ones are hard to see. */
 const FINE = 3
+/** Of the window's frame, on both sides together, this much may be off the screen. */
+const FRAME = 8
 
 /**
- * The CSS zoom for #webamp on a phone: as wide as the screen. On a coarse
- * screen, a whole number of device pixels per skin pixel.
+ * The CSS zoom for #webamp on a phone: as wide as the screen, with a whole
+ * number of device pixels per skin pixel where that nearly fits. A coarse
+ * screen always gets a whole number.
  */
 export function mobileZoom(cssWidth: number, devicePixelRatio: number): number {
   const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
   const exact = (cssWidth * dpr) / SKIN_WIDTH
+  const whole = Math.round(exact)
+  const over = SKIN_WIDTH * (whole - exact)
+  if (whole >= FINE && over <= FRAME * whole && over >= -SKIN_WIDTH * exact * 0.04) return whole / dpr
   return (exact >= FINE ? exact : Math.max(1, Math.floor(exact))) / dpr
 }
 
@@ -43,8 +51,8 @@ export function applyMobileLayout(el: HTMLElement, webamp: unknown, win: Window 
     const layer = el.querySelector<HTMLElement>('.window')?.parentElement?.parentElement
     if (!store || !layer) return
     const r = layer.getBoundingClientRect()
-    const x = Math.round(-r.left / zoom + Math.max(0, (width / zoom - SKIN_WIDTH) / 2))
-    store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', positions: { main: { x, y: Math.round(-r.top / zoom) } }, absolute: false })
+    const x = Math.round((-r.left + (width - SKIN_WIDTH * zoom) / 2) / zoom)
+    store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', positions: { main: { x, y: Math.round(-r.top / zoom) - TITLE_HEIGHT } }, absolute: false })
   }
 
   for (const windowId of ['playlist', 'equalizer']) {

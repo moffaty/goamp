@@ -191,6 +191,25 @@ pub fn update_media_playback<R: Runtime>(
     });
 }
 
+/// Colors (`#rrggbb`) behind the clock and behind the navigation bar.
+#[tauri::command]
+pub async fn set_bar_colors<R: Runtime>(
+    app: AppHandle<R>,
+    top: String,
+    bottom: String,
+) -> Result<(), String> {
+    #[derive(Serialize)]
+    struct Req {
+        top: String,
+        bottom: String,
+    }
+    plugin(&app)?
+        .0
+        .run_mobile_plugin_async("barColors", Req { top, bottom })
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// "Export to Music": copies a downloaded track into the shared Music/GOAMP
 /// folder, where other apps see it. Downloads stay in app storage otherwise.
 #[tauri::command]

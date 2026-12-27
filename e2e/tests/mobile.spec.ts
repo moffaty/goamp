@@ -82,7 +82,9 @@ test('the player fills the screen: display, big buttons, queue, tabs', async ({ 
   await openPlayer(page)
   const main = (await page.locator('#main-window').boundingBox())!
   expect(main.width).toBeGreaterThan(409)
-  expect(Math.abs(main.y)).toBeLessThan(2)
+  // Its title bar is above the screen; the display starts at the top.
+  expect(main.y).toBeLessThan(-14)
+  expect((await page.locator('#main-window #volume').boundingBox())!.y).toBeGreaterThan(5)
   let last = 0
   for (const id of ['phone-deck', 'phone-actions', 'phone-queue', 'phone-tabs']) {
     const box = (await page.locator(`#${id}`).boundingBox())!
@@ -137,7 +139,7 @@ test('the dots of a song move and remove it', async ({ page }) => {
   await rows(page).nth(3).locator('.phone-dots').tap()
   await page.screenshot({ path: 'e2e/artifacts/phone-sheet.png' })
   await sheet(page).getByText('Play next').tap()
-  expect(await names()).toEqual(['Track 01', 'Track 04', 'Track 02', 'Track 03'])
+  await expect.poll(names).toEqual(['Track 01', 'Track 04', 'Track 02', 'Track 03'])
   await rows(page).nth(1).locator('.phone-dots').tap()
   await sheet(page).getByText('Remove from the queue').tap()
   await expect(rows(page)).toHaveCount(3)
@@ -149,7 +151,8 @@ test('the equalizer opens above the queue and takes touch', async ({ page }) => 
   const eq = page.locator('#equalizer-window')
   await expect(eq).toBeVisible()
   const actions = (await page.locator('#phone-actions').boundingBox())!
-  await expect.poll(async () => Math.round((await eq.boundingBox())!.y - actions.y - actions.height)).toBeGreaterThanOrEqual(-2)
+  // Its title bar is behind the buttons, its own controls are below them.
+  await expect.poll(async () => Math.round((await eq.locator('#on').boundingBox())!.y - actions.y - actions.height)).toBeGreaterThanOrEqual(0)
   const box = (await eq.boundingBox())!
   expect((await page.locator('#phone-queue').boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height - 2)
   const finger = await Finger.on(page)
@@ -275,9 +278,29 @@ test('a computer in the network is offered, allowed by a number, and controlled'
   await emit(page, { t: 'closed', why: 'lost' })
   await expect(pane).toContainText('Lost connection to MAIN-PC')
   await expect.poll(async () => (await sent(page, 'remote_connect')).length, { timeout: 5_000 }).toBe(2)
-  await pane.getByRole('button', { name: 'Listen on this phone' }).tap()
+  await pane.getByRole('button', { name: 'Disconnect' }).tap()
   await expect(pane).toHaveCount(0)
   await expect(page.locator('#phone-queue')).toBeVisible()
+})
+
+test('the computer\'s queue moves to the phone, files are looked up', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as any).__E2E_OVERRIDES__ = { remote_find: [{ id: 'aa', name: 'MAIN-PC', host: '192.168.1.5', port: 47474 }] }
+  })
+  await openPlayer(page)
+  await sheet(page).getByText('Control MAIN-PC').tap({ timeout: 10_000 })
+  const pane = page.locator('#phone-remote')
+  await emit(page, { t: 'connected', id: 'aa', name: 'MAIN-PC' })
+  const entry = (id: number, name: string, source: string, source_id: string) => ({ id, title: `Band - ${name}`, name, artist: 'Band', length: 200, source, source_id })
+  await emit(page, { t: 'queue', items: [entry(1, 'First', 'youtube', 'dQw4w9WgXcQ'), entry(2, 'Only a file', '', ''), entry(3, 'Third', 'youtube', 'aaaaaaaaaaa')] })
+  await emit(page, { t: 'state', title: 'Third', artist: 'Band', length: 200, position: 61, playing: true, volume: 40, shuffle: false, repeat: false, current: 3 })
+  await page.screenshot({ path: 'e2e/artifacts/remote-take.png' })
+  await pane.getByRole('button', { name: 'Continue on this phone' }).tap()
+  await expect(pane).toHaveCount(0, { timeout: 15_000 })
+  expect(await sent(page, 'remote_send')).toEqual([{ cmd: { c: 'pause' } }])
+  const list = page.locator('#phone-queue')
+  await expect(list).toContainText('First')
+  await expect(list.locator('.is-current')).toContainText('Third')
 })
 
 test('without a computer in the network nothing is offered, and More has the way', async ({ page }) => {

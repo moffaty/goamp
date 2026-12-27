@@ -16,6 +16,8 @@ import { ratePlaying } from '../features/autoplay/AutoplayFeature'
 import { phoneMenuItems, type MenuItem } from '../webamp/goamp-menu'
 import { closeCard } from '../onboarding/hint-card'
 import { t } from '../i18n'
+import { TITLE_HEIGHT } from '../webamp/mobile-layout'
+import { paintBars } from './bars'
 import { ACTIONS_HEIGHT, DECK_HEIGHT, ensurePhoneStyles } from './styles'
 import { deckHtml, paintButtons } from './sprites'
 import { initRemote, openComputers } from './remote'
@@ -33,7 +35,9 @@ const TAB_OF: Record<string, Tab> = {
 const FIRST_RUN = 'goamp-welcome'
 
 /** The main window's own small buttons start here; the big ones cover them. */
-const DECK_TOP = 86
+const DECK_TOP = 86 - TITLE_HEIGHT
+/** The equalizer, its title bar behind the buttons above it. */
+const EQ_HEIGHT = 116 - TITLE_HEIGHT
 
 const el = (id: string, html = ''): HTMLElement => {
   const e = document.createElement('div')
@@ -110,7 +114,9 @@ export function initPhoneShell(webamp: unknown): void {
       else b.removeAttribute('aria-current')
     })
   }
-  onStackChange(show)
+  onStackChange(() => { show(); bars() })
+
+  const bars = () => paintBars(store, tabs, root.classList.contains('phone-window-open'))
 
   // --- playing ---
   const player = webamp as { nextTrack(): void; previousTrack(): void }
@@ -155,12 +161,12 @@ export function initPhoneShell(webamp: unknown): void {
     deck.style.top = `${deckTop}px`
     actions.style.top = `${deckTop + DECK_HEIGHT}px`
     const under = deckTop + DECK_HEIGHT + ACTIONS_HEIGHT
-    queue.style.top = `${under + (eqOpen() ? 116 * zoom : 0)}px`
+    queue.style.top = `${under + (eqOpen() ? EQ_HEIGHT * zoom : 0)}px`
     if (!eqOpen()) return
     const { x, y } = store.getState().windows.genWindows.main.position
     store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', absolute: false, positions: { equalizer: { x, y: y + Math.round(under / zoom) } } })
   }
-  const colors = () => all.forEach((e) => applySkinColors(e))
+  const colors = () => { all.forEach((e) => applySkinColors(e)); bars() }
   let last: unknown[] = []
   const update = () => {
     const s = store.getState()

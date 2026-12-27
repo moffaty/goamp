@@ -9,6 +9,8 @@ const STYLES = `
 html.goamp-mobile { --u: 1px; overscroll-behavior: none; }
 html.goamp-mobile #webamp { --u: calc(1px / var(--phone-zoom, 1)); }
 html.goamp-mobile body { background: #000; }
+/* The player may be a few pixels wider than the screen, see mobileZoom. */
+html.goamp-mobile, html.goamp-mobile body { overflow: clip; }
 .phone-ui { position: fixed; left: 0; right: 0; box-sizing: border-box; z-index: 19500; color: var(--gr-text); background: var(--gr-face); font-family: var(--gr-font); font-size: 14px; line-height: 18px; -webkit-tap-highlight-color: transparent; user-select: none; }
 .phone-ui *, .phone-sheet * { box-sizing: border-box; }
 .phone-ui button { font: inherit; color: inherit; border-radius: 0; }
@@ -74,6 +76,7 @@ html.phone-window-open:not(.phone-first-run) #phone-mini { display: flex; }
 .remote-deck { display: flex; align-items: center; justify-content: space-evenly; height: 64px; }
 .remote-deck [data-sprite] { height: 60px; --k: var(--phone-k, 2.2); }
 .remote-volume { display: flex; align-items: center; gap: 12px; }
+.remote-on [data-r="take"] { width: 100%; margin-top: 8px; }
 .remote-found { margin: 0 calc(-8 * var(--u)); }
 #goamp-autoplay-status { z-index: 19600 !important; font-size: 13px; top: auto !important; bottom: ${TABS_HEIGHT + MINI_HEIGHT + 8}px !important; }
 html.goamp-mobile #goamp-hint { width: calc(100vw - 16px) !important; font-size: 14px !important; line-height: 19px !important; }
@@ -81,8 +84,20 @@ html.goamp-mobile #goamp-hint .gr-btn { flex: 1; white-space: nowrap; }
 html.goamp-mobile :is(#goamp-hint, .goamp-ask) .gr-btn { height: 44px; font-size: 14px; }
 html.goamp-mobile .goamp-ask .gr-input { height: 44px; font-size: 16px; }
 
+/* A whole frame: the dark side of a bevel cannot be seen on a black skin. */
+html.goamp-mobile :is(#goamp-hint, .goamp-ask, .gr-btn, .gr-select, .gr-input, #phone-tabs button, #phone-actions button) { border-color: var(--gr-hi) !important; }
+
 /* Android has its own way to leave the app */
 html.goamp-mobile :is(#main-window :is(#minimize, #shade, #close), #equalizer-window :is(#equalizer-shade, #equalizer-close)) { visibility: hidden; }
+
+/* Their header: back and the title, no frame around */
+html.goamp-mobile #webamp .goamp-skin-window :is(.gen-middle-left, .gen-middle-right, .gen-bottom), html.goamp-mobile #webamp .goamp-skin-window .gen-top > :not(.goamp-phone-title, .gen-top-right) { display: none; }
+html.goamp-mobile #webamp .goamp-skin-window .gen-top { flex: none; display: flex; align-items: center; height: calc(52 * var(--u)); background: var(--gr-face); border-bottom: calc(1 * var(--u)) solid var(--gr-hi); }
+html.goamp-mobile #webamp .goamp-skin-window .gen-top-right { order: -1; position: static; flex: none; width: calc(52 * var(--u)); height: 100%; background: none; }
+html.goamp-mobile #webamp .goamp-skin-window .gen-close { position: static; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: none; }
+html.goamp-mobile #webamp .goamp-skin-window .gen-close::before { content: ''; width: calc(18 * var(--u)); height: calc(18 * var(--u)); background: var(--gr-text); clip-path: polygon(0 44.4%, 11.1% 44.4%, 11.1% 33.3%, 22.2% 33.3%, 22.2% 22.2%, 33.3% 22.2%, 33.3% 11.1%, 55.5% 11.1%, 55.5% 22.2%, 44.4% 22.2%, 44.4% 33.3%, 33.3% 33.3%, 33.3% 44.4%, 100% 44.4%, 100% 55.5%, 33.3% 55.5%, 33.3% 66.6%, 44.4% 66.6%, 44.4% 77.7%, 55.5% 77.7%, 55.5% 88.8%, 33.3% 88.8%, 33.3% 77.7%, 22.2% 77.7%, 22.2% 66.6%, 11.1% 66.6%, 11.1% 55.5%, 0 55.5%); }
+html.goamp-mobile #webamp .goamp-skin-window .gen-close:active { background: var(--gr-hover); }
+html.goamp-mobile .goamp-phone-title { display: block; flex: 1; min-width: 0; padding-right: calc(16 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gr-text); font-family: var(--gr-font); font-size: calc(18 * var(--u)); line-height: calc(24 * var(--u)); }
 
 /* GOAMP's windows, in finger sizes */
 html.goamp-mobile #webamp .goamp-skin-body, html.goamp-mobile #webamp .goamp-skin-body :is(.gr-label, .gr-hint, .gr-meta, .gr-msg, .gr-mono, .gr-empty, .gr-row-meta, .gr-check-text, .gr-section-title, .gr-details > summary) { font-size: calc(14 * var(--u)); line-height: calc(19 * var(--u)); }
@@ -95,7 +110,6 @@ html.goamp-mobile #webamp .goamp-skin-body :is(.gr-row, .gr-check) { min-height:
 html.goamp-mobile #webamp .goamp-skin-body .gr-check input { width: calc(22 * var(--u)); height: calc(22 * var(--u)); margin: 0; }
 html.goamp-mobile #webamp .goamp-skin-body .gr-icon, html.goamp-mobile #webamp .goamp-skin-body .gr-icon svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
 html.goamp-mobile #webamp .goamp-skin-body .gr-list { max-height: none !important; overflow: visible; flex: none; }
-html.goamp-mobile #webamp .goamp-skin-window .gen-close::after { content: ''; position: absolute; right: 0; top: 0; width: calc(48 * var(--u)); height: calc(40 * var(--u)); }
 html.goamp-mobile #webamp .goamp-skin-body .gr-lyrics { height: auto; flex: 1; font-size: calc(17 * var(--u)); line-height: calc(28 * var(--u)); }
 html.goamp-mobile #webamp .goamp-skin-body .yt-search-container { height: 100%; font-size: calc(14 * var(--u)); }
 html.goamp-mobile #webamp .goamp-skin-body .yt-source-tab { min-height: calc(44 * var(--u)); font-size: calc(13 * var(--u)); }

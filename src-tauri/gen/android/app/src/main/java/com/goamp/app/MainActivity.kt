@@ -5,12 +5,26 @@ import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  private val bars = BarsDrawable()
+
+  /** The page says what is next to the bars (src/phone/bars.ts). */
+  fun setBarColors(top: Int, bottom: Int) {
+    bars.setColors(top, bottom)
+    // Dark icons on a light skin.
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = ColorUtils.calculateLuminance(top) > 0.4
+      isAppearanceLightNavigationBars = ColorUtils.calculateLuminance(bottom) > 0.4
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
-    // The skin is dark whatever the system theme: light icons on black bars.
+    // Until the page tells the colors: light icons on black bars.
     val dark = SystemBarStyle.dark(Color.TRANSPARENT)
     enableEdgeToEdge(dark, dark)
     // Back with no GOAMP window open sends the app to the background, as a
@@ -26,12 +40,13 @@ class MainActivity : TauriActivity() {
     // Edge-to-edge draws the WebView under the status and navigation bars;
     // keep the player out from under them and the camera cutout.
     val content = findViewById<android.view.View>(android.R.id.content)
-    content.setBackgroundColor(Color.BLACK)
+    content.background = bars
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
-      val bars = insets.getInsets(
+      val edges = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
-      view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+      bars.setHeights(edges.top, edges.bottom)
       WindowInsetsCompat.CONSUMED
     }
   }

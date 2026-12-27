@@ -101,6 +101,7 @@ const WRITE_COMMANDS = new Set([
   'remote_send',
   'remote_close',
   'remote_forget',
+  'set_bar_colors',
 ])
 
 // A spec can start the app in another account state than the golden one

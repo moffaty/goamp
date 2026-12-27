@@ -385,6 +385,12 @@ export function titleLetters(title: string): string {
 }
 
 
+/** Changes the title in the frame. */
+export function setFrameTitle(panel: Element, title: string): void {
+  panel.querySelector('.gen-top-title')!.innerHTML = titleLetters(title)
+  panel.querySelector('.goamp-phone-title')!.textContent = title
+}
+
 /** The markup of a gen frame; the content goes into `.goamp-skin-body`. */
 export function skinFrameHtml(opts: {
   id: string
@@ -399,6 +405,7 @@ export function skinFrameHtml(opts: {
     <div class="gen-top-left-fill"></div>
     <div class="gen-top-left-end"></div>
     <div class="gen-top-title" aria-hidden="true">${titleLetters(opts.title)}</div>
+    <span class="goamp-phone-title" aria-hidden="true">${attr(opts.title)}</span>
     <div class="gen-top-right-end"></div>
     <div class="gen-top-right-fill"></div>
     <div class="gen-top-right"><button class="gen-close"${opts.closeId ? ` id="${attr(opts.closeId)}"` : ''} aria-label="${attr(opts.closeLabel)}"></button></div>
@@ -468,6 +475,8 @@ export function ensureSkinStyles(): void {
   padding: 0 3px;
   margin-top: 1px;
 }
+/* Phones have a plain header instead of the frame (phone/styles.ts). */
+.goamp-phone-title { display: none; }
 #webamp .goamp-skin-window .gen-middle { min-height: 0; }
 #webamp .goamp-skin-window .gen-middle-left, #webamp .goamp-skin-window .gen-middle-right { flex: none; }
 #webamp .goamp-skin-window .gen-middle-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

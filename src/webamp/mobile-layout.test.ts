@@ -3,8 +3,13 @@ import { mobileZoom, SKIN_WIDTH } from './mobile-layout'
 
 describe('mobileZoom', () => {
   it('fills the width of a phone', () => {
-    expect(SKIN_WIDTH * mobileZoom(412, 2.625)).toBeCloseTo(412)
-    expect(SKIN_WIDTH * mobileZoom(360, 3)).toBeCloseTo(360)
+    expect(SKIN_WIDTH * mobileZoom(406.67, 3)).toBeCloseTo(406.67)
+  })
+
+  it('keeps skin pixels even when only the frame is lost, or little space is left', () => {
+    expect(mobileZoom(360, 3) * 3).toBeCloseTo(4) // 1080: 20 pixels of the frame are off the screen
+    expect(mobileZoom(373.33, 3) * 3).toBeCloseTo(4) // 1120: 10 pixels stay free on each side
+    expect(mobileZoom(406.67, 3) * 3).toBeCloseTo(1220 / 275) // neither
   })
 
   it('uses the largest whole factor at 1x', () => {
