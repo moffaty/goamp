@@ -5,6 +5,7 @@
  */
 import type Webamp from 'webamp'
 import { showStatus } from '../features/autoplay/autoplay-status'
+import { errorReason } from '../lib/errors'
 import { logEvent } from '../lib/event-log'
 import { t } from '../i18n'
 
@@ -29,6 +30,20 @@ export function playbackError(code: number | undefined, url: string, name: strin
       ? t('the sound did not load. Check the internet and try again')
       : t('the file is missing, damaged, or in a format GOAMP cannot play')
   return t('Could not play {name}: {v}', { name, v: why })
+}
+
+/**
+ * Why GOAMP's own stream gave no sound, in words. The <audio> knows only that
+ * it failed; the stream answers with yt-dlp's reason.
+ */
+export async function streamReason(url: string): Promise<string | null> {
+  if (!/goampaudio/i.test(url)) return null
+  try {
+    const res = await fetch(url, { headers: { Range: 'bytes=0-0' } })
+    return res.ok ? null : errorReason(await res.text())
+  } catch {
+    return null
+  }
 }
 
 export function initPlaybackErrors(webamp: Webamp): void {
@@ -72,7 +87,8 @@ export function initPlaybackErrors(webamp: Webamp): void {
         }
       }
 
-      showStatus(text)
+      void streamReason(online ? url : '').then((why) =>
+        showStatus(why ? `${t('Could not play {name}', { name })}. ${why}` : text))
       if (!online) return
       failed++
       if (failed < GIVE_UP_AFTER) return

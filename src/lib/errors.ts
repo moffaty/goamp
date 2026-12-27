@@ -20,6 +20,7 @@ export function errorReason(e: unknown): string {
   const raw = rawMessage(e)
   const s = raw.toLowerCase()
   if (!s) return t('Something went wrong')
+  if (s.includes('not a skin file')) return t('This file is not a Winamp skin')
   if (s.includes('no golden for command')) return t('Not available in the browser demo')
   if (/failed to run yt-dlp/.test(s)) {
     return t('GOAMP cannot start yt-dlp, which gets music from YouTube. An antivirus may have blocked it; reinstalling GOAMP brings it back')

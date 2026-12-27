@@ -92,6 +92,16 @@ const WRITE_COMMANDS = new Set([
   'discord_clear',
   'cover_taskbar',
   'log_folder',
+  'lan_remote_set_enabled',
+  'lan_remote_forget',
+  'lan_remote_answer',
+  'lan_remote_state',
+  'lan_remote_queue',
+  'remote_connect',
+  'remote_send',
+  'remote_close',
+  'remote_forget',
+  'set_bar_colors',
 ])
 
 // A spec can start the app in another account state than the golden one
@@ -154,6 +164,10 @@ const local: Record<string, unknown> = {
 const BOOT_STUBS: Record<string, unknown> = {
   cursor_position: [0, 0],
   get_taste_sharing: false,
+  // Network of a phone and a computer: a spec overrides what is found.
+  lan_remote_status: { enabled: false, name: 'MAIN-PC', address: null, phones: [] },
+  remote_known: [],
+  remote_find: [],
 }
 
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -197,7 +211,17 @@ const noopWindow = {
 
 export const getCurrentWindow = () => noopWindow
 export const getCurrentWebviewWindow = () => ({ listen: async () => () => {} })
-export const listen = async () => () => {}
+const listeners = new Map<string, Set<(e: { payload: unknown }) => void>>()
+export const listen = async (event: string, handler: (e: { payload: unknown }) => void) => {
+  if (!listeners.has(event)) listeners.set(event, new Set())
+  listeners.get(event)!.add(handler)
+  return () => void listeners.get(event)!.delete(handler)
+}
+/** A spec plays the backend: `window.__E2E_EMIT__('remote', { t: 'code', … })`. */
+if (typeof window !== 'undefined') {
+  ;(window as unknown as Record<string, unknown>).__E2E_EMIT__ = (event: string, payload: unknown) =>
+    listeners.get(event)?.forEach((h) => h({ payload }))
+}
 
 // Dialog: the folder picker returns the fixture directory, which is what makes
 // the local-playback scenario runnable without an OS dialog.

@@ -1,3 +1,5 @@
+import { openSheet } from "../phone/sheet";
+import { chooseSavedPlaylist } from "../phone/queue";
 import { showStatus } from "../features/autoplay/autoplay-status";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { playNext, playNow as playInQueue } from "../player/play-next";
@@ -5,6 +7,7 @@ import { trackNames } from "../player/track-names";
 import { isExternalPlaylist } from "./external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 import { listKeys } from "../lib/list-keys";
+import { localAudioSrc } from "../lib/audio-src";
 import {
   searchYoutube,
   extractAudio,
@@ -12,11 +15,15 @@ import {
   importPlaylist,
   isLinkUrl,
   downloadTrack,
+  exportToMusic,
+  DOWNLOADS_PLAYLIST,
   type YoutubeResult,
   type SearchSource,
   SEARCH_SOURCES,
   audiusStreamUrl,
 } from "./youtube-service";
+import { isMobile } from "../lib/platform";
+import { addTrackToPlaylistByName } from "../playlists/PlaylistPanel";
 import {
   listPlaylists,
   createPlaylist,
@@ -104,6 +111,11 @@ export function openSearch(query?: string) {
   void doSearch(q);
 }
 
+/** What to do with an empty window. */
+function startHint(): string {
+  return isMobile() ? t("Type a song or paste a link") : `${t("Press Enter to search")} \u2022 ${t("Esc to close")}`;
+}
+
 /** The search field's hint for the chosen source. */
 function searchHint(): string {
   return t("Search {source} or paste a link", { source: SEARCH_SOURCES[currentSource] });
@@ -144,11 +156,12 @@ function openOverlay() {
           </svg>
         </div>
         <input type="text" id="yt-search-input" placeholder="${escapeHtml(searchHint())}" autocomplete="off"
-               style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
+               enterkeyhint="search" style="background:${c.textBg};color:${c.text};border-color:${c.fg}" />
+        ${isMobile() ? `<button type="button" id="yt-search-go" class="gr-btn">${t("Search")}</button>` : ""}
       </div>
       <div id="yt-search-results" class="yt-search-results"></div>
       <div id="yt-search-status" class="yt-search-status" style="color:${c.text};border-color:${c.fg}">
-        ${t("Press Enter to search")} \u2022 ${t("Esc to close")}
+        ${startHint()}
       </div>
     </div>
   `;
@@ -181,7 +194,7 @@ function openOverlay() {
       if (results) results.innerHTML = "";
       document.getElementById("yt-pagination")?.remove();
       const status = document.getElementById("yt-search-status");
-      if (status) status.textContent = t("Press Enter to search");
+      if (status) status.textContent = isMobile() ? startHint() : t("Press Enter to search");
     });
   });
 
@@ -214,12 +227,14 @@ function openOverlay() {
   input.focus();
   input.select();
 
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      hideSuggestions();
-      doSearch(input.value);
-    }
-  });
+  const go = () => {
+    hideSuggestions();
+    // The phone's keyboard would cover the results.
+    if (isMobile()) input.blur();
+    doSearch(input.value);
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  document.getElementById("yt-search-go")?.addEventListener("click", go);
 
 }
 
@@ -230,6 +245,7 @@ function closeOverlay() {
     overlay.classList.add("yt-closing");
     const closing = overlay;
     overlay = null;
+    if (isMobile()) closing.style.display = "none";
     setTimeout(() => {
       // A skin window lives in a positioned wrapper of its own.
       if (closing.classList.contains("gr-skin")) closing.parentElement?.remove();
@@ -276,7 +292,7 @@ function showRecent() {
   document.getElementById("yt-pagination")?.remove();
   allResults = [];
   results.replaceChildren();
-  setTone(document.getElementById("yt-search-status"), `${t("Press Enter to search")} \u2022 ${t("Esc to close")}`);
+  setTone(document.getElementById("yt-search-status"), startHint());
   const recent = recentSearches();
   if (!recent.length) return;
   const box = document.createElement("div");
@@ -442,7 +458,7 @@ async function queueAll(items: YoutubeResult[], status: HTMLElement) {
       if (item.source === "youtube") {
         url = convertFileSrc(item.id, "goampaudio"); // lazy — no download now
       } else {
-        url = convertFileSrc(await extractForItem(item)); // eager cache file
+        url = localAudioSrc(await extractForItem(item)); // eager cache file
       }
       webampRef?.appendTracks([
         { metaData: trackNames(item.channel, item.title), url, duration: item.duration },
@@ -654,6 +670,16 @@ function showContextMenu(
   e: { clientX: number; clientY: number },
   item: YoutubeResult,
 ) {
+  if (isMobile()) {
+    openSheet(item.title, [
+      { label: t("Play now"), icon: "play", run: () => void playNow(item) },
+      { label: t("Play next"), icon: "note", run: () => void playNextItem(item) },
+      { label: t("Add to queue"), icon: "plus", run: () => void addToWebampQueue(item) },
+      { label: t("Add to playlist"), icon: "star", run: () => void chooseSavedPlaylist((id) => addToSavedPlaylist(item, id)) },
+      { label: t("Download"), icon: "down", run: () => void saveToDisk(item) },
+    ]);
+    return;
+  }
   // Remove existing context menu & submenu
   closeCtxMenu();
 
@@ -881,7 +907,7 @@ async function urlForItem(item: YoutubeResult): Promise<string> {
   if (item.source === "youtube") return convertFileSrc(item.id, "goampaudio");
   if (item.source === "audius") return audiusStreamUrl(item.id);
   setDownloading(item);
-  return convertFileSrc(await extractForItem(item));
+  return localAudioSrc(await extractForItem(item));
 }
 
 function setDownloading(item: YoutubeResult) {
@@ -900,7 +926,21 @@ async function saveToDisk(item: YoutubeResult) {
   try {
     const path = await downloadTrack(item);
     const name = path.split(/[\\/]/).pop() ?? path;
-    if (status) status.textContent = t("Saved to Downloads: {name}", { name });
+    if (isMobile()) {
+      // On the phone downloads stay in GOAMP's storage: list them in the
+      // Downloads playlist and offer the shared Music folder on request.
+      await addTrackToPlaylistByName(DOWNLOADS_PLAYLIST, {
+        title: item.title,
+        artist: item.channel,
+        duration: item.duration,
+        source: "local",
+        source_id: path,
+        genre: item.genre || "",
+      });
+      if (status) showSavedWithExport(status, name, path);
+    } else if (status) {
+      status.textContent = t("Saved to Downloads: {name}", { name });
+    }
     track("track_download", { source: item.source });
   } catch (e) {
     setTone(status, errorText(e), "error");
@@ -919,6 +959,26 @@ async function playNextItem(item: YoutubeResult) {
     setTone(status, errorText(e), "error");
     trackError(e, { action: "play_next", video_id: item.id });
   }
+}
+
+/** "Saved to Downloads" with an "Export to Music" button (phone only). */
+function showSavedWithExport(status: HTMLElement, name: string, path: string) {
+  status.textContent = `${t("Saved to Downloads: {name}", { name })} `;
+  const btn = document.createElement("button");
+  btn.className = "gr-btn yt-export-btn";
+  btn.textContent = t("Export to Music");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const where = await exportToMusic(path);
+      status.textContent = t("Copied to {where}", { where });
+      track("track_export_music", {});
+    } catch (e) {
+      setTone(status, t("Could not copy the track. {v}", { v: errorText(e) }), "error");
+      trackError(e, { action: "export_to_music" });
+    }
+  });
+  status.appendChild(btn);
 }
 
 async function addToWebampQueue(item: YoutubeResult) {

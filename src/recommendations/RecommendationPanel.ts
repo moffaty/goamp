@@ -6,7 +6,6 @@ import { moodService } from './mood-service';
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from '../webamp/retro-ui';
 import { askTasteSharing, getTasteSharing, setTasteSharing } from './taste-sharing';
 import { retroIcon } from '../webamp/retro';
-import { HINT_URL } from '../player/hint-track';
 import { isLiveStream } from '../player/live';
 import { videoIdFromUrl } from '../sponsorblock/skip';
 import type Webamp from 'webamp';
@@ -31,7 +30,7 @@ function playingTrack(): { artist: string; title: string; duration: number; sour
   const state = (webampRef as any)?.store?.getState();
   const tr = state?.tracks?.[state?.playlist?.currentTrack];
   const url = String(tr?.url ?? '');
-  if (!tr?.title || !tr.artist || url === HINT_URL || isLiveStream(url, tr.duration)) return null;
+  if (!tr?.title || !tr.artist || isLiveStream(url, tr.duration)) return null;
   const video = videoIdFromUrl(url);
   return {
     artist: tr.artist,
@@ -64,7 +63,7 @@ function tasteButton(msg: HTMLElement): HTMLElement {
     setTone(msg, t('Finding tracks'), 'info');
     try {
       await playTasteRadio();
-      setTone(msg, t('Playing. Rate tracks with L (like), D (dislike), N (no opinion): the radio learns from it'), 'info');
+      setTone(msg, t('Playing. Mark what you like: the radio learns from it'), 'info');
     } catch (e) {
       setTone(msg, errorText(e), 'error');
     }

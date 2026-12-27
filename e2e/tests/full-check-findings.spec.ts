@@ -17,6 +17,10 @@ test('Escape closes Welcome, Genres, Lyrics and the presets', async ({ page }) =
   await expect(page.locator('#goamp-welcome')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('#goamp-welcome')).toHaveCount(0)
+  // The card for newcomers follows, and takes one Escape for itself.
+  await expect(page.locator('#goamp-hint')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#goamp-hint')).toHaveCount(0)
   for (const [keys, id] of [['Control+g', '#genre-panel-overlay'], ['Control+l', '#lyrics-panel'], ['Control+Shift+m', '#visualizer-panel']] as const) {
     await page.keyboard.press(keys)
     await expect(page.locator(id)).toBeVisible()

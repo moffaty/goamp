@@ -3,6 +3,8 @@ import { retroPanel, mountPanel, setTone, errorText } from '../webamp/retro-ui'
 import { wireDismiss, escapeHtml } from '../lib/ui-utils'
 import { t } from '../i18n'
 import { loadSkin } from '../webamp/file-actions'
+import { trackError } from '../lib/analytics'
+import { isZip, keepSkinFile, skinBlobUrl } from './skin-file'
 import {
   FEATURED, BASE_SKIN, MUSEUM_SITE, skinUrl, randomMuseumSkin, rememberSkin, savedSkin, type SkinChoice,
 } from './skin-museum'
@@ -11,19 +13,42 @@ let panel: HTMLDivElement | null = null
 let visible = false
 let webampRef: Webamp | null = null
 
-/** Loads the skin chosen last time, once Webamp is on screen. */
-export function initSkins(webamp: Webamp): void {
+/** `drawn`: Webamp already started with the skin chosen last time. */
+export function initSkins(webamp: Webamp, drawn: boolean): void {
   webampRef = webamp
   const saved = savedSkin()
-  if (saved) webamp.setSkinFromUrl(saved.url)
+  if (saved && !drawn) void applySkin(saved)
 }
 
-/** Switches to `skin` and keeps it for the next start. */
-export function applySkin(skin: SkinChoice | null): void {
-  if (!webampRef) return
-  webampRef.setSkinFromUrl(skin?.url ?? skinUrl(BASE_SKIN.md5))
-  rememberSkin(skin)
-  render()
+let turn = 0
+
+/** Switches to `skin` and keeps it, with its file, for the next start. False if it could not. */
+export async function applySkin(skin: SkinChoice | null, file?: ArrayBuffer): Promise<boolean> {
+  if (!webampRef) return false
+  const mine = ++turn
+  const url = skin?.url ?? skinUrl(BASE_SKIN.md5)
+  const status = panel?.querySelector<HTMLElement>('#skins-status')
+  if (status) setTone(status, t('Loading the skin'), 'info')
+  try {
+    const bytes = file ?? (await download(url))
+    if (mine !== turn) return true // another skin was picked meanwhile
+    if (!isZip(bytes)) throw new Error('not a skin file')
+    webampRef.setSkinFromUrl(skinBlobUrl(bytes))
+    rememberSkin(skin)
+    render()
+    await keepSkinFile(url, bytes).catch(() => {}) // it is downloaded again then
+    return true
+  } catch (e) {
+    trackError(e, { action: 'load_skin' })
+    if (mine === turn && status) setTone(status, errorText(e), 'error')
+    return false
+  }
+}
+
+async function download(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`The skin's address answered ${res.status}`)
+  return res.arrayBuffer()
 }
 
 export function toggleSkinsPanel(): void {
@@ -62,7 +87,7 @@ function createPanel(): void {
   win.body.querySelectorAll<HTMLButtonElement>('#skins-featured button').forEach((b) => {
     b.addEventListener('click', () => {
       const s = FEATURED.find((f) => f.md5 === b.dataset.md5)
-      if (s) applySkin({ url: skinUrl(s.md5), name: s.name })
+      if (s) void applySkin({ url: skinUrl(s.md5), name: s.name })
     })
   })
   const status = win.body.querySelector<HTMLElement>('#skins-status')!
@@ -72,15 +97,15 @@ function createPanel(): void {
     setTone(status, t('Picking a skin'), 'info')
     try {
       const s = await randomMuseumSkin()
-      applySkin({ url: skinUrl(s.md5), name: s.name })
+      await applySkin({ url: skinUrl(s.md5), name: s.name })
     } catch (e) {
       setTone(status, errorText(e), 'error')
     } finally {
       random.disabled = false
     }
   })
-  win.body.querySelector('#skins-file')!.addEventListener('click', () => { if (webampRef) loadSkin(webampRef) })
-  win.body.querySelector('#skins-base')!.addEventListener('click', () => applySkin(null))
+  win.body.querySelector('#skins-file')!.addEventListener('click', () => void loadSkin())
+  win.body.querySelector('#skins-base')!.addEventListener('click', () => void applySkin(null))
   mountPanel(panel)
   wireDismiss(panel, () => { if (visible) toggleSkinsPanel() })
 }

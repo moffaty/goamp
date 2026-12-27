@@ -312,6 +312,7 @@ export class AutoplayFeature implements IFeature {
     if (!cur) return false
     dismissOnboarding()
     hideRateNudge()
+    document.dispatchEvent(new Event('goamp:rated'))
     const name = [cur.artist, cur.title].filter(Boolean).join(' · ')
     if (k === 'l') {
       likeTrack(cur.artist, cur.title)

@@ -45,6 +45,16 @@ export function applyEqLayout(
   if (!store) return
   if (!eqOpen) store.dispatch({ type: 'TOGGLE_WINDOW_SHADE_MODE', windowId: 'equalizer' })
 
+  // The EQ button hides a whole window; on the rolled-up strip people mean "open it".
+  document.addEventListener('click', (e) => {
+    if (!(e.target as Element | null)?.closest?.('#main-window #equalizer-button')) return
+    const eq = store.getState()?.windows?.genWindows?.equalizer
+    if (!eq?.open || !eq.shade) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    store.dispatch({ type: 'TOGGLE_WINDOW_SHADE_MODE', windowId: 'equalizer' })
+  }, true)
+
   let shaded = isShaded(store)
   store.subscribe(() => {
     const now = isShaded(store)

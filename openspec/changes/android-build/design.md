@@ -37,6 +37,14 @@ Alternatives considered:
 
 Cost: Chaquopy adds Python to the APK (roughly 15–25 MB per ABI). Acceptable for an APK distributed outside Play.
 
+License check (task 2.1, 2026-12-20): Chaquopy fits an MIT project.
+- The official repository `chaquo/chaquopy` carries `LICENSE.txt` with the MIT license ("Copyright (c) 2017-2025 Chaquo Ltd and contributors"); GitHub reports the license as MIT. Latest release 17.2.0 (2026-10-26).
+- chaquo.com/chaquopy/license says that since version 12.0.1 Chaquopy is free and open-source and all license restrictions have been removed. The license key and the 5-minute limit applied only to 12.0.0 and older. 17.x is published on Maven Central, no extra repository or key.
+- What ends up in the APK besides Chaquopy itself: CPython (PSF license) and the pip packages we bundle (yt-dlp: Unlicense; certifi: MPL-2.0, unmodified; requests, urllib3, idna, charset-normalizer: Apache-2.0/MIT/BSD; mutagen is GPL-2.0 and is NOT bundled). All of these are compatible with distributing an MIT app.
+- Constraints taken from the 17.2 docs: minSdk ≥ 24 (GOAMP uses 26), Android Gradle Plugin 7.3–9.5 (GOAMP uses 8.11), Python 3.10–3.15; Python 3.12+ supports only 64-bit ABIs (`arm64-v8a`, `x86_64`), which matches the release (arm64) and emulator (x86_64) builds. yt-dlp needs Python ≥ 3.11, so the app uses Python 3.12, and pip packages need a build-machine Python of the same minor version (`python3.12` in WSL).
+
+BeeWare's Python Android support stays the fallback, not needed.
+
 ### 2. goamp-node: executable shipped as a native library
 
 Cross-compile `goamp-node` with `GOOS=android GOARCH=arm64` (and `amd64` for the emulator) using the NDK toolchain, name it `libgoamp_node.so`, and put it in `jniLibs/<abi>/`. Android extracts it to `nativeLibraryDir`, where it is allowed to run (`android:extractNativeLibs="true"`). On Android, `node.rs` starts it from there with `std::process::Command` and the same arguments and ports as desktop. `NodeProcess::kill` on `RunEvent::Exit` and on service stop works as on desktop.
@@ -51,6 +59,14 @@ Keep audio in the WebView (`<audio>` through the `audio` protocol). A Kotlin `Me
 - handles audio focus and "becoming noisy" (headphones unplugged).
 
 The service stops when playback is paused and the notification is dismissed.
+
+Stage 2 findings (2026-12-20):
+- Audio focus stays with the WebView. Chromium already requests focus for a playing `<audio>` and pauses it on loss (a call, another player). A second request from the service took focus away from the WebView and paused it, so the service requests none. Webamp does not watch the media element's own pause and play events, so `media-element-sync.ts` turns those external pauses and resumes into Webamp actions; the notification state follows from that.
+- "Becoming noisy" is a broadcast receiver in the plugin that sends `pause` to the frontend.
+- The session runs on a small `SimpleBasePlayer` stand-in that mirrors the WebView's state and forwards play, pause, next and previous. The service calls `addSession`, because nothing binds to it and Media3 shows no notification otherwise.
+- While playing, the service holds a partial wake lock and a Wi-Fi lock so streaming survives the screen being off.
+- Tauri's asset protocol on Android fails for Range requests that do not start at byte 0, so a local file stopped 30 to 70 seconds in. The cause is the WebView: for an intercepted request it skips `start` bytes of the returned body itself, so a body that already begins at `start` is too short. Local files on Android therefore go through the `goampaudio` scheme by path (app-private folders only), and on Android its 206 bodies begin at byte 0 of the resource.
+- wry on Android aborts the process when a custom-protocol request gets no answer within 10 seconds. A `goampaudio` request for an uncached track waits for yt-dlp, and the runs share one Python interpreter, so under load it took longer and the app died. On Android the handler answers 504 after 8 seconds; the player skips that track, and the resolve and background download still finish.
 
 Alternative: native playback with ExoPlayer, the WebView only as UI. More robust under Doze and on aggressive OEM ROMs, but it duplicates the player (queue, Webamp's equalizer, visualizer data) across two engines. Kept as a fallback if stage 2 testing shows the WebView being throttled (see Risks).
 

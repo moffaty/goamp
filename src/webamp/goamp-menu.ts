@@ -32,6 +32,11 @@ import { listKeys } from "../lib/list-keys";
 import { t } from "../i18n";
 import { loadTaste } from "../onboarding/taste";
 import { showTaste } from "../onboarding/welcome";
+import { menuUsed } from "../onboarding/hints";
+import { closeCard } from "../onboarding/hint-card";
+import { toggleKeysPanel } from "../settings/KeysPanel";
+import { initSkinTips } from "./skin-tips";
+import { openSheet } from "../phone/sheet";
 let menu: HTMLDivElement | null = null;
 let webampRef: Webamp | null = null;
 let registryRef: UIRegistry | null = null;
@@ -170,7 +175,7 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
     const r = btn.getBoundingClientRect();
     showGoampMenu(r.left, r.bottom + 2);
   }, true);
-  document.querySelector("#webamp #option")?.setAttribute("title", t("GOAMP menu"));
+  initSkinTips();
 
   // Close on click outside
   document.addEventListener("mousedown", (e) => {
@@ -252,8 +257,13 @@ function allShortcutCommands(): MenuItem[] {
     },
     { label: t("YouTube Settings"), shortcut: "Ctrl+Shift+Y", action: () => toggleSettings("youtube") },
     { label: t("Feature Flags"), shortcut: "Ctrl+Shift+`", action: () => toggleFeatureFlagsPanel() },
+    { label: t("Keyboard shortcuts"), shortcut: "F1", action: () => showKeys(), desktopOnly: true },
     { label: t("Settings…"), shortcut: "Ctrl+,", action: () => toggleSettings() },
   ];
+}
+
+export function showKeys(): void {
+  toggleKeysPanel(shortcutCommands());
 }
 
 /** Right click on the visualizer: what to do with its picture. */
@@ -268,7 +278,7 @@ function visualizerItems(): MenuItem[] {
   ];
 }
 
-function showGoampMenu(x: number, y: number) {
+function goampMenuItems(): MenuItem[] {
   const autoplayEnabled = isAutoplayEnabled();
   const commands = allShortcutCommands();
   const pick = (label: string) => commands.find((c) => c.label === t(label))!;
@@ -319,6 +329,7 @@ function showGoampMenu(x: number, y: number) {
     { ...pick("Lyrics"), checked: isLyricsOpen() },
     pick("Skins"),
     { label: "", action: () => {}, separator: true },
+    pick("Keyboard shortcuts"),
     pick("Settings…"),
   );
 
@@ -331,7 +342,17 @@ function showGoampMenu(x: number, y: number) {
     { label: t("Quit GOAMP"), action: () => void quitApp(), desktopOnly: true },
   );
 
-  showMenu(items, x, y);
+  return items;
+}
+
+function showGoampMenu(x: number, y: number) {
+  showMenu(goampMenuItems(), x, y);
+}
+
+/** The "More" tab: the menu without what has a place of its own on a phone. */
+export function phoneMenuItems(): MenuItem[] {
+  const elsewhere = new Set([t("I like it"), t("Not for me"), t("Find in the queue"), t("Search"), t("Internet Radio"), t("Playlists"), t("Lyrics"), t("Visualizer")]);
+  return forPlatform(goampMenuItems(), true).filter((i) => i.label && !elsewhere.has(i.label));
 }
 
 let menuAt = { x: 0, y: 0 };
@@ -340,10 +361,18 @@ let focusBefore: HTMLElement | null = null;
 
 function showMenu(items: MenuItem[], x: number, y: number) {
   closeGoampMenu();
+  closeCard();
   menuAt = { x, y };
   focusBefore = document.activeElement as HTMLElement | null;
   const mobile = isMobile();
   const shown = forPlatform(items, mobile);
+  if (mobile) {
+    openSheet("", shown.filter((i) => i.label).flatMap((i) => [
+      ...(i.section ? [{ label: i.section, heading: true }] : []),
+      { label: i.label, icon: i.icon, checked: i.checked, run: i.action },
+    ]));
+    return;
+  }
 
   menu = document.createElement("div");
   menu.id = "goamp-context-menu";
@@ -387,8 +416,6 @@ function showMenu(items: MenuItem[], x: number, y: number) {
       display: flex; justify-content: space-between; align-items: center;
       padding: 4px 12px; cursor: pointer; color: var(--gr-text);
     `;
-    // Finger-sized rows on a phone.
-    if (mobile) row.style.padding = "10px 16px";
     row.addEventListener("mouseenter", () => { row.style.background = "var(--gr-raised)"; });
     row.addEventListener("mouseleave", () => { row.style.background = "none"; });
     row.addEventListener("focus", () => { row.style.background = "var(--gr-raised)"; });
@@ -397,6 +424,7 @@ function showMenu(items: MenuItem[], x: number, y: number) {
     row.addEventListener("click", () => {
       closeGoampMenu();
       item.action();
+      menuUsed(item.label, item.shortcut);
     });
 
     const label = document.createElement("span");

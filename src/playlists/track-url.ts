@@ -1,4 +1,5 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { localAudioSrc } from '../lib/audio-src'
 
 /**
  * The address a saved track plays from. Playlists hold three kinds of
@@ -8,5 +9,5 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 export function savedTrackUrl(source: string, sourceId: string): string {
   if (!sourceId || /^(https?|asset|goampaudio):\/\//i.test(sourceId)) return sourceId
   if (source === 'youtube' && /^[\w-]{11}$/.test(sourceId)) return convertFileSrc(sourceId, 'goampaudio')
-  return convertFileSrc(sourceId)
+  return localAudioSrc(sourceId)
 }

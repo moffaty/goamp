@@ -18,6 +18,7 @@ import { t } from '../i18n'
 import { logError } from '../lib/errors'
 import { refreshCatalog } from './catalog'
 import type { Store } from './make-room'
+import { showFirstCard } from './hints'
 import { loadTaste, tasteSeeds } from './taste'
 import { closeTaste, isTasteOpen, openTaste, type TasteActions, type TasteOptions } from './TasteWindow'
 
@@ -27,6 +28,7 @@ const MAX_SONG_SECONDS = 15 * 60
 const ARTIST_SONGS = 10
 /** The start has enough to do without a new catalogue. */
 const CATALOG_DELAY = 60_000
+const FIRST_CARD_DELAY = 700
 
 interface WebampLike {
   store?: Store
@@ -139,6 +141,8 @@ export function initWelcome(webamp: Webamp, transport: ITransport): void {
     onClose: () => {
       localStorage.setItem(WELCOME_KEY, '1')
       off()
+      // After the player is back in its place.
+      setTimeout(showFirstCard, FIRST_CARD_DELAY)
     },
   })
   // Music started some other way (hotkey search, drag and drop) before

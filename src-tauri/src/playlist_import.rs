@@ -248,7 +248,13 @@ pub async fn external_playlist<R: tauri::Runtime>(
     url: String,
 ) -> Result<ImportedPlaylist, String> {
     match parse_link(&url).ok_or("Paste a link to a Spotify, Yandex Music or VK playlist")? {
+        #[cfg(desktop)]
         Link::Vk(path) => crate::vk_window::read(&app, &path).await,
+        #[cfg(not(desktop))]
+        Link::Vk(_) => {
+            let _ = &app;
+            Err("VK playlists open only on a computer".into())
+        }
         Link::Spotify { kind, id } => {
             let base = crate::net_base::resolve(
                 "GOAMP_SPOTIFY_EMBED_URL",

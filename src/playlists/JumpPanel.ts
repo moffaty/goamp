@@ -2,7 +2,8 @@
  * "Find in the queue" (J, as in Winamp): type a part of a name, Enter plays it.
  * The queue stays as it is.
  */
-import { retroPanel, mountPanel } from '../webamp/retro-ui'
+import { retroPanel, mountPanel, mobileStack } from '../webamp/retro-ui'
+import { isMobile } from '../lib/platform'
 import { wireEscape } from '../lib/ui-utils'
 import { t } from '../i18n'
 
@@ -82,7 +83,7 @@ export function toggleJumpPanel(webamp: unknown) {
       return el
     }))
     status.textContent = all.length
-      ? `${t('Found: {n}', { n: all.length })}. ${t('Enter plays the marked track')}`
+      ? `${t('Found: {n}', { n: all.length })}${isMobile() ? '' : `. ${t('Enter plays the marked track')}`}`
       : input.value.trim() ? t('Nothing found. Try other words') : t('The queue is empty')
     mark()
   }
@@ -100,6 +101,8 @@ export function toggleJumpPanel(webamp: unknown) {
     close = null
     stop()
     const el = win.panel
+    el.style.display = 'none'
+    mobileStack.remove('jump-panel')
     // A skin window lives in a positioned wrapper of its own.
     if (el.classList.contains('gr-skin')) el.parentElement?.remove()
     else el.remove()

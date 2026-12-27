@@ -35,10 +35,10 @@ test('playing a search result keeps the queue', async ({ page }) => {
 
 test('the hint leaves the queue once there is music', async ({ page }) => {
   await start(page, {})
-  await expect(page.locator('#playlist-window')).toContainText('GOAMP')
+  await expect(page.locator('#playlist-window')).toContainText('Your music will be here')
   await page.keyboard.press('Control+KeyO')
   await expect(page.locator('#playlist-window')).toContainText('Sample Tone')
-  await expect(page.locator('#playlist-window')).not.toContainText('GOAMP')
+  await expect(page.locator('#playlist-window')).not.toContainText('Your music will be here')
 })
 
 test('a track picked in a playlist plays with the rest after it', async ({ page }) => {

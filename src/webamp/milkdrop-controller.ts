@@ -5,7 +5,10 @@ import { logEvent } from '../lib/event-log'
 import { t } from '../i18n'
 import { initPresetSwitch } from './preset-switch'
 import { initVisualizerIdle } from './visualizer-idle'
-import { freeSpot, layerRoom, webampLayer, windowBoxes } from './skin-window'
+import { freeSpot, layerRoom, layerZoom, webampLayer, windowBoxes } from './skin-window'
+import { mobileStack } from './retro-ui'
+import { MINI_HEIGHT, TABS_HEIGHT } from '../phone/styles'
+import { isMobile } from '../lib/platform'
 
 let _store: PlayerStore | null = null
 
@@ -111,10 +114,25 @@ export function placeMilkdrop(): void {
   })
 }
 
+const PHONE_ID = 'milkdrop'
+
+/** On a phone it takes the screen down to the small player; back closes it. */
+function fillPhone(): void {
+  const layer = webampLayer()
+  if (!_store || !layer) return
+  const room = layerRoom(layer)
+  const height = room.height - (TABS_HEIGHT + MINI_HEIGHT) / layerZoom()
+  // Webamp's sizes: 275x116 and steps of 25x29.
+  _store.dispatch({ type: 'WINDOW_SIZE_CHANGED', windowId: 'milkdrop', size: [Math.max(0, Math.floor((room.width - 275) / 25)), Math.max(0, Math.floor((height - 116) / 29))] })
+  _store.dispatch({ type: 'UPDATE_WINDOW_POSITIONS', positions: { milkdrop: { x: Math.round(room.x), y: Math.round(room.y) } }, absolute: true })
+  mobileStack.push({ id: PHONE_ID, close: toggleMilkdrop })
+}
+
 /** Opens or closes the visualizer. */
 export function toggleMilkdrop(): void {
   if (!_store) return
   const wasOpen = _store.isMilkdropOpen()
   _store.toggleMilkdrop()
-  if (!wasOpen && _store.isMilkdropOpen()) requestAnimationFrame(placeMilkdrop)
+  if (isMobile()) mobileStack.remove(PHONE_ID)
+  if (!wasOpen && _store.isMilkdropOpen()) requestAnimationFrame(isMobile() ? fillPhone : placeMilkdrop)
 }

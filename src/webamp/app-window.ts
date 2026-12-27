@@ -17,6 +17,7 @@ const failed = (action: string) => (error: unknown) => {
 export function hideToTray(): void {
   // The tray's Quit and a crash both leave the queue as it was here.
   void saveSessionNow()
+  document.dispatchEvent(new Event('goamp:hidden'))
   getCurrentWindow().hide().catch(failed('hide'))
 }
 

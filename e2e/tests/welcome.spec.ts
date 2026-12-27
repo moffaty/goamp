@@ -86,11 +86,11 @@ test('in a narrow window it stays off the main window', async ({ page }) => {
   await expect(page.locator('#goamp-context-menu')).toBeVisible()
 })
 
-test('skipping hides it for good and says where to find it', async ({ page }) => {
+test('skipping hides it for good and shows where everything is', async ({ page }) => {
   await boot(page)
   await taste(page).locator('[data-s="genres"]').getByRole('button', { name: 'Skip' }).click()
   await expect(taste(page)).toHaveCount(0)
-  await expect(page.getByText('You can come back to this in Settings')).toBeVisible()
+  await expect(page.locator('#goamp-hint')).toContainText('Everything else is in this menu')
   await page.reload()
   await expect(page.locator('#main-window')).toBeVisible({ timeout: 15_000 })
   // Give a late render the chance to (wrongly) happen before asserting absence.

@@ -14,7 +14,7 @@ import {
 } from "../lib/tauri-ipc";
 import { extractAudioUrl } from "../youtube/youtube-service";
 import { savedTrackUrl } from "../playlists/track-url";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { localAudioSrc } from "../lib/audio-src";
 import { escapeHtml, formatDuration, wireEscape } from "../lib/ui-utils";
 import { retroPanel, setTone, errorText, mountPanel, showLoadError } from "../webamp/retro-ui";
 import { retroIcon } from "../webamp/retro";
@@ -154,7 +154,7 @@ async function playTracks(tracks: PlaylistTrack[]) {
       if (t.source === "soundcloud") {
         try {
           const filePath = await extractAudioUrl(t.source_id);
-          url = convertFileSrc(filePath);
+          url = localAudioSrc(filePath);
         } catch {
           url = "";
         }

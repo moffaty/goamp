@@ -3,6 +3,8 @@ use tauri::{Listener, Manager};
 
 pub mod account;
 mod aggregator;
+#[cfg(target_os = "android")]
+mod android;
 mod asset_protocol;
 mod audio_cache;
 mod audio_protocol;
@@ -18,6 +20,7 @@ mod feature_flags;
 mod fullscreen;
 mod history;
 mod http;
+mod lan_remote;
 mod library;
 mod lyrics;
 mod m3u;
@@ -95,7 +98,11 @@ pub fn manage_shared_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tau
     let builder = builder.manage(media_keys::MediaControlsState::new());
 
     #[cfg(desktop)]
-    let builder = builder.manage(discord::DiscordState::default());
+    let builder = builder
+        .manage(discord::DiscordState::default())
+        .manage(commands::lan_remote::LanRemote::default());
+    #[cfg(mobile)]
+    let builder = builder.manage(commands::lan_remote::LanClient::default());
 
     builder
 }
@@ -133,6 +140,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
+    // yt-dlp in embedded Python, the media session, Export to Music.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+
     let builder = builder
         // Streaming audio for the autoplay queue — see audio_protocol.rs.
         .register_asynchronous_uri_scheme_protocol("goampaudio", audio_protocol::handle)
@@ -155,6 +166,30 @@ pub fn run() {
             commands::account::remote_get_session,
             commands::account::remote_send_command,
             commands::account::remote_pull_commands,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_status,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_set_enabled,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_forget,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_answer,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_state,
+            #[cfg(desktop)]
+            commands::lan_remote::lan_remote_queue,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_known,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_forget,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_find,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_connect,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_send,
+            #[cfg(mobile)]
+            commands::lan_remote::remote_close,
             commands::files::scan_directory,
             commands::files::read_metadata,
             commands::youtube::search_youtube,
@@ -192,6 +227,14 @@ pub fn run() {
             media_keys::update_media_metadata,
             #[cfg(not(target_os = "android"))]
             media_keys::update_media_playback,
+            #[cfg(target_os = "android")]
+            android::update_media_metadata,
+            #[cfg(target_os = "android")]
+            android::update_media_playback,
+            #[cfg(target_os = "android")]
+            android::export_to_music,
+            #[cfg(target_os = "android")]
+            android::set_bar_colors,
             scrobble::lastfm_setup,
             scrobble::lastfm_begin_auth,
             scrobble::lastfm_finish_auth,
@@ -291,6 +334,10 @@ pub fn run() {
             db::init(app)?;
             audio_cache::tidy_at_start(app.handle());
 
+            // Keep yt-dlp current: YouTube breaks old versions within weeks.
+            // On Android this updates the zipapp the embedded Python imports.
+            ytdlp_update::spawn_background(app.handle().clone());
+
             // Spawn the GOAMP P2P node sidecar (desktop only)
             #[cfg(desktop)]
             if let Err(e) = node::start_node(app.handle()) {
@@ -307,11 +354,15 @@ pub fn run() {
                 let handle = app.handle();
                 tray::setup(handle).expect("failed to setup tray");
 
+                let remote_app = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = commands::lan_remote::start(&remote_app).await {
+                        eprintln!("[lan_remote] {e}");
+                    }
+                });
+
                 #[cfg(not(target_os = "android"))]
                 media_keys::setup(handle);
-
-                // Keep yt-dlp current: YouTube breaks old versions within weeks.
-                ytdlp_update::spawn_background(handle.clone());
 
                 let window = app.get_webview_window("main").unwrap();
 
