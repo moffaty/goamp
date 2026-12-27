@@ -29,6 +29,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
           <span class="gr-hint">${t("Sends your liked and most played tracks to GOAMP users on your local network for shared charts and recommendations")}</span>
         </span>
       </label>
+      <span class="gr-hint">${t("While both P2P boxes are off, GOAMP does not look for other users or answer them")}</span>
       <label class="gr-row gr-check">
         <input id="if-stats" type="checkbox" ${isAnalyticsEnabled() ? "checked" : ""} />
         <span class="gr-check-text">

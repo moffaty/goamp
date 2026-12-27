@@ -33,6 +33,7 @@ export function errorReason(e: unknown): string {
     return t('This video is not available: it is private or was removed')
   }
   if (/known to use drm|drm protect/.test(s)) return t('This site protects its music, so GOAMP cannot play it. Playlist links from Spotify, Yandex Music and VK do work')
+  if (/the network is off/.test(s)) return t('GOAMP is not connected to the local network yet. Try again in a minute')
   if (/unsupported radio stream/.test(s)) return t('This station uses a stream GOAMP cannot play')
   if (/the stream ended/.test(s)) return t('The station stopped sending sound')
   if (/unsupported url|is not a valid url/.test(s)) return t('GOAMP cannot open this link')

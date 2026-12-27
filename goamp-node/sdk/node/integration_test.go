@@ -114,7 +114,7 @@ func TestIntegrationHealthPeerCount(t *testing.T) {
 	n, cat, agg := newFullNode(t)
 
 	// Wire a second node to create a real peer connection.
-	_ = newTestNode(t)
+	connectWithRetry(t, newTestNode(t), n)
 
 	srv := api.New(n, cat, agg, nil)
 	ts := httptest.NewServer(srv.Handler())
