@@ -23,12 +23,15 @@ const TransferProtocolID = "/goamp/content/2.0"
 const (
 	maxQuestion = 8 << 10
 	maxFound    = 5
-	// idleTime is how long the server waits for the next question. A peer that
-	// takes one of the few places must ask faster.
-	idleTime  = 30 * time.Second
-	hurryTime = 10 * time.Second
 	// pieceTime is for one piece to go through, also with a slow line.
 	pieceTime = 45 * time.Second
+	// idleTime is how long the server waits for the next question. The answer
+	// before may still be on its way.
+	idleTime = pieceTime + 30*time.Second
+	// askTime is for all questions about what a peer has.
+	askTime = 10 * time.Second
+	// answerCost is what an answer costs besides its bytes.
+	answerCost = 512
 	// uploadSpeed is 5 Mbit/s: sharing must not take the whole line.
 	uploadSpeed = 5_000_000 / 8
 )
@@ -124,56 +127,71 @@ func (n *P2PNode) registerTransferProtocol() {
 
 // answerAll ends with nil when the peer has no more questions.
 func (n *P2PNode) answerAll(now context.Context, s network.Stream) error {
-	who := s.Conn().RemotePeer()
-	wait := idleTime
-	placed := false
+	from := origin(s.Conn())
+	held, release := false, func() {}
+	defer func() { release() }()
 	for {
 		var q question
-		_ = s.SetReadDeadline(time.Now().Add(wait))
+		_ = s.SetReadDeadline(time.Now().Add(idleTime))
 		if err := readFrame(s, maxQuestion, &q); err != nil {
 			if err == io.EOF {
 				return nil
 			}
 			return err
 		}
-		a, body := answer{Status: statusNone}, []byte(nil)
-		if now.Err() == nil { // else the same answer as for what is not there
-			switch q.Op {
-			case "find":
-				if ids := n.cfg.Library.ByKey(q.Key); len(ids) > 0 {
-					a = answer{Status: statusOK, Files: ids[:min(len(ids), maxFound)]}
-				}
-			case "manifest":
-				if body = n.cfg.Library.Manifest(q.File); body != nil {
-					a.Status = statusOK
-				}
-			case "chunk":
-				if !placed {
-					free := n.slots.take(who)
-					if free == nil {
-						a.Status = statusBusy
-						break
-					}
-					defer free()
-					defer n.hold(who)()
-					placed, wait = true, hurryTime
-				}
-				data, err := n.cfg.Library.ReadChunk(q.File, q.I)
-				if err != nil {
-					break
-				}
-				if err := n.upload.wait(now, len(data)); err != nil {
+		// A place is for one answer: whoever only holds a stream keeps nobody out.
+		places, line := n.asks, &n.answers
+		if q.Op == "chunk" {
+			places, line = n.pieces, &n.upload
+		}
+		free := places.take(from)
+		if free == nil {
+			pause(now, 200*time.Millisecond) // who asks without a pause waits here
+			_ = s.SetWriteDeadline(time.Now().Add(pieceTime))
+			if err := writeFrame(s, answer{Status: statusBusy}, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		err := func() error {
+			defer free()
+			a, body := answer{Status: statusNone}, []byte(nil)
+			if now.Err() == nil { // else the same answer as for what is not there
+				a, body = n.answer(q)
+				if err := line.wait(now, len(body)+answerCost); err != nil {
 					return err
 				}
-				a.Status, body = statusOK, data
 			}
-		}
-		a.Size = len(body)
-		_ = s.SetWriteDeadline(time.Now().Add(pieceTime))
-		if err := writeFrame(s, a, body); err != nil {
+			if q.Op == "chunk" && body != nil && !held {
+				held = true
+				release = n.hold(s.Conn().RemotePeer())
+			}
+			a.Size = len(body)
+			_ = s.SetWriteDeadline(time.Now().Add(pieceTime))
+			return writeFrame(s, a, body)
+		}()
+		if err != nil {
 			return err
 		}
 	}
+}
+
+func (n *P2PNode) answer(q question) (answer, []byte) {
+	switch q.Op {
+	case "find":
+		if ids := n.cfg.Library.ByKey(q.Key); len(ids) > 0 {
+			return answer{Status: statusOK, Files: ids[:min(len(ids), maxFound)]}, nil
+		}
+	case "manifest":
+		if body := n.cfg.Library.Manifest(q.File); body != nil {
+			return answer{Status: statusOK}, body
+		}
+	case "chunk":
+		if body, err := n.cfg.Library.ReadChunk(q.File, q.I); err == nil {
+			return answer{Status: statusOK}, body
+		}
+	}
+	return answer{Status: statusNone}, nil
 }
 
 var (
@@ -187,6 +205,8 @@ var (
 type talk struct {
 	s     network.Stream
 	close func()
+	// until is the end of the patience with this peer, when there is one.
+	until time.Time
 }
 
 func (n *P2PNode) talkTo(ctx context.Context, id peer.ID) (_ *talk, err error) {
@@ -222,7 +242,11 @@ func (n *P2PNode) talkTo(ctx context.Context, id peer.ID) (_ *talk, err error) {
 
 // ask takes an answer of at most limit bytes after the frame.
 func (t *talk) ask(q question, limit int) (answer, []byte, error) {
-	_ = t.s.SetDeadline(time.Now().Add(pieceTime))
+	end := time.Now().Add(pieceTime)
+	if !t.until.IsZero() && t.until.Before(end) {
+		end = t.until
+	}
+	_ = t.s.SetDeadline(end)
 	var a answer
 	if err := writeFrame(t.s, q, nil); err != nil {
 		return a, nil, err
@@ -246,8 +270,19 @@ func (t *talk) ask(q question, limit int) (answer, []byte, error) {
 	return a, body, err
 }
 
+// askAgain waits a little for a busy peer.
+func (t *talk) askAgain(q question, limit int) (answer, []byte, error) {
+	for {
+		a, body, err := t.ask(q, limit)
+		if !errors.Is(err, errBusy) || time.Now().After(t.until) {
+			return a, body, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func (t *talk) manifest(file string) (*content.Manifest, error) {
-	_, raw, err := t.ask(question{Op: "manifest", File: file}, content.MaxManifest)
+	_, raw, err := t.askAgain(question{Op: "manifest", File: file}, content.MaxManifest)
 	if err != nil {
 		return nil, err
 	}

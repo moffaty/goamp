@@ -3,10 +3,13 @@ package node
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
 	"sync/atomic"
 
+	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	manet "github.com/multiformats/go-multiaddr/net"
 )
 
 // serving is the time in which peers get tracks. Its end stops what is being
@@ -44,20 +47,20 @@ func (s *serving) now() context.Context {
 	return s.ctx
 }
 
-// slots limits how many tracks are given at once: each one is in memory whole.
+// slots limits how much is given at once, together and to one asker.
 type slots struct {
 	mu        sync.Mutex
 	all, each int
-	taken     map[peer.ID]int
+	taken     map[string]int
 	total     int
 }
 
 func newSlots(all, each int) *slots {
-	return &slots{all: all, each: each, taken: map[peer.ID]int{}}
+	return &slots{all: all, each: each, taken: map[string]int{}}
 }
 
-// take gives nil when the node or this peer has enough already.
-func (s *slots) take(id peer.ID) (free func()) {
+// take gives nil when the node or this asker has enough already.
+func (s *slots) take(id string) (free func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.total >= s.all || s.taken[id] >= s.each {
@@ -73,6 +76,18 @@ func (s *slots) take(id peer.ID) (free func()) {
 			delete(s.taken, id)
 		}
 	}
+}
+
+// origin tells askers apart by address: a new number costs nothing.
+func origin(c network.Conn) string {
+	ip, err := manet.ToIP(c.RemoteMultiaddr())
+	if err != nil {
+		return string(c.RemotePeer())
+	}
+	if ip.To4() == nil {
+		ip = ip.Mask(net.CIDRMask(64, 128)) // a home has all of these
+	}
+	return ip.String()
 }
 
 var exchanges atomic.Uint64

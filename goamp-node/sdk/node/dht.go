@@ -96,7 +96,7 @@ func (n *P2PNode) FindProviders(ctx context.Context, trackID string) ([]peer.ID,
 	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
-	ch := n.kadDHT.FindProvidersAsync(tctx, c, 20)
+	ch := n.kadDHT.FindProvidersAsync(tctx, c, 2*maxPeers)
 	var providers []peer.ID
 	for info := range ch {
 		if n.internet {

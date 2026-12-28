@@ -2,6 +2,7 @@ package content
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,7 +111,7 @@ func (l *Library) Add(path string, m Manifest, keys []string) (string, error) {
 	defer l.mu.Unlock()
 	for other, e := range l.files {
 		if e.Path == path && other != id {
-			l.drop(other)
+			_ = l.drop(other)
 		}
 	}
 	e := &entry{Path: path, Modified: before.ModTime(), Manifest: raw, parsed: &m}
@@ -147,39 +148,61 @@ func same(i os.FileInfo, size int64, modified time.Time) bool {
 	return i.Size() == size && i.ModTime().Equal(modified)
 }
 
-// drop is called with mu held.
-func (l *Library) drop(id string) {
+// drop is called with mu held. An error means the file would be shared again
+// after a restart.
+func (l *Library) drop(id string) error {
 	if _, ok := l.files[id]; ok {
 		delete(l.files, id)
-		_ = os.Remove(l.name(id))
 		l.version++
 	}
+	err := os.Remove(l.name(id))
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	// Held by another program: an empty entry is skipped by Open.
+	if os.WriteFile(l.name(id), nil, 0o600) == nil {
+		return nil
+	}
+	return fmt.Errorf("forget the file: %w", err)
 }
 
 // Remove stops sharing a file. The file itself stays.
-func (l *Library) Remove(id string) {
+func (l *Library) Remove(id string) error {
+	if b, err := hex.DecodeString(id); err != nil || len(b) != sha256.Size {
+		return errors.New("not a number of a file")
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.drop(id)
+	return l.drop(id)
 }
 
 // get gives an entry whose file is still what was shared.
 func (l *Library) get(id string) *entry {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	e := l.files[id]
+	l.mu.Unlock()
 	if e == nil {
 		return nil
 	}
+	// Not under the lock: a disk that does not answer must not stop the others.
 	i, err := os.Stat(e.Path)
 	if err == nil && same(i, e.parsed.Size, e.Modified) {
 		return e
 	}
 	if err == nil || errors.Is(err, os.ErrNotExist) && exists(filepath.Dir(e.Path)) {
-		l.drop(id)
+		l.forget(id, e)
 	}
 	// Else the disk is away and may come back.
 	return nil
+}
+
+// forget drops an entry that is no longer true, unless there is a newer one.
+func (l *Library) forget(id string, e *entry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.files[id] == e {
+		_ = l.drop(id)
+	}
 }
 
 func exists(path string) bool {
@@ -225,8 +248,15 @@ func (l *Library) ReadChunk(id string, i int) ([]byte, error) {
 	}
 	defer f.Close()
 	data := make([]byte, n)
-	_, err = f.ReadAt(data, int64(i)*Chunk)
-	return data, err
+	if _, err := f.ReadAt(data, int64(i)*Chunk); err != nil {
+		return nil, err
+	}
+	// Whoever gets other bytes than were told takes us for a liar.
+	if !e.parsed.Right(i, data) {
+		l.forget(id, e)
+		return nil, os.ErrNotExist
+	}
+	return data, nil
 }
 
 // Hashes lists the hashes of all keys, for the table.

@@ -38,6 +38,7 @@ async fn send(base: &str, seed: bool, lan: bool) {
 async fn tell(base: &str, path: &str, body: serde_json::Value) {
     let sent = crate::http::CLIENT
         .post(format!("{base}/{path}"))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         // The next choice waits for this one.
         .timeout(std::time::Duration::from_secs(15))
         .json(&body)
@@ -84,6 +85,8 @@ mod tests {
                 )
                 .await
                 .unwrap();
+                let token = format!("x-goamp-token: {}", crate::node_addr::token());
+                assert!(text.to_lowercase().contains(&token), "{text}");
                 let line = text.lines().next().unwrap().to_string();
                 heard.push((line, text.lines().last().unwrap().to_string()));
             }

@@ -353,30 +353,39 @@ func TestSharingOffStopsWhatIsBeingGiven(t *testing.T) {
 	assert.Equal(t, "none", status, "as if it was never there")
 }
 
+// Another number on the same address is not another person.
 func TestAStrangerDoesNotTakeAllPlaces(t *testing.T) {
 	ctx := context.Background()
 	lib := shares(t, "youtube:big", make([]byte, 1<<20))
 	server := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
 	server.SetSharing(true)
-	guest := func() host.Host {
+	file := lib.ByKey("youtube:big")[0]
+	var streams []network.Stream
+	for range 5 {
 		h := newHost(t)
 		require.NoError(t, h.Connect(ctx, server.AddrInfo()))
-		return h
+		s, err := h.NewStream(ctx, server.ID(), node.TransferProtocolID)
+		require.NoError(t, err)
+		streams = append(streams, s)
 	}
-	var first network.Stream
-	for i := range 4 {
-		h := guest()
-		s, status := begin(t, h, server.ID(), lib)
-		assert.Equal(t, i < 3, status == "ok", "peer %d", i)
-		_, status = begin(t, h, server.ID(), lib)
-		assert.Equal(t, "busy", status, "one at a time for a peer")
-		if i == 0 {
-			first = s
-		}
+	got := make(chan string, len(streams))
+	for _, s := range streams {
+		require.NoError(t, node.Say(s, "chunk", file, 0))
 	}
-	_ = first.Reset()
-	h := guest()
-	require.Eventually(t, func() bool { _, st := begin(t, h, server.ID(), lib); return st == "ok" }, 10*time.Second, 100*time.Millisecond, "the place is free again")
+	for _, s := range streams {
+		go func() {
+			status, size, _ := node.Hear(s)
+			_, _ = io.CopyN(io.Discard, s, int64(size))
+			got <- status
+		}()
+	}
+	count := map[string]int{}
+	for range streams {
+		count[<-got]++
+	}
+	assert.Positive(t, count["busy"], "%v", count)
+	assert.GreaterOrEqual(t, count["ok"], 2, "%v", count)
+	require.Eventually(t, func() bool { return ask(t, streams[0], "chunk", file) == "ok" }, 10*time.Second, 100*time.Millisecond, "the place is free again")
 }
 
 func TestTheConnectionIsHeldWhileATrackGoes(t *testing.T) {

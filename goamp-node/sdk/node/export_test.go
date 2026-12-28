@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/goamp/sdk/sdk/content"
@@ -32,6 +33,7 @@ var (
 	KeptPort  = keptPort
 	Nearby    = nearby
 	Way       = way
+	TrackCID  = trackCID
 )
 
 // Take gets the first file under key from one peer, nil when it has none.
@@ -65,11 +67,13 @@ func (n *P2PNode) Take(ctx context.Context, id peer.ID, key string) ([]byte, err
 
 // Fetch downloads from the given peers.
 func (n *P2PNode) Fetch(ctx context.Context, m *content.Manifest, ids []peer.ID, path string, progress func(done, total int64), lied func(peer.ID)) error {
+	var half atomic.Pointer[P2PNode]
+	half.Store(n)
 	var from []source
 	for _, id := range ids {
-		from = append(from, source{n, id})
+		from = append(from, source{half: &half, id: id})
 	}
-	return fetch(ctx, m.ID(), m, from, path, progress, lied)
+	return fetch(ctx, m.ID(), m, from, path, progress, lied, nil)
 }
 
 // Say and Hear are the raw protocol, for peers that do not keep to it.

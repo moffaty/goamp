@@ -17,6 +17,9 @@ type Server struct {
 	plugins  *plugin.Loader
 	hub      *WSHub
 	jobs     jobs
+
+	// Token is asked from everybody. Empty in a node started by hand.
+	Token string
 }
 
 // New creates a Server. Call Start to begin accepting connections.
@@ -73,7 +76,11 @@ func (s *Server) Serve(l net.Listener) error {
 	// Wildcard for plugin proxy — must be last
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)
 
-	return http.Serve(l, LocalOnly(mux))
+	var all http.Handler = mux
+	if s.Token != "" {
+		all = withToken(s.Token, mux)
+	}
+	return http.Serve(l, LocalOnly(all))
 }
 
 // Hub returns the WebSocket hub so the Node can push events.

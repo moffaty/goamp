@@ -33,6 +33,29 @@ pub fn base() -> String {
     crate::net_base::resolve("GOAMP_NODE_BASE", &format!("http://127.0.0.1:{}", port()))
 }
 
+/// What the node asks from everybody but `/health`: other programs of this
+/// computer must not read and write files through it. New at every start.
+pub fn token() -> &'static str {
+    static TOKEN: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| uuid::Uuid::new_v4().simple().to_string());
+    &TOKEN
+}
+
+pub const TOKEN_HEADER: &str = "X-Goamp-Token";
+
+/// A request to the node, `path` begins with `/`.
+pub fn get(path: &str) -> reqwest::RequestBuilder {
+    crate::http::CLIENT
+        .get(format!("{}{path}", base()))
+        .header(TOKEN_HEADER, token())
+}
+
+pub fn post(path: &str) -> reqwest::RequestBuilder {
+    crate::http::CLIENT
+        .post(format!("{}{path}", base()))
+        .header(TOKEN_HEADER, token())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

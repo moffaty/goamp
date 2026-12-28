@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +29,7 @@ func (n *exchangeNode) Share(_ context.Context, f sdk.SharedFile) (string, error
 	n.shared = f
 	return "f1", nil
 }
-func (n *exchangeNode) Unshare(string) { n.shared = sdk.SharedFile{} }
+func (n *exchangeNode) Unshare(string) error { n.shared = sdk.SharedFile{}; return nil }
 func (n *exchangeNode) Lookup(_ context.Context, keys []string) (sdk.Found, error) {
 	n.keys = keys
 	if n.offline {
@@ -108,4 +109,25 @@ func TestTransferHandlers(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 	code, _ = ask(http.MethodPost, "/content/download", `{"file":"f1","path":"b.mp3"}`)
 	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func TestTheTokenIsAsked(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srv := api.New(&exchangeNode{}, nil, nil, nil)
+	srv.Token = "secret"
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = l.Close() })
+	for _, c := range []struct {
+		token string
+		want  int
+	}{{"", 403}, {"wrong", 403}, {"secret", 200}} {
+		r, err := http.NewRequest(http.MethodPost, "http://"+l.Addr().String()+"/content/lookup", strings.NewReader(`{"keys":["k"]}`))
+		require.NoError(t, err)
+		r.Header.Set(api.TokenHeader, c.token)
+		got, err := http.DefaultClient.Do(r)
+		require.NoError(t, err)
+		_ = got.Body.Close()
+		assert.Equal(t, c.want, got.StatusCode, c.token)
+	}
 }

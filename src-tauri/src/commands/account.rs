@@ -30,6 +30,7 @@ fn pick_quiz_positions() -> Vec<u8> {
 pub fn account_create(device_name: String, os: String) -> Result<CreateAccountResult, String> {
     let resp = http()
         .post(format!("{}/account/create", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({ "device_name": device_name, "os": os }))
         .send()
         .map_err(|e| format!("node request: {}", e))?;
@@ -111,6 +112,7 @@ pub fn account_recover(
 ) -> Result<RecoverAccountResult, String> {
     let resp = http()
         .post(format!("{}/account/recover", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "mnemonic": mnemonic,
             "device_name": device_name,
@@ -173,6 +175,7 @@ pub struct DevicesList {
 pub fn account_list_devices(account_pub: String, relay_url: String) -> Result<DevicesList, String> {
     let resp = http()
         .get(format!("{}/account/list-devices", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .query(&[("account_pub", &account_pub), ("relay_url", &relay_url)])
         .send()
         .map_err(|e| format!("node request: {}", e))?;
@@ -206,6 +209,7 @@ pub fn account_revoke_device(
     let a = acct::load_account(&account_pub).map_err(|e| format!("keychain: {}", e))?;
     let resp = http()
         .post(format!("{}/account/revoke", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "mnemonic": mnemonic,
             "sub_sk_b64": a.sub_sk_b64,
@@ -231,6 +235,7 @@ pub fn remote_put_session(
     let a = acct::load_account(&account_pub).map_err(|e| format!("keychain: {}", e))?;
     let resp = http()
         .post(format!("{}/session/put", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "account_pub": account_pub,
             "sub_sk_b64": a.sub_sk_b64,
@@ -250,6 +255,7 @@ pub fn remote_get_session(account_pub: String, relay_url: String) -> Result<Stri
     let a = acct::load_account(&account_pub).map_err(|e| format!("keychain: {}", e))?;
     let resp = http()
         .post(format!("{}/session/get", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "account_pub": account_pub,
             "sub_sk_b64": a.sub_sk_b64,
@@ -273,6 +279,7 @@ pub fn remote_send_command(
     let a = acct::load_account(&account_pub).map_err(|e| format!("keychain: {}", e))?;
     let resp = http()
         .post(format!("{}/commands/post", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "account_pub": account_pub,
             "sub_sk_b64": a.sub_sk_b64,
@@ -292,6 +299,7 @@ pub fn remote_pull_commands(account_pub: String, relay_url: String) -> Result<Ve
     let a = acct::load_account(&account_pub).map_err(|e| format!("keychain: {}", e))?;
     let resp = http()
         .post(format!("{}/commands/pull", crate::node_addr::base()))
+        .header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
         .json(&serde_json::json!({
             "account_pub": account_pub,
             "sub_sk_b64": a.sub_sk_b64,

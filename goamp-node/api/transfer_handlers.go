@@ -71,7 +71,10 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUnshare(w http.ResponseWriter, r *http.Request) {
 	if x, ok := s.exchange(w); ok {
-		x.Unshare(r.PathValue("file"))
+		if err := x.Unshare(r.PathValue("file")); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

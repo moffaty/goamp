@@ -52,7 +52,7 @@ func (n *P2PNode) registerContentProtocol() {
 			return
 		}
 		who := s.Conn().RemotePeer()
-		free := n.slots.take(who)
+		free := n.slots.take(string(who))
 		if free == nil {
 			_ = s.Reset() // busy is not the same as not held
 			return

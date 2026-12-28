@@ -52,12 +52,7 @@ fn run(app: AppHandle) {
             // HTTP sites, not this one. Don't "fix" this by routing it through
             // `node_addr` without also giving it its own override; don't
             // assume `node_addr`'s doc comment already covers it either.
-            match tokio_tungstenite::connect_async(format!(
-                "ws://127.0.0.1:{}/events",
-                crate::node_addr::port()
-            ))
-            .await
-            {
+            match tokio_tungstenite::connect_async(events_request()).await {
                 Ok((mut ws, _)) => {
                     eprintln!("[node_client] WS connected to node");
                     // The node starts closed; tell it what the user chose.
@@ -83,6 +78,12 @@ fn run(app: AppHandle) {
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
+}
+
+fn events_request() -> tokio_tungstenite::tungstenite::ClientRequestBuilder {
+    let uri = format!("ws://127.0.0.1:{}/events", crate::node_addr::port());
+    tokio_tungstenite::tungstenite::ClientRequestBuilder::new(uri.parse().expect("a plain address"))
+        .with_header(crate::node_addr::TOKEN_HEADER, crate::node_addr::token())
 }
 
 async fn handle_ws_message(app: &AppHandle, text: &str) {

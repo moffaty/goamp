@@ -37,6 +37,9 @@ func main() {
 	)
 	withParent := flag.Bool("with-parent", false, "stop when stdin closes: the app that started the node is gone")
 	flag.Parse()
+	// Not an argument: those are seen by every program.
+	token := os.Getenv("GOAMP_NODE_TOKEN")
+	_ = os.Unsetenv("GOAMP_NODE_TOKEN")
 
 	// 1. Load config — default location follows OS conventions (see config.DefaultDataDir).
 	cfgPath := *configPath
@@ -117,6 +120,7 @@ func main() {
 	// POST /network and /content/sharing.
 	// 8. Build HTTP server
 	srv = api.New(n, cat, prof, loader)
+	srv.Token = token
 
 	defer n.Stop()
 

@@ -85,7 +85,7 @@ type Found struct {
 // Exchange passes described files between peers.
 type Exchange interface {
 	Share(ctx context.Context, f SharedFile) (file string, err error)
-	Unshare(file string)
+	Unshare(file string) error
 	Lookup(ctx context.Context, keys []string) (Found, error)
 	Download(ctx context.Context, file, path string, progress func(done, total int64)) error
 }

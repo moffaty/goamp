@@ -497,8 +497,7 @@ fn content_id(source: &str, native: &str) -> String {
 /// archive + announce to the DHT). Failures are ignored — seeding is optional.
 async fn node_provide(track_id: String, path: String) {
     let body = serde_json::json!({ "track_id": track_id, "path": path });
-    let _ = crate::http::CLIENT
-        .post(format!("{}/content/provide", crate::node_addr::base()))
+    let _ = crate::node_addr::post("/content/provide")
         .json(&body)
         .send()
         .await;
@@ -564,8 +563,7 @@ async fn node_fetch<R: tauri::Runtime>(
     if !seed_enabled(app) {
         return None;
     }
-    let resp = crate::http::CLIENT
-        .get(format!("{}/content", crate::node_addr::base()))
+    let resp = crate::node_addr::get("/content")
         .query(&[("id", cid)])
         .timeout(std::time::Duration::from_secs(4))
         .send()
@@ -590,7 +588,7 @@ async fn peer_audio_format(file: &std::path::Path) -> Option<String> {
     match crate::audio_check::check(file, None).await {
         Ok(c) => Some(c.format),
         Err(e) => {
-            eprintln!("[goamp] a peer sent a wrong file: {e}");
+            eprintln!("[goamp] from a peer: {e}");
             None
         }
     }
@@ -741,7 +739,9 @@ fn output_template(base: &std::path::Path) -> String {
 }
 
 /// Formats a cached track may be in, in the order they are looked for.
-const CACHED_EXTS: [&str; 8] = ["opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "mp4"];
+pub(crate) const CACHED_EXTS: [&str; 9] = [
+    "opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "flac", "mp4",
+];
 
 fn find_cached_file(base: &std::path::Path) -> Option<String> {
     CACHED_EXTS

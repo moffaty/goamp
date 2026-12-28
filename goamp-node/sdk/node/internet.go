@@ -52,8 +52,9 @@ const (
 // pieces: the older protocol of the local network knows no such thing. Tastes and the
 // catalog stay in the local network.
 func NewInternet(cfg Config) (*P2PNode, error) {
-	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1), slots: newSlots(3, 1),
-		upload: pace{speed: uploadSpeed}}
+	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1),
+		pieces: newSlots(8, 2), asks: newSlots(8, 2),
+		upload: pace{speed: uploadSpeed * 7 / 8}, answers: pace{speed: uploadSpeed / 8}}
 	build := func(listen []string) error {
 		cm, err := connmgr.NewConnManager(32, 64)
 		if err != nil {

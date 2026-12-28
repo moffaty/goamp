@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/goamp/sdk/sdk/archive"
 	"github.com/goamp/sdk/sdk/content"
 	"github.com/goamp/sdk/sdk/node"
+	dht "github.com/libp2p/go-libp2p-kad-dht"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/stretchr/testify/assert"
@@ -79,7 +82,13 @@ func TestShareLookupDownload(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, again, "what was got is not given away without a choice")
 
-	from.Unshare(file)
+	// The network goes off and on: what was found can still be got.
+	require.NoError(t, to.SetNetwork(sdk.Network{}))
+	require.ErrorIs(t, to.Download(ctx, file, dst+"2", nil), node.ErrOffline)
+	require.NoError(t, to.SetNetwork(sdk.Network{Internet: true}))
+	require.NoError(t, to.Download(ctx, file, dst+"2", nil))
+
+	require.NoError(t, from.Unshare(file))
 	got, err = to.Lookup(ctx, []string{"youtube:rare"})
 	require.NoError(t, err)
 	assert.Empty(t, got.Offers)
@@ -238,4 +247,102 @@ func TestAnOlderVersionIsNotUnreachable(t *testing.T) {
 	got, err := to.Lookup(ctx, []string{"youtube:old"})
 	require.NoError(t, err)
 	assert.Equal(t, sdk.Found{Offers: []sdk.Offer{}}, got)
+}
+
+// Busy peers must not keep a free one waiting.
+func TestABusyPeerLetsOthersIn(t *testing.T) {
+	to := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}}))
+	sound := noise(t, 4*content.Chunk)
+	m := described(t, sound)
+	var ids []peer.ID
+	for range 5 {
+		ids = append(ids, peerOf(t, to, m, sound, func(s network.Stream, _ int, _ []byte) error {
+			return node.SayAnswer(s, node.Answer{Status: "busy"}, nil)
+		}))
+	}
+	ids = append(ids, peerOf(t, to, m, sound, honest))
+	began := time.Now()
+	require.NoError(t, to.Fetch(context.Background(), m, ids, filepath.Join(t.TempDir(), "x.mp3"), nil, nil))
+	assert.Less(t, time.Since(began), 5*time.Second)
+}
+
+func ask(t *testing.T, s network.Stream, op, what string) string {
+	t.Helper()
+	require.NoError(t, node.Say(s, op, what, 0))
+	status, size, err := node.Hear(s)
+	require.NoError(t, err)
+	_, err = io.CopyN(io.Discard, s, int64(size))
+	require.NoError(t, err)
+	return status
+}
+
+// Those who hold streams or ask for nothing leave the places to others, and a
+// slow line has time to take a piece before it asks for the next.
+func TestStreamsKeepNobodyOut(t *testing.T) {
+	ctx := context.Background()
+	sound := noise(t, 100)
+	lib := shares(t, "youtube:x", sound)
+	file := lib.ByKey("youtube:x")[0]
+	from := newOnline(t, node.AnyAddr(node.Config{Entry: []peer.AddrInfo{}, Library: lib}))
+	from.SetSharing(true)
+	open := func() network.Stream {
+		h := newHost(t)
+		require.NoError(t, h.Connect(ctx, from.AddrInfo()))
+		s, err := h.NewStream(ctx, from.ID(), node.TransferProtocolID)
+		require.NoError(t, err)
+		return s
+	}
+	slow := open()
+	assert.Equal(t, "ok", ask(t, slow, "chunk", file))
+	for i := range 12 {
+		s := open()
+		assert.Equal(t, "none", ask(t, s, "chunk", "nothing"), i)
+		assert.Equal(t, "ok", ask(t, s, "chunk", file), i)
+	}
+	time.Sleep(11 * time.Second)
+	assert.Equal(t, "ok", ask(t, slow, "chunk", file))
+}
+
+// Many who never answer do not hide the one who does.
+func TestSilentPeersDoNotHideOthers(t *testing.T) {
+	ctx := context.Background()
+	entry := newEntry(t)
+	id, err := node.TrackCID("youtube:rare")
+	require.NoError(t, err)
+	for range 12 {
+		h := newHost(t)
+		h.SetStreamHandler(node.TransferProtocolID, func(s network.Stream) { _, _ = io.Copy(io.Discard, s) })
+		require.NoError(t, h.Connect(ctx, info(entry)))
+		d, err := dht.New(ctx, h, dht.Mode(dht.ModeClient))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = d.Close() })
+		require.Eventually(t, func() bool { return d.Provide(ctx, id, true) == nil }, 10*time.Second, 100*time.Millisecond)
+	}
+	from := newBoth(t, []peer.AddrInfo{info(entry)}, shares(t, "youtube:rare", []byte("sound")))
+	from.SetInternetSharing(true)
+	require.NoError(t, from.SetNetwork(sdk.Network{Internet: true}))
+	to := newBoth(t, []peer.AddrInfo{info(entry)}, nil)
+	require.NoError(t, to.SetNetwork(sdk.Network{Internet: true}))
+	require.Eventually(t, func() bool {
+		began := time.Now()
+		got, err := to.Lookup(ctx, []string{"youtube:rare"})
+		require.NoError(t, err)
+		require.Less(t, time.Since(began), 35*time.Second)
+		return len(got.Offers) == 1 && got.Unreachable == 12
+	}, 90*time.Second, time.Second)
+}
+
+// Two computers that come into the network together find each other every time.
+func TestNeighboursMeet(t *testing.T) {
+	for i := range 4 {
+		a, b := newBoth(t, []peer.AddrInfo{}, nil), newBoth(t, []peer.AddrInfo{}, nil)
+		require.NoError(t, a.SetNetwork(sdk.Network{LAN: true}))
+		require.NoError(t, b.SetNetwork(sdk.Network{LAN: true}))
+		met := func(s *node.Switch, id peer.ID) bool {
+			return slices.ContainsFunc(s.Peers(), func(p peer.AddrInfo) bool { return p.ID == id })
+		}
+		require.Eventually(t, func() bool { return met(a, b.ID()) && met(b, a.ID()) }, 15*time.Second, 50*time.Millisecond, "pair %d", i)
+		require.NoError(t, a.Stop())
+		require.NoError(t, b.Stop())
+	}
 }

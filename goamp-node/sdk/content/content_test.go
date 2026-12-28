@@ -61,7 +61,7 @@ func TestTheListSurvivesARestart(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, strings.Repeat("0", 64)+".json"), []byte("{"), 0o600))
 	l := content.Open(dir)
 	assert.Equal(t, []string{id}, l.ByKey("youtube:x"))
-	l.Remove(id)
+	require.NoError(t, l.Remove(id))
 	assert.Empty(t, content.Open(dir).ByKey("youtube:x"))
 	assert.FileExists(t, path)
 }
@@ -138,4 +138,31 @@ func TestALyingDescriptionIsRefused(t *testing.T) {
 		_, err := content.Parse(m.Bytes(), m.ID())
 		assert.Error(t, err, name)
 	}
+}
+
+// The size and the time are the same, the sound is not.
+func TestOtherBytesAreNotGiven(t *testing.T) {
+	path := write(t, 100)
+	l := content.Open(t.TempDir())
+	id, err := l.Add(path, about, []string{"youtube:x"})
+	require.NoError(t, err)
+	i, err := os.Stat(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, make([]byte, 100), 0o600))
+	require.NoError(t, os.Chtimes(path, i.ModTime(), i.ModTime()))
+	_, err = l.ReadChunk(id, 0)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.Empty(t, l.ByKey("youtube:x"))
+}
+
+func TestAnEntryThatCannotBeDeletedIsForgotten(t *testing.T) {
+	dir := t.TempDir()
+	l := content.Open(dir)
+	id, err := l.Add(write(t, 100), about, []string{"youtube:x"})
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	require.NoError(t, l.Remove(id))
+	assert.Empty(t, content.Open(dir).ByKey("youtube:x"))
+	assert.Error(t, l.Remove("../../a"))
 }
