@@ -497,8 +497,7 @@ fn content_id(source: &str, native: &str) -> String {
 /// archive + announce to the DHT). Failures are ignored — seeding is optional.
 async fn node_provide(track_id: String, path: String) {
     let body = serde_json::json!({ "track_id": track_id, "path": path });
-    let _ = crate::http::CLIENT
-        .post(format!("{}/content/provide", crate::node_addr::base()))
+    let _ = crate::node_addr::post("/content/provide")
         .json(&body)
         .send()
         .await;
@@ -564,8 +563,7 @@ async fn node_fetch<R: tauri::Runtime>(
     if !seed_enabled(app) {
         return None;
     }
-    let resp = crate::http::CLIENT
-        .get(format!("{}/content", crate::node_addr::base()))
+    let resp = crate::node_addr::get("/content")
         .query(&[("id", cid)])
         .timeout(std::time::Duration::from_secs(4))
         .send()
@@ -575,38 +573,31 @@ async fn node_fetch<R: tauri::Runtime>(
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
-    let ext = audio_ext(&bytes)?;
     let work = WorkDir::new(dest_base.parent()?).ok()?;
-    let file = work.0.join(format!("track.{ext}"));
+    let file = work.0.join("track");
     fs::write(&file, &bytes).ok()?;
-    publish(&file, dest_base).ok()
+    let format = peer_audio_format(&file).await?;
+    let named = work.0.join(format!("track.{format}"));
+    fs::rename(&file, &named).ok()?;
+    publish(&named, dest_base).ok()
 }
 
 /// The format of what a peer sent, or None when it is not music at all.
-fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
-    use lofty::file::{AudioFile, FileType};
-    // WebM, which lofty does not read, is what YouTube mostly gives.
-    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        return Some("webm");
+#[cfg(desktop)]
+async fn peer_audio_format(file: &std::path::Path) -> Option<String> {
+    match crate::audio_check::check(file, None).await {
+        Ok(c) => Some(c.format),
+        Err(e) => {
+            eprintln!("[goamp] from a peer: {e}");
+            None
+        }
     }
-    let file = lofty::probe::Probe::new(std::io::Cursor::new(bytes))
-        .guess_file_type()
-        .ok()?
-        .read()
-        .ok()?;
-    if file.properties().duration().is_zero() {
-        return None;
-    }
-    use lofty::file::TaggedFileExt;
-    match file.file_type() {
-        FileType::Mpeg => Some("mp3"),
-        FileType::Mp4 => Some("m4a"),
-        FileType::Opus => Some("opus"),
-        FileType::Vorbis => Some("ogg"),
-        FileType::Wav => Some("wav"),
-        FileType::Aac => Some("aac"),
-        _ => None,
-    }
+}
+
+/// A phone has no P2P node.
+#[cfg(not(desktop))]
+async fn peer_audio_format(_file: &std::path::Path) -> Option<String> {
+    None
 }
 
 /// Where `download_track` saves files: the OS Downloads folder on desktop;
@@ -748,7 +739,9 @@ fn output_template(base: &std::path::Path) -> String {
 }
 
 /// Formats a cached track may be in, in the order they are looked for.
-const CACHED_EXTS: [&str; 8] = ["opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "mp4"];
+pub(crate) const CACHED_EXTS: [&str; 9] = [
+    "opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "flac", "mp4",
+];
 
 fn find_cached_file(base: &std::path::Path) -> Option<String> {
     CACHED_EXTS
@@ -1220,14 +1213,6 @@ mod tests {
             parse_entry(good, "youtube").unwrap().thumbnail,
             "https://i.example/a.jpg"
         );
-    }
-
-    #[test]
-    fn a_peer_must_send_music() {
-        let mp3 = include_bytes!("../../../e2e/fixtures/tone.mp3");
-        assert_eq!(audio_ext(mp3), Some("mp3"));
-        assert_eq!(audio_ext(b"<html>not music</html>"), None);
-        assert_eq!(audio_ext(b""), None);
     }
 
     #[test]

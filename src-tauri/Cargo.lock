@@ -1710,6 +1710,7 @@ dependencies = [
  "futures-util",
  "gethostname",
  "keyring",
+ "libc",
  "lofty",
  "mdns-sd",
  "once_cell",

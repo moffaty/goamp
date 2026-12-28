@@ -2,8 +2,10 @@ package node
 
 import (
 	"context"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/goamp/sdk/sdk"
 	"github.com/libp2p/go-libp2p"
@@ -14,6 +16,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	libp2pprotocol "github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 )
 
 // P2PNode is the Plan 2 libp2p-backed node implementation.
@@ -28,7 +31,10 @@ type P2PNode struct {
 	cancel   context.CancelFunc
 	stopOnce sync.Once
 	serving  serving
-	slots    *slots
+	// slots are for whole tracks of the old protocol, pieces and asks for the
+	// new one, where descriptions have a part of the line for themselves.
+	slots, pieces, asks *slots
+	upload, answers     pace
 	// internet: this half meets strangers (internet.go), not the local network.
 	internet bool
 	// table is kadDHT for those who may ask before it is there.
@@ -50,7 +56,8 @@ func New(ctx context.Context, cfg Config) (*P2PNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1), slots: newSlots(8, 4)}
+	n := &P2PNode{cfg: cfg, host: h, shared: make(chan struct{}, 1), slots: newSlots(8, 4),
+		pieces: newSlots(8, 4), asks: newSlots(16, 8)}
 	n.serving.set(true)
 	return n, nil
 }
@@ -68,7 +75,7 @@ func (n *P2PNode) Start(ctx context.Context) error {
 	}
 
 	// mDNS for local peer discovery.
-	n.mdns = mdns.NewMdnsService(n.host, "goamp._tcp", &mdnsNotifee{h: n.host})
+	n.mdns = mdns.NewMdnsService(n.host, "goamp._tcp", &mdnsNotifee{ctx: ctx, h: n.host})
 	if err := n.mdns.Start(); err != nil {
 		cancel()
 		return err
@@ -95,6 +102,13 @@ func (n *P2PNode) Start(ctx context.Context) error {
 	if n.cfg.Archive != nil {
 		n.registerContentProtocol()
 		go n.announceLoop(ctx)
+	}
+
+	if n.cfg.Library != nil {
+		n.registerTransferProtocol()
+		if n.cfg.Archive == nil {
+			go n.announceLoop(ctx)
+		}
 	}
 
 	// Emit peer lifecycle events.
@@ -200,8 +214,24 @@ func (n *P2PNode) Emit(event sdk.Event) {
 }
 
 // mdnsNotifee connects to peers discovered via mDNS.
-type mdnsNotifee struct{ h host.Host }
+type mdnsNotifee struct {
+	ctx context.Context
+	h   host.Host
+}
 
+// HandlePeerFound is told of a neighbour once. Both find each other at the same
+// moment, and two calls that meet halfway break each other, so it tries again.
 func (m *mdnsNotifee) HandlePeerFound(p peer.AddrInfo) {
-	_ = m.h.Connect(context.Background(), p)
+	go func() {
+		for i := range 6 {
+			if m.h.Connect(m.ctx, p) == nil || m.ctx.Err() != nil {
+				return
+			}
+			if s, ok := m.h.Network().(*swarm.Swarm); ok {
+				s.Backoff().Clear(p.ID) // else the next calls are not even made
+			}
+			// By chance, or they would meet again.
+			pause(m.ctx, time.Duration(i+1)*(200*time.Millisecond+rand.N(time.Second)))
+		}
+	}()
 }

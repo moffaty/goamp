@@ -105,7 +105,8 @@ fn launch(app: &AppHandle, failures: u32) -> Result<(), String> {
             "--with-parent",
             &api_port_arg,
             &data_dir_arg,
-        ]);
+        ])
+        .env("GOAMP_NODE_TOKEN", crate::node_addr::token());
 
     let (mut rx, child) = sidecar
         .spawn()

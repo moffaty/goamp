@@ -56,8 +56,7 @@ pub fn get_cached_recommendations(conn: &Connection, limit: usize) -> Vec<RecEnt
 
 /// POST the local taste profile to the goamp-node sidecar for GossipSub broadcast.
 pub async fn sync_to_node(profile: &TasteProfile) -> Result<(), String> {
-    let resp = crate::http::CLIENT
-        .post(format!("{}/profiles/sync", crate::node_addr::base()))
+    let resp = crate::node_addr::post("/profiles/sync")
         .json(profile)
         .header("User-Agent", "GOAMP/1.0")
         .send()
@@ -91,11 +90,7 @@ struct PeersResponse {
 /// Fetch peer taste profiles from the goamp-node sidecar.
 /// Returns (profile_hash, profile_data_json) ready to insert into Tauri SQLite.
 pub async fn fetch_peer_profiles() -> Result<Vec<(String, String)>, String> {
-    let resp = crate::http::CLIENT
-        .get(format!(
-            "{}/profiles/peers?limit=100",
-            crate::node_addr::base()
-        ))
+    let resp = crate::node_addr::get("/profiles/peers?limit=100")
         .send()
         .await
         .map_err(|e| format!("fetch peers failed: {e}"))?;

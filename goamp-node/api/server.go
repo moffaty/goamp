@@ -16,6 +16,10 @@ type Server struct {
 	profiles sdk.ProfileAggregator
 	plugins  *plugin.Loader
 	hub      *WSHub
+	jobs     jobs
+
+	// Token is asked from everybody. Empty in a node started by hand.
+	Token string
 }
 
 // New creates a Server. Call Start to begin accepting connections.
@@ -53,6 +57,7 @@ func (s *Server) Serve(l net.Listener) error {
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
+	s.registerTransferRoutes(mux)
 
 	// WebSocket events
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
@@ -71,7 +76,11 @@ func (s *Server) Serve(l net.Listener) error {
 	// Wildcard for plugin proxy — must be last
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)
 
-	return http.Serve(l, LocalOnly(mux))
+	var all http.Handler = mux
+	if s.Token != "" {
+		all = withToken(s.Token, mux)
+	}
+	return http.Serve(l, LocalOnly(all))
 }
 
 // Hub returns the WebSocket hub so the Node can push events.
@@ -96,6 +105,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("POST /content/sharing", s.handleContentSharing)
 	mux.HandleFunc("POST /network", s.handleNetwork)
 	mux.HandleFunc("GET /content", s.handleContentGet)
+	s.registerTransferRoutes(mux)
 	mux.HandleFunc("GET /events", s.hub.ServeWS)
 	mux.HandleFunc("GET /plugins", s.handlePluginList)
 	mux.HandleFunc("/plugins/", s.handlePluginProxy)

@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -12,7 +11,8 @@ import (
 )
 
 // ContentProtocolID is the libp2p stream protocol that transfers a track's raw
-// audio bytes between peers. Wire format: the client writes the track id then
+// audio bytes in the local network, also with older versions; strangers get
+// checked pieces (transfer_protocol.go). Wire format: the client writes the track id then
 // CloseWrite; the server replies with the audio bytes (empty = not held).
 const ContentProtocolID = "/goamp/content/1.0"
 
@@ -52,7 +52,7 @@ func (n *P2PNode) registerContentProtocol() {
 			return
 		}
 		who := s.Conn().RemotePeer()
-		free := n.slots.take(who)
+		free := n.slots.take(string(who))
 		if free == nil {
 			_ = s.Reset() // busy is not the same as not held
 			return
@@ -69,28 +69,13 @@ func (n *P2PNode) registerContentProtocol() {
 
 // FetchContent requests a track's bytes from peerID over the content protocol.
 // Returns an empty slice (no error) when the peer does not hold the track.
-func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID string) (_ []byte, err error) {
-	release := n.hold(peerID)
-	defer func() {
-		release()
-		if errors.Is(err, ErrRelayOnly) {
-			n.letGo(peerID)
-		}
-	}()
-	if n.internet {
-		if err := n.direct(ctx, peerID); err != nil {
-			return nil, fmt.Errorf("reach the peer: %w", err)
-		}
-	}
+func (n *P2PNode) FetchContent(ctx context.Context, peerID peer.ID, trackID string) ([]byte, error) {
+	defer n.hold(peerID)()
 	s, err := n.host.NewStream(ctx, peerID, ContentProtocolID)
 	if err != nil {
 		return nil, fmt.Errorf("open content stream: %w", err)
 	}
 	defer s.Close()
-	if relayed(s.Conn().RemoteMultiaddr()) {
-		_ = s.Reset()
-		return nil, ErrRelayOnly // the direct way was lost meanwhile
-	}
 	defer limitStream(ctx, s)()
 
 	if _, err := s.Write([]byte(trackID)); err != nil {

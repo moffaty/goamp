@@ -7,6 +7,8 @@ mod aggregator;
 mod android;
 mod asset_protocol;
 mod audio_cache;
+#[cfg(desktop)]
+pub mod audio_check;
 mod audio_protocol;
 mod audius;
 mod charts;
