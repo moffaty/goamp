@@ -36,7 +36,10 @@ pub fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 fn open(path: &Path) -> Result<Connection, rusqlite::Error> {
     let conn = Connection::open(path)?;
-    migrate(&conn)?;
+    // In one go: a slow disk needs seconds to save each table by itself.
+    let tx = conn.unchecked_transaction()?;
+    migrate(&tx)?;
+    tx.commit()?;
     Ok(conn)
 }
 
