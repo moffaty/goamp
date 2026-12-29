@@ -254,6 +254,8 @@ async fn exec_ytdlp<R: tauri::Runtime>(
 
     let output = new_command(&ytdlp)
         .args(args)
+        // Another source was faster: nobody waits for this one.
+        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| format!("Failed to run yt-dlp ({}): {}", ytdlp.display(), e))?;
@@ -444,7 +446,7 @@ pub async fn import_playlist<R: tauri::Runtime>(
 }
 
 /// Build a filesystem-safe `Artist - Title` stem. Pure — unit-testable.
-fn sanitize_filename(artist: &str, title: &str) -> String {
+pub(crate) fn sanitize_filename(artist: &str, title: &str) -> String {
     let a = artist.trim();
     let t = title.trim();
     let stem = match (a.is_empty(), t.is_empty()) {
@@ -484,120 +486,49 @@ fn sanitize_filename(artist: &str, title: &str) -> String {
     }
 }
 
-// --- P2P content seeding wiring (talks to the local goamp-node) ---
-
-/// Stable, cross-peer content id. Both the seeder (on download) and the fetcher
-/// (on play) compute the same string for the same track:
+/// Stable, cross-peer content id: whoever shares a track and whoever looks for
+/// it compute the same string:
 /// `youtube:<videoId>` / `soundcloud:<webpageUrl>`.
 fn content_id(source: &str, native: &str) -> String {
     format!("{}:{}", source, native)
 }
 
-/// Best-effort: ask the local node to seed `path` under `track_id` (store in the
-/// archive + announce to the DHT). Failures are ignored — seeding is optional.
-async fn node_provide(track_id: String, path: String) {
-    let body = serde_json::json!({ "track_id": track_id, "path": path });
-    let _ = crate::node_addr::post("/content/provide")
-        .json(&body)
-        .send()
-        .await;
-}
-
-/// Setting that gates P2P seeding of downloaded tracks. OFF unless "1".
-const SEED_ENABLED_SETTING: &str = "p2p_seed_enabled";
-
-/// Default OFF: only an explicit "1" enables seeding.
-fn parse_seed_enabled(v: Option<String>) -> bool {
-    matches!(v.as_deref(), Some("1"))
-}
-
-pub(crate) fn seed_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    seeding(&app.state::<Db>())
-}
-
-pub(crate) fn seeding(db: &Db) -> bool {
-    parse_seed_enabled(db.get_setting(SEED_ENABLED_SETTING))
-}
-
-/// Fire-and-forget seed so the download command returns immediately. No-op when
-/// the user hasn't opted into seeding (default) or when there's no content id.
-fn spawn_provide<R: tauri::Runtime>(app: &tauri::AppHandle<R>, track_id: String, path: String) {
-    if track_id.is_empty() || !seed_enabled(app) {
-        return;
+/// The sound from its own site, or from the network when that is chosen
+/// (Settings → Data) and gives it first. The path, and whether it is a file
+/// from the network.
+pub(crate) async fn first_sound(
+    site: impl std::future::Future<Output = Result<String, String>>,
+    network: impl std::future::Future<Output = Option<String>>,
+) -> Result<(String, bool), String> {
+    tokio::pin!(site, network);
+    tokio::select! {
+        // What is known already needs nobody else.
+        biased;
+        s = &mut site => match s {
+            Ok(s) => Ok((s, false)),
+            Err(e) => network.await.map(|p| (p, true)).ok_or(e),
+        },
+        n = &mut network => match n {
+            Some(p) => Ok((p, true)),
+            None => site.await.map(|s| (s, false)),
+        },
     }
-    tauri::async_runtime::spawn(node_provide(track_id, path));
 }
 
-/// Enable/disable P2P seeding of downloaded tracks (persisted).
-#[tauri::command]
-pub async fn set_seed_enabled<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    enabled: bool,
-) -> Result<(), String> {
-    app.state::<Db>()
-        .set_setting(SEED_ENABLED_SETTING, if enabled { "1" } else { "0" });
-    crate::p2p_consent::push(&app).await;
-    Ok(())
-}
-
-/// Whether P2P seeding of downloaded tracks is currently enabled.
-///
-/// Runtime-generic so the verification gate can invoke it for real against
-/// `tauri::test::MockRuntime` — same minimal, behaviour-preserving pattern
-/// already used for `get_top_tracks_cmd`, `build_profile`, and friends;
-/// production still infers `Wry` at the call site.
-#[tauri::command]
-pub fn get_seed_enabled<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
-    let db = app.state::<Db>();
-    Ok(parse_seed_enabled(db.get_setting(SEED_ENABLED_SETTING)))
-}
-
-/// Best-effort peer fetch: if a peer serves `cid`, put the file into the cache
-/// and return its path; else None. Only for those who share: the lookup tells
-/// peers what is played. A short timeout keeps playback from ever stalling.
-async fn node_fetch<R: tauri::Runtime>(
+/// Asks the network for a track that is played. A phone has no P2P node.
+pub(crate) async fn from_network<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    cid: &str,
-    dest_base: &std::path::Path,
+    source: &str,
+    native: &str,
+    base: &std::path::Path,
 ) -> Option<String> {
-    if !seed_enabled(app) {
-        return None;
+    #[cfg(desktop)]
+    return crate::p2p_search::for_playing(app, &content_id(source, native), base).await;
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, source, native, base);
+        None
     }
-    let resp = crate::node_addr::get("/content")
-        .query(&[("id", cid)])
-        .timeout(std::time::Duration::from_secs(4))
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let bytes = resp.bytes().await.ok()?;
-    let work = WorkDir::new(dest_base.parent()?).ok()?;
-    let file = work.0.join("track");
-    fs::write(&file, &bytes).ok()?;
-    let format = peer_audio_format(&file).await?;
-    let named = work.0.join(format!("track.{format}"));
-    fs::rename(&file, &named).ok()?;
-    publish(&named, dest_base).ok()
-}
-
-/// The format of what a peer sent, or None when it is not music at all.
-#[cfg(desktop)]
-async fn peer_audio_format(file: &std::path::Path) -> Option<String> {
-    match crate::audio_check::check(file, None).await {
-        Ok(c) => Some(c.format),
-        Err(e) => {
-            eprintln!("[goamp] from a peer: {e}");
-            None
-        }
-    }
-}
-
-/// A phone has no P2P node.
-#[cfg(not(desktop))]
-async fn peer_audio_format(_file: &std::path::Path) -> Option<String> {
-    None
 }
 
 /// Where `download_track` saves files: the OS Downloads folder on desktop;
@@ -613,7 +544,7 @@ pub(crate) fn downloads_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Pat
 
 /// Download a track's audio to the OS Downloads folder as `Artist - Title.ext`.
 /// `url` is any yt-dlp page URL, or a bare YouTube video id. `track_id` is the
-/// P2P content id to seed under (empty = don't seed). Returns the saved path.
+/// P2P content id others find it under, when it is shared. Returns the saved path.
 #[tauri::command]
 pub async fn download_track<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -622,6 +553,7 @@ pub async fn download_track<R: tauri::Runtime>(
     artist: String,
     track_id: Option<String>,
 ) -> Result<String, String> {
+    let key = track_id.unwrap_or_default();
     let page_url = if url.contains("://") {
         url
     } else {
@@ -659,7 +591,7 @@ pub async fn download_track<R: tauri::Runtime>(
     // instead of downloading a second time. Only fall back when nothing landed.
     if let Some(path) = find_cached_file(&base) {
         sweep_sidecar_images(&base);
-        spawn_provide(&app, track_id.clone().unwrap_or_default(), path.clone());
+        crate::p2p_shared::downloaded(&app, &path, &artist, &title, &key);
         return Ok(path);
     }
 
@@ -685,7 +617,7 @@ pub async fn download_track<R: tauri::Runtime>(
     sweep_sidecar_images(&base);
     let path =
         find_cached_file(&base).ok_or_else(|| "file not found after download".to_string())?;
-    spawn_provide(&app, track_id.unwrap_or_default(), path.clone());
+    crate::p2p_shared::downloaded(&app, &path, &artist, &title, &key);
     Ok(path)
 }
 
@@ -709,11 +641,12 @@ pub async fn extract_audio_url<R: tauri::Runtime>(
         crate::audio_cache::used_now(&path);
         return Ok(path);
     }
-    // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&app, &content_id("soundcloud", &url), &base).await {
-        return Ok(p);
-    }
-    download_to_cache(&app, url, &base, &[]).await
+    first_sound(
+        download_to_cache(&app, url.clone(), &base, &[]),
+        from_network(&app, "soundcloud", &url, &base),
+    )
+    .await
+    .map(|s| s.0)
 }
 
 pub(crate) fn fnv_hash(input: &str) -> u64 {
@@ -759,7 +692,10 @@ pub fn cached_audio_path(app: &tauri::AppHandle, video_id: &str) -> Option<Strin
 
 /// Puts a finished file into the cache in one step: the player looks there at
 /// any moment and must never find half a file.
-fn publish(finished: &std::path::Path, base: &std::path::Path) -> Result<String, String> {
+pub(crate) fn publish(
+    finished: &std::path::Path,
+    base: &std::path::Path,
+) -> Result<String, String> {
     if let Some(path) = find_cached_file(base) {
         return Ok(path); // another download of the same track was faster
     }
@@ -773,10 +709,10 @@ fn publish(finished: &std::path::Path, base: &std::path::Path) -> Result<String,
 }
 
 /// A folder of its own for one download, removed with everything in it.
-struct WorkDir(PathBuf);
+pub(crate) struct WorkDir(pub(crate) PathBuf);
 
 impl WorkDir {
-    fn new(cache: &std::path::Path) -> Result<Self, String> {
+    pub(crate) fn new(cache: &std::path::Path) -> Result<Self, String> {
         let dir = cache
             .join("unfinished")
             .join(uuid::Uuid::new_v4().to_string());
@@ -828,16 +764,26 @@ pub async fn extract_audio<R: tauri::Runtime>(
     video_id: String,
 ) -> Result<String, String> {
     let base = cache_dir(&app).join(&video_id);
+    first_sound(
+        cache_video(&app, &video_id),
+        from_network(&app, "youtube", &video_id, &base),
+    )
+    .await
+    .map(|s| s.0)
+}
+
+/// The sound of a video in the cache, from YouTube only.
+pub(crate) async fn cache_video<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    video_id: &str,
+) -> Result<String, String> {
+    let base = cache_dir(app).join(video_id);
     if let Some(path) = find_cached_file(&base) {
         crate::audio_cache::used_now(&path);
         return Ok(path);
     }
-    // Resolve-on-play: try a peer before yt-dlp; fall through on any miss.
-    if let Some(p) = node_fetch(&app, &content_id("youtube", &video_id), &base).await {
-        return Ok(p);
-    }
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
-    download_to_cache(&app, url, &base, &["--no-playlist", "--fixup", "never"]).await
+    download_to_cache(app, url, &base, &["--no-playlist", "--fixup", "never"]).await
 }
 
 /// Extract a directly streamable audio URL WITHOUT downloading the file.
@@ -1239,13 +1185,48 @@ mod tests {
         let _ = fs::remove_dir_all(&cache);
     }
 
-    #[test]
-    fn seed_enabled_defaults_off() {
-        assert!(!parse_seed_enabled(None));
-        assert!(!parse_seed_enabled(Some("0".into())));
-        assert!(!parse_seed_enabled(Some("".into())));
-        assert!(!parse_seed_enabled(Some("true".into())));
-        assert!(parse_seed_enabled(Some("1".into())));
+    #[tokio::test]
+    async fn the_first_sound_is_taken() {
+        use std::time::Duration;
+        async fn after<T>(ms: u64, v: T) -> T {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            v
+        }
+        let site = |ms, r: Result<&str, &str>| after(ms, r.map(String::from).map_err(String::from));
+        let net = |ms, r: Option<&str>| after(ms, r.map(String::from));
+        let got = |s: &str, n| Ok((s.to_string(), n));
+        assert_eq!(
+            first_sound(site(1, Ok("s")), net(500, Some("n"))).await,
+            got("s", false)
+        );
+        assert_eq!(
+            first_sound(site(500, Ok("s")), net(1, Some("n"))).await,
+            got("n", true)
+        );
+        assert_eq!(
+            first_sound(site(1, Err("gone")), net(20, Some("n"))).await,
+            got("n", true)
+        );
+        assert_eq!(
+            first_sound(site(20, Ok("s")), net(1, None)).await,
+            got("s", false)
+        );
+        // Both have nothing: the site's reason is what the listener is told.
+        assert_eq!(
+            first_sound(site(1, Err("gone")), net(20, None)).await,
+            Err("gone".into())
+        );
+        // What is known already asks nobody.
+        let asked = std::cell::Cell::new(false);
+        let network = async {
+            asked.set(true);
+            None
+        };
+        assert_eq!(
+            first_sound(async { Ok("s".into()) }, network).await,
+            got("s", false)
+        );
+        assert!(!asked.get());
     }
 
     #[test]

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/goamp/sdk/sdk"
 )
 
 // Library is the list of shared files. They stay where they are: a file that
@@ -257,6 +259,17 @@ func (l *Library) ReadChunk(id string, i int) ([]byte, error) {
 		return nil, os.ErrNotExist
 	}
 	return data, nil
+}
+
+// List tells the files and where they are.
+func (l *Library) List() []sdk.Shared {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]sdk.Shared, 0, len(l.files))
+	for id, e := range l.files {
+		out = append(out, sdk.Shared{File: id, Path: e.Path})
+	}
+	return out
 }
 
 // Hashes lists the hashes of all keys, for the table.

@@ -16,6 +16,7 @@ type networkNode struct {
 	sdk.Node
 	now    sdk.Network
 	shared sdk.Network
+	upload int
 	fail   error
 }
 
@@ -23,6 +24,8 @@ var _ sdk.Networked = (*networkNode)(nil)
 
 func (n *networkNode) SetSharing(on bool)         { n.shared.LAN = on }
 func (n *networkNode) SetInternetSharing(on bool) { n.shared.Internet = on }
+
+func (n *networkNode) SetUploadSpeed(speed int) { n.upload = speed }
 
 func (n *networkNode) Network() sdk.Network { return n.now }
 func (n *networkNode) SetNetwork(want sdk.Network) error {
@@ -75,4 +78,20 @@ func TestSharingHandlerKeepsTheInternetApart(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, w.Code)
 		assert.Equal(t, c.want, n.shared, c.body)
 	}
+}
+
+func TestSharingHandlerTakesTheSpeed(t *testing.T) {
+	n := &networkNode{upload: 7}
+	srv := api.New(n, nil, nil, nil)
+	post := func(body string) int {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/content/sharing", strings.NewReader(body)))
+		return w.Code
+	}
+	assert.Equal(t, http.StatusNoContent, post(`{"enabled":true}`))
+	assert.Equal(t, 7, n.upload, "not told, not changed")
+	assert.Equal(t, http.StatusNoContent, post(`{"enabled":true,"upload":0}`))
+	assert.Zero(t, n.upload)
+	assert.Equal(t, http.StatusBadRequest, post(`{"enabled":false,"upload":-1}`))
+	assert.True(t, n.shared.LAN, "a bad request changes nothing")
 }

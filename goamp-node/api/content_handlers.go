@@ -57,13 +57,22 @@ func (s *Server) handleContentSharing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Enabled  *bool `json:"enabled"`
 		Internet bool  `json:"internet"`
+		// Upload is the limit for the internet in bytes a second, 0 is none.
+		Upload *int `json:"upload"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil {
 		http.Error(w, "enabled required", http.StatusBadRequest)
 		return
 	}
+	if body.Upload != nil && *body.Upload < 0 {
+		http.Error(w, "upload must not be negative", http.StatusBadRequest)
+		return
+	}
 	s.node.SetSharing(*body.Enabled)
 	if n, ok := s.node.(sdk.Networked); ok {
+		if body.Upload != nil {
+			n.SetUploadSpeed(*body.Upload)
+		}
 		n.SetInternetSharing(*body.Enabled && body.Internet)
 	}
 	w.WriteHeader(http.StatusNoContent)

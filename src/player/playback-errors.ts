@@ -7,6 +7,8 @@ import type Webamp from 'webamp'
 import { showStatus } from '../features/autoplay/autoplay-status'
 import { errorReason } from '../lib/errors'
 import { logEvent } from '../lib/event-log'
+import { isMobile } from '../lib/platform'
+import { openNetworkSearch } from '../p2p/NetworkPanel'
 import { t } from '../i18n'
 
 const ABORTED = 1
@@ -87,8 +89,13 @@ export function initPlaybackErrors(webamp: Webamp): void {
         }
       }
 
+      // Other users may have what its site has no more.
+      const song = { artist: String(track?.artist ?? ''), title: String(track?.title ?? ''), duration: Number(track?.duration) || 0 }
+      const search = online && !isMobile() && song.artist && song.title
+        ? { label: t('Search the network'), run: () => openNetworkSearch(song) }
+        : undefined
       void streamReason(online ? url : '').then((why) =>
-        showStatus(why ? `${t('Could not play {name}', { name })}. ${why}` : text))
+        showStatus(why ? `${t('Could not play {name}', { name })}. ${why}` : text, false, search))
       if (!online) return
       failed++
       if (failed < GIVE_UP_AFTER) return

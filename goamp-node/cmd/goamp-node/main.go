@@ -19,7 +19,6 @@ import (
 	"github.com/goamp/sdk/config"
 	"github.com/goamp/sdk/identity"
 	goampsdk "github.com/goamp/sdk/sdk"
-	"github.com/goamp/sdk/sdk/archive"
 	"github.com/goamp/sdk/sdk/catalog"
 	"github.com/goamp/sdk/sdk/content"
 	"github.com/goamp/sdk/sdk/node"
@@ -82,7 +81,6 @@ func main() {
 
 	// 5. Build catalog + profiles
 	cat := catalog.New(db, "local")
-	arch := archive.New(cfg.Archive.StoragePath, cfg.Archive.QuotaGB)
 	prof := profiles.New(db)
 
 	// 6. Load plugins
@@ -95,7 +93,7 @@ func main() {
 	}
 	defer loader.Close()
 
-	// 7. Build P2P node (real libp2p, Plan 2)
+	// 7. Build P2P node. No Archive: it would share copies that no list shows.
 	var srv *api.Server
 	n, err := node.NewSwitch(node.Config{
 		PrivKey:    privKey,
@@ -103,7 +101,6 @@ func main() {
 		PeersFile:  filepath.Join(cfg.Node.DataDir, "internet-peers.json"),
 		PortFile:   filepath.Join(cfg.Node.DataDir, "internet-port"),
 		Catalog:    cat,
-		Archive:    arch,
 		Library:    content.Open(filepath.Join(cfg.Node.DataDir, "shared")),
 		Profiles:   prof,
 		EmitFn: func(e goampsdk.Event) {

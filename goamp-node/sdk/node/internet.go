@@ -39,6 +39,8 @@ const (
 	// provideTime is for one record in the public table.
 	provideTime = time.Minute
 	provideJobs = 8
+	// readyTime is how long a lookup waits for the way into the network.
+	readyTime = 20 * time.Second
 	// moveEvery keeps a computer whose addresses jump from telling them all day.
 	moveEvery      = 10 * time.Minute
 	savePeersEvery = 10 * time.Minute
@@ -53,8 +55,8 @@ const (
 // catalog stay in the local network.
 func NewInternet(cfg Config) (*P2PNode, error) {
 	n := &P2PNode{cfg: cfg, internet: true, shared: make(chan struct{}, 1),
-		pieces: newSlots(8, 2), asks: newSlots(8, 2),
-		upload: pace{speed: uploadSpeed * 7 / 8}, answers: pace{speed: uploadSpeed / 8}}
+		pieces: newSlots(8, 2), asks: newSlots(8, 2)}
+	n.setUpload(uploadSpeed)
 	build := func(listen []string) error {
 		cm, err := connmgr.NewConnManager(32, 64)
 		if err != nil {
@@ -228,6 +230,22 @@ func (n *P2PNode) enter(ctx context.Context, entry []peer.AddrInfo) {
 	// Also comes back by itself after a time without the internet: the table
 	// asks its entry points again while it is empty.
 	_ = n.kadDHT.Bootstrap(ctx)
+}
+
+// ready waits until the table can be asked: after the network opens that takes
+// some seconds, and until then it would say that nobody has anything.
+func (n *P2PNode) ready(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, readyTime)
+	defer cancel()
+	for {
+		if kad := n.table.Load(); kad != nil && kad.RoutingTable().Size() > 0 {
+			return true
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		pause(ctx, 200*time.Millisecond)
+	}
 }
 
 // relays are peers of the table to ask for a place: behind a router nobody

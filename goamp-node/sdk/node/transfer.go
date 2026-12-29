@@ -168,6 +168,14 @@ func (s *Switch) Unshare(file string) error {
 	return s.cfg.Library.Remove(file)
 }
 
+// Shared lists what is offered.
+func (s *Switch) Shared() []sdk.Shared {
+	if s.cfg.Library == nil {
+		return []sdk.Shared{}
+	}
+	return s.cfg.Library.List()
+}
+
 // Lookup asks both halves, as far as they are on, who has files under these
 // keys. It is told what is looked for, so it is only for what the user asked.
 func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
@@ -178,6 +186,7 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 	files := map[string]*found{}
 	missed := map[peer.ID]bool{}
 	reached := map[peer.ID]bool{}
+	var internet atomic.Bool
 	var wg sync.WaitGroup
 	for _, half := range s.halves() {
 		h := half.Load()
@@ -185,6 +194,12 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 			continue
 		}
 		wg.Go(func() {
+			if h.internet {
+				if !h.ready(ctx) {
+					return
+				}
+				internet.Store(true)
+			}
 			for _, id := range s.finds.choose(h.providers(ctx, keys)) {
 				wg.Go(func() {
 					got, err := h.offers(ctx, id, keys)
@@ -213,7 +228,7 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 	}
 	wg.Wait()
 	s.finds.keep(files)
-	out := sdk.Found{Offers: []sdk.Offer{}}
+	out := sdk.Found{Offers: []sdk.Offer{}, Internet: internet.Load()}
 	for file, f := range files {
 		out.Offers = append(out.Offers, sdk.Offer{
 			File: file, Artist: f.m.Artist, Title: f.m.Title, Duration: f.m.Duration,

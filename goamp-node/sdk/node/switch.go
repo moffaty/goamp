@@ -28,6 +28,8 @@ type Switch struct {
 	serving sync.Mutex
 	// sharing is where tracks are served.
 	sharing sdk.Network
+	// upload is the speed for the internet, in bytes a second.
+	upload int
 	// current is nil while the local network is off, online while the internet is.
 	current atomic.Pointer[P2PNode]
 	online  atomic.Pointer[P2PNode]
@@ -49,7 +51,7 @@ func NewSwitch(cfg Config) (*Switch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("peer id: %w", err)
 	}
-	return &Switch{cfg: cfg, id: id}, nil
+	return &Switch{cfg: cfg, id: id, upload: uploadSpeed}, nil
 }
 
 // SetNetwork opens or closes the network. Asking for what is already there
@@ -114,6 +116,7 @@ func (s *Switch) openInternet() error {
 	s.serving.Lock()
 	defer s.serving.Unlock()
 	s.online.Store(n)
+	n.setUpload(s.upload)
 	n.SetSharing(s.sharing.Internet)
 	return nil
 }
@@ -237,5 +240,16 @@ func (s *Switch) SetInternetSharing(on bool) {
 	s.sharing.Internet = on
 	if n := s.online.Load(); n != nil {
 		n.SetSharing(on)
+	}
+}
+
+// SetUploadSpeed limits what is given over the internet, in bytes a second for
+// all peers together. 0 is no limit. The local network has none.
+func (s *Switch) SetUploadSpeed(speed int) {
+	s.serving.Lock()
+	defer s.serving.Unlock()
+	s.upload = max(speed, 0)
+	if n := s.online.Load(); n != nil {
+		n.setUpload(s.upload)
 	}
 }

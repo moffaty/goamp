@@ -87,7 +87,7 @@ fn folder_paths(conn: &Connection) -> Result<Vec<String>, rusqlite::Error> {
         .collect()
 }
 
-fn list_folders(conn: &Connection) -> Result<Vec<LibraryFolder>, rusqlite::Error> {
+pub(crate) fn list_folders(conn: &Connection) -> Result<Vec<LibraryFolder>, rusqlite::Error> {
     let paths: Vec<String> = conn
         .prepare("SELECT path FROM library_tracks")?
         .query_map([], |r| r.get(0))?
@@ -111,6 +111,8 @@ fn list_folders(conn: &Connection) -> Result<Vec<LibraryFolder>, rusqlite::Error
 fn remove_folder(conn: &mut Connection, folder: &str) -> Result<(), rusqlite::Error> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM library_folders WHERE path = ?1", [folder])?;
+    // Added again later, it is not shared by itself.
+    tx.execute("DELETE FROM p2p_folders WHERE path = ?1", [folder])?;
     let left = folder_paths(&tx)?;
     let paths: Vec<String> = tx
         .prepare("SELECT path FROM library_tracks")?
@@ -303,14 +305,18 @@ async fn scan_in_background<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     folders: Vec<String>,
 ) -> Result<ScanResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let db = app.state::<Db>();
+    let handle = app.clone();
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let db = handle.state::<Db>();
         scan(&db, &folders, |done, total| {
-            let _ = app.emit("library-progress", ScanProgress { done, total });
+            let _ = handle.emit("library-progress", ScanProgress { done, total });
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    // Its folders may be shared.
+    crate::p2p_shared::changed(&app);
+    done
 }
 
 #[tauri::command]
@@ -349,7 +355,10 @@ pub fn library_remove_folder<R: tauri::Runtime>(
 ) -> Result<(), String> {
     let db = app.state::<Db>();
     let mut conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-    remove_folder(&mut conn, &path).map_err(|e| e.to_string())
+    remove_folder(&mut conn, &path).map_err(|e| e.to_string())?;
+    drop(conn);
+    crate::p2p_shared::changed(&app);
+    Ok(())
 }
 
 /// Picks up files added, changed or deleted since the last scan.

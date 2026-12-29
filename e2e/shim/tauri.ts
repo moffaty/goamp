@@ -82,6 +82,10 @@ const WRITE_COMMANDS = new Set([
   'update_tray_tooltip',
   'set_tray_labels',
   'set_taste_sharing',
+  'p2p_share_files',
+  'p2p_share_folder',
+  'p2p_stop',
+  'p2p_not_it',
   'update_media_metadata',
   'update_media_playback',
   'track_event',
@@ -150,7 +154,7 @@ const local: Record<string, unknown> = {
 // Boot-time commands the shim answers with a fixed, harmless stub value
 // rather than golden data or a WRITE_COMMANDS null. Neither is a golden
 // recording (unlike `feature_flags_list`, `load_session`,
-// `get_seed_enabled`, etc., which now ARE recorded — see below), so a
+// `p2p_choices`, etc., which now ARE recorded — see below), so a
 // response-shape drift here would NOT be caught. Documented so this stays a
 // disclosed, reviewed gap rather than an accidental one (cold-start.spec.ts
 // asserts `__E2E_REJECTIONS__` is empty, which is what made this list
@@ -168,7 +172,20 @@ const BOOT_STUBS: Record<string, unknown> = {
   lan_remote_status: { enabled: false, name: 'MAIN-PC', address: null, phones: [] },
   remote_known: [],
   remote_find: [],
+  // The P2P network needs other people: a spec overrides what they have.
+  p2p_find: { offers: [], unreachable: 0, internet: true },
+  p2p_shared_list: {
+    total: 2, bytes: 14_000_000, nameless: 1,
+    tracks: [
+      { path: '/downloads/one.mp3', artist: 'Fixture', title: 'One', size: 8_000_000 },
+      { path: '/downloads/two.mp3', artist: 'Fixture', title: 'Two', size: 6_000_000 },
+    ],
+    folders: [{ path: '/fixtures', tracks: 1, shared: false }],
+  },
 }
+
+/** What was chosen in this page; the backend answers with it from then on. */
+let p2pChoices: unknown
 
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   calls.push({ command, args })
@@ -177,8 +194,10 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
   // The backend rejects with a string, not with an Error.
   const fail = (globalThis as unknown as { __E2E_FAIL__?: Record<string, string> }).__E2E_FAIL__?.[command]
   if (fail) throw fail
+  if (command === 'p2p_choices' && p2pChoices) return p2pChoices as T
   const o = override(command)
   if (o.hit) return o.value as T
+  if (command === 'p2p_choose') return (p2pChoices = args!.choices) as T
   if (command in local) return local[command] as T
   if (command in responses) return responses[command] as T
   if (command === 'resolve_track_id') return 'e2e-canonical-id' as T

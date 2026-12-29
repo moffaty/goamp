@@ -14,6 +14,7 @@ import { registerSkinSource } from '../../webamp/skin-window'
 import { applyOnTop, isOnTop, setOnTop, sendToBack } from '../../webamp/window-layer'
 import { initSearchOverlay } from '../../youtube/SearchOverlay'
 import { initPlaylistPanel } from '../../playlists/PlaylistPanel'
+import { initNetworkPanel } from '../../p2p/NetworkPanel'
 import { initAudioDevicePanel, restoreAudioDevice } from '../../settings/AudioDevicePanel'
 import { initLeveler } from '../../audio/leveler'
 import { initCrossfade } from '../../audio/crossfade'
@@ -66,6 +67,7 @@ export class WebampUIFeature implements IFeature {
     // UI panels — all need the Webamp instance
     initSearchOverlay(this.webamp)
     initPlaylistPanel(this.webamp)
+    initNetworkPanel(this.webamp)
     initAudioDevicePanel(this.webamp)
     initLeveler(this.webamp)
     initCrossfade(this.webamp)

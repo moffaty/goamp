@@ -58,6 +58,7 @@ fn run(app: AppHandle) {
                     // The node starts closed; tell it what the user chose.
                     // Again each minute: one that could not open or close its
                     // network then gets there without the user's help.
+                    crate::p2p_consent::list_changed();
                     let mut again = tokio::time::interval(Duration::from_secs(60));
                     loop {
                         tokio::select! {

@@ -32,7 +32,8 @@ const (
 	askTime = 10 * time.Second
 	// answerCost is what an answer costs besides its bytes.
 	answerCost = 512
-	// uploadSpeed is 5 Mbit/s: sharing must not take the whole line.
+	// uploadSpeed is 5 Mbit/s, until another one is chosen: sharing must not
+	// take the whole line.
 	uploadSpeed = 5_000_000 / 8
 )
 
@@ -88,11 +89,25 @@ type pace struct {
 	free  time.Time
 }
 
+func (p *pace) set(speed int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.speed = speed
+}
+
+// setUpload shares the speed between pieces and other answers, so that
+// questions do not wait behind music. 0 is no limit.
+func (n *P2PNode) setUpload(speed int) {
+	n.upload.set(speed * 7 / 8)
+	n.answers.set(speed / 8)
+}
+
 func (p *pace) wait(ctx context.Context, n int) error {
+	p.mu.Lock()
 	if p.speed == 0 {
+		p.mu.Unlock()
 		return ctx.Err()
 	}
-	p.mu.Lock()
 	now := time.Now()
 	if p.free.Before(now) {
 		p.free = now

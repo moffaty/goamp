@@ -30,7 +30,7 @@ pub(crate) fn cases() -> Vec<(&'static str, serde_json::Value)> {
         ("get_liked_tracks", json!({})),
         ("build_profile", json!({})),
         ("load_session", json!({})),
-        ("get_seed_enabled", json!({})),
+        ("p2p_choices", json!({})),
         ("list_mood_channels", json!({})),
         ("list_tag_weights", json!({ "scope": "global" })),
         // --- playlists ---

@@ -7,14 +7,14 @@ import { test, expect } from '../fixtures/network-lockdown'
 
 
 // A whole-branch review measured that on cold start, 4 of the 5 commands
-// main.ts's boot path issues (get_seed_enabled, list_moods, load_session,
+// main.ts's boot path issues (p2p_choices, list_moods, load_session,
 // cursor_position) failed inside the shim and were swallowed by `.catch(()
 // => {})` in application code — meaning this exact test was green while 80%
 // of boot's IPC was failing. The fix has three parts, all landed:
 // 1. e2e/shim/tauri.ts now records every invoke() it rejects into
 //    `window.__E2E_REJECTIONS__` (command + reason), so a boot-time IPC
 //    failure can no longer be silently absorbed by an app-side `.catch()`.
-// 2. `load_session`, `get_seed_enabled` and `list_mood_channels` are now
+// 2. `load_session`, `p2p_choices` and `list_mood_channels` are now
 //    real gate commands (src-tauri/src/verify/harness.rs GATE_COMMANDS)
 //    with golden responses recorded from the real backend — no longer stubs.
 // 3. `list_moods` never existed as a Tauri command at all: the frontend was

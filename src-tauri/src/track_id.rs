@@ -20,6 +20,135 @@ pub fn normalize(s: &str) -> String {
     stripped.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// What a title says besides the song: the same recording comes with and
+/// without these.
+const EXTRA: [&str; 19] = [
+    "feat",
+    "ft",
+    "featuring",
+    "official",
+    "video",
+    "audio",
+    "lyrics",
+    "lyric",
+    "remaster",
+    "remastered",
+    "visualizer",
+    "visualiser",
+    "hd",
+    "hq",
+    "4k",
+    "клип",
+    "видео",
+    "аудио",
+    "официальный",
+];
+/// With one of these it is another recording.
+const OTHER: [&str; 18] = [
+    "live",
+    "remix",
+    "cover",
+    "acoustic",
+    "instrumental",
+    "karaoke",
+    "demo",
+    "edit",
+    "slowed",
+    "sped",
+    "nightcore",
+    "mix",
+    "version",
+    "session",
+    "ремикс",
+    "кавер",
+    "концерт",
+    "минус",
+];
+
+fn words(s: &str) -> Vec<String> {
+    use unicode_normalization::UnicodeNormalization;
+    let plain: String = s
+        .nfkd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        // Written with and without: "Don't", "Dont".
+        .filter(|c| !matches!(c, '\'' | '’' | '`'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    plain
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+fn only_extra(part: &str) -> bool {
+    let w = words(part);
+    w.iter().any(|w| EXTRA.contains(&w.as_str())) && !w.iter().any(|w| OTHER.contains(&w.as_str()))
+}
+
+/// The text without "(feat. …)", "[Official Video]", "- Remastered 2011".
+fn bare(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['(', '[']) {
+        let close = if rest[at..].starts_with('(') {
+            ')'
+        } else {
+            ']'
+        };
+        let end = rest[at..]
+            .find(close)
+            .map_or(rest.len(), |e| at + e + close.len_utf8());
+        out.push_str(&rest[..at]);
+        if !only_extra(&rest[at..end]) {
+            out.push_str(&rest[at..end]);
+        }
+        out.push(' ');
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    if let Some(at) = out.rfind(" - ") {
+        if only_extra(&out[at..]) {
+            out.truncate(at);
+        }
+    }
+    // "Song feat. Somebody" without brackets.
+    let mut kept = Vec::new();
+    for w in out.split_whitespace() {
+        let plain = w.trim_end_matches('.').to_lowercase();
+        if !kept.is_empty() && ["feat", "ft", "featuring"].contains(&plain.as_str()) {
+            break;
+        }
+        kept.push(w);
+    }
+    kept.join(" ")
+}
+
+/// Artist and title in the one spelling all GOAMP nodes agree on.
+fn name_text(artist: &str, title: &str) -> Option<String> {
+    let artist = artist.trim();
+    let artist = artist.strip_suffix(" - Topic").unwrap_or(artist);
+    let (a, t) = (words(&bare(artist)), words(&bare(title)));
+    (!a.is_empty() && !t.is_empty()).then(|| format!("{}\n{}", a.join(" "), t.join(" ")))
+}
+
+/// Under what others look for a song by its name. The rule must not change
+/// without a new version: peers with another one would not find each other
+/// (name_key_vectors.json).
+pub fn name_key(artist: &str, title: &str) -> Option<String> {
+    let sum = Sha256::digest(name_text(artist, title)?.as_bytes());
+    let hex: String = sum.iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("name:v1:{hex}"))
+}
+
+/// The keys of a file or a video whose title may hold the artist as well.
+pub fn name_keys(artist: &str, title: &str) -> Vec<String> {
+    let inside = title.split_once(" - ").and_then(|(a, t)| name_key(a, t));
+    let mut keys: Vec<String> = name_key(artist, title).into_iter().chain(inside).collect();
+    keys.dedup();
+    keys
+}
+
 /// Compute deterministic canonical hash from normalized artist + title.
 pub fn canonical_hash(artist: &str, title: &str) -> String {
     let input = format!("{}||{}", normalize(artist), normalize(title));
@@ -220,6 +349,30 @@ pub async fn resolve_track_id<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_key_matches_the_vectors() {
+        let all: Vec<(String, String, Option<String>)> =
+            serde_json::from_str(include_str!("name_key_vectors.json")).unwrap();
+        assert!(all.len() >= 40);
+        for (artist, title, want) in all {
+            assert_eq!(name_text(&artist, &title), want, "{artist} / {title}");
+        }
+        assert_eq!(
+            name_key("Кино", "Группа крови").unwrap(),
+            "name:v1:0e8db6d9feaba1394cc530fa5a631719c11fb0c7e8f2a005ae1c2ed97f6fc32b"
+        );
+        assert_eq!(name_key("", "Title"), None);
+    }
+
+    #[test]
+    fn a_video_is_found_under_the_names_in_its_title() {
+        let song = name_key("Artist", "Song").unwrap();
+        assert!(name_keys("Some Channel", "Artist - Song (Official Video)").contains(&song));
+        assert!(name_keys("", "Artist - Song").contains(&song));
+        assert_eq!(name_keys("Artist", "Song"), [song]);
+        assert!(name_keys("", "Song").is_empty());
+    }
 
     #[test]
     fn test_normalize_artist_title() {

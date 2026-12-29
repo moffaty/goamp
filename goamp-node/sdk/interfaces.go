@@ -52,6 +52,9 @@ type Networked interface {
 	// SetInternetSharing serves tracks to anybody over the internet.
 	// SetSharing is for the local network only.
 	SetInternetSharing(on bool)
+	// SetUploadSpeed limits what goes to the internet, in bytes a second. 0 is
+	// no limit.
+	SetUploadSpeed(speed int)
 }
 
 // SharedFile is a file on this computer to offer to peers.
@@ -80,12 +83,21 @@ type Offer struct {
 type Found struct {
 	Offers      []Offer `json:"offers"`
 	Unreachable int     `json:"unreachable"`
+	// Internet tells whether the table of the internet could be asked.
+	Internet bool `json:"internet"`
+}
+
+// Shared is a file that is offered now.
+type Shared struct {
+	File string `json:"file"`
+	Path string `json:"path"`
 }
 
 // Exchange passes described files between peers.
 type Exchange interface {
 	Share(ctx context.Context, f SharedFile) (file string, err error)
 	Unshare(file string) error
+	Shared() []Shared
 	Lookup(ctx context.Context, keys []string) (Found, error)
 	Download(ctx context.Context, file, path string, progress func(done, total int64)) error
 }

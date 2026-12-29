@@ -52,7 +52,7 @@ describe("Spotify, Yandex Music and VK import", () => {
 
 describe("finding a track", () => {
   const deps = (over: Partial<FindDeps>): FindDeps => ({
-    library: async () => ({ total: 0, tracks: [] }), search: async () => [], download: async () => "/cache/x.m4a", ...over,
+    library: async () => ({ total: 0, tracks: [] }), search: async () => [], download: async () => "/cache/x.m4a", network: async () => null, ...over,
   });
   const want = { artist: "A", title: "One", duration: 200 };
 
@@ -66,6 +66,30 @@ describe("finding a track", () => {
   it("asks SoundCloud when YouTube does not have it", async () => {
     const r = await findTrack(want, deps({ search: async (_q, s) => (s === "soundcloud" ? [yt("One", 200, s)] : [yt("Other", 200)]) }));
     expect(r).toMatchObject({ source: "local", source_id: "/cache/x.m4a" });
+  });
+
+  it("offers what only the network has, without taking it", async () => {
+    const offer = { file: "f", artist: "A", title: "One", duration: 199, format: "mp3", size: 1, peers: 1 };
+    const network = vi.fn(async () => offer);
+    expect(await findTrack(want, deps({ network }))).toMatchObject({ source: "network", source_id: "", offer });
+    // Another source is preferred, also when a site fails.
+    expect(await findTrack(want, deps({ network, search: async () => [yt("One", 200)] }))).toMatchObject({ source: "youtube" });
+    expect(await findTrack(want, deps({ network, search: async () => { throw "HTTP 503"; } }))).toMatchObject({ offer });
+    // A broken network is not a reason to fail.
+    expect(await findTrack(want, deps({ network: async () => { throw "the network is off"; } }))).toBeNull();
+  });
+
+  it("keeps an offered track without a source until the user agrees", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const offer = { file: "f", artist: "A", title: "One", duration: 199, format: "mp3", size: 1, peers: 1 };
+    const r = await importExternalPlaylist("u", () => {}, {
+      fetchList: async () => ({ name: "Mix", service: "vk", partial: false, tracks: list("One", "Two") }),
+      find: async (t) => (t.title === "One" ? { source: "network", source_id: "", duration: 199, genre: "", offer } : null),
+      save,
+    });
+    expect(r).toMatchObject({ added: 0, offers: [{ offer }] });
+    expect(r.missing.map((m) => m.title)).toEqual(["Two"]);
+    expect(save).toHaveBeenCalledOnce();
   });
 
   it("tells a failed search from a missing track", async () => {

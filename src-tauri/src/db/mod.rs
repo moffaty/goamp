@@ -413,6 +413,7 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
 
     crate::lyrics::ensure_table(conn)?;
     crate::library::migrate(conn)?;
+    crate::p2p_shared::migrate(conn)?;
     crate::sponsorblock::ensure_table(conn)?;
 
     Ok(())

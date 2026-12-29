@@ -131,8 +131,13 @@ async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<
     let mut last = err(502, "no answer");
     for _ in 0..2 {
         // 2. Resolve the direct CDN URL (in-memory cached; yt-dlp -g with retry).
-        let cdn = match resolve_url(app, &video_id).await {
-            Ok(u) => u,
+        let base = crate::commands::youtube::cache_dir(app).join(&video_id);
+        let network = crate::commands::youtube::from_network(app, "youtube", &video_id, &base);
+        let sound =
+            crate::commands::youtube::first_sound(resolve_url(app, &video_id), network).await;
+        let cdn = match sound {
+            Ok((url, false)) => url,
+            Ok((file, true)) => return serve_file(&file, range),
             Err(e) => return err(502, &format!("resolve failed: {e}")),
         };
 
@@ -218,7 +223,7 @@ fn spawn_background_cache(app: &AppHandle, video_id: &str) {
     let app = app.clone();
     let vid = video_id.to_string();
     tauri::async_runtime::spawn(async move {
-        let _ = crate::commands::youtube::extract_audio(app, vid.clone()).await;
+        let _ = crate::commands::youtube::cache_video(&app, &vid).await;
         let mut caching = CACHING.lock().unwrap_or_else(|e| e.into_inner());
         caching.remove(&vid);
     });
