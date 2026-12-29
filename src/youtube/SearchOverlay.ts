@@ -51,6 +51,7 @@ function skinVars(): ReturnType<typeof getSkinColors> {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type Webamp from "webamp";
 import { t } from "../i18n";
+import { openNetworkSearch } from "../p2p/NetworkPanel";
 import { askText } from "../webamp/ask";
 import { retroIcon } from "../webamp/retro";
 
@@ -363,6 +364,7 @@ async function doSearch(query: string) {
       source: currentSource,
     });
     showPage(results, 0, "none");
+    if (!items.length && !isMobile()) offerNetwork(results, currentQuery);
   } catch (e) {
     if (mine !== turn) return;
     status.textContent = "";
@@ -1271,3 +1273,13 @@ function injectStyles(c: ReturnType<typeof getSkinColors>) {
   document.head.appendChild(style);
 }
 
+
+/** Other GOAMP users may have what the sites do not. */
+function offerNetwork(results: HTMLElement, query: string): void {
+  const [artist = "", title = ""] = query.includes(" - ") ? query.split(/ - (.*)/s) : ["", query];
+  const btn = document.createElement("button");
+  btn.className = "gr-btn";
+  btn.textContent = t("Search the network");
+  btn.addEventListener("click", () => openNetworkSearch({ artist, title }));
+  results.append(btn);
+}

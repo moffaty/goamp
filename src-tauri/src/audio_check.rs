@@ -121,11 +121,11 @@ async fn ask(
 }
 
 /// The same recording differs a little between encoders.
-fn close(got: f64, promised: f64) -> bool {
+pub(crate) fn close(got: f64, promised: f64) -> bool {
     (got - promised).abs() <= (promised * 0.02).max(3.0)
 }
 
-fn look(path: &Path) -> Result<Checked, String> {
+pub(crate) fn look(path: &Path) -> Result<Checked, String> {
     let mut f = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
     let mut start = [0u8; 4];
     f.read_exact(&mut start).map_err(|e| e.to_string())?;

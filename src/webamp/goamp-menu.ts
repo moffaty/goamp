@@ -16,7 +16,7 @@ import { toggleSleepTimerPanel, sleepTimerLabel } from "../audio/SleepTimerPanel
 import { getSleepTimer } from "../audio/sleep-timer";
 import { pendingUpdateVersion, showUpdateWindow } from "../updater/UpdateNotification";
 import { isAutoplayEnabled, rateInMood, ratePlaying, toggleAutoplay } from "../features/autoplay/AutoplayFeature";
-import { getSeedEnabled, isSeedEnabledCached } from "../youtube/seeding-service";
+import { getChoices, isSharingCached } from "../p2p/choices";
 import { openFolder, openFiles } from "./file-actions";
 import { toggleSkinsPanel } from "../skins/SkinsPanel";
 import { moodService } from "../recommendations/mood-service";
@@ -116,7 +116,7 @@ export function initGoampMenu(webamp: Webamp, registry?: UIRegistry) {
 
   // Load the persisted seeding preference so the menu checkbox reflects it.
   // Loads the seeding state the menu shows Peers by.
-  getSeedEnabled().catch(() => {});
+  if (!isMobile()) getChoices().catch(() => {});
 
   // Use capture phase to intercept before Webamp's own context menu
   document.addEventListener("contextmenu", (e) => {
@@ -334,7 +334,7 @@ function goampMenuItems(): MenuItem[] {
   );
 
   // Dynamic items registered by feature modules via ctx.ui.registerMenuItem.
-  items.push(...buildDynamicMenuItems(registryRef, { p2p: isSeedEnabledCached() }));
+  items.push(...buildDynamicMenuItems(registryRef, { p2p: isSharingCached() }));
 
   items.push(
     { label: "", action: () => {}, separator: true, desktopOnly: true },

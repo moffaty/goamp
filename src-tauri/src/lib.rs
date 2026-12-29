@@ -37,6 +37,9 @@ mod node_addr;
 #[cfg(desktop)]
 mod node_client;
 mod p2p_consent;
+#[cfg(desktop)]
+mod p2p_search;
+mod p2p_shared;
 mod playlist_import;
 mod radio;
 mod recommend;
@@ -197,8 +200,19 @@ pub fn run() {
             commands::youtube::search_youtube,
             commands::youtube::import_playlist,
             commands::youtube::download_track,
-            commands::youtube::set_seed_enabled,
-            commands::youtube::get_seed_enabled,
+            p2p_consent::p2p_choices,
+            p2p_consent::p2p_choose,
+            p2p_shared::p2p_shared_list,
+            p2p_shared::p2p_share_files,
+            p2p_shared::p2p_share_folder,
+            #[cfg(desktop)]
+            p2p_search::p2p_find,
+            #[cfg(desktop)]
+            p2p_search::p2p_get,
+            #[cfg(desktop)]
+            p2p_search::p2p_stop,
+            #[cfg(desktop)]
+            p2p_search::p2p_not_it,
             commands::youtube::extract_audio,
             audio_cache::audio_cache_size,
             audio_cache::audio_cache_clear,

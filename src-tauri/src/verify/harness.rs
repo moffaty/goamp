@@ -20,11 +20,11 @@ pub const GATE_COMMANDS: &[&str] = &[
     // Added while closing I2/Fix 3: both fire during cold start and were
     // previously unverified (throwing in the L2 shim, silently swallowed by
     // a `.catch()` in src/). Both are cheap to add for real: `load_session`
-    // already only needs `State<Db>`, and `get_seed_enabled` was made
+    // already only needs `State<Db>`, and `p2p_choices` was made
     // runtime-generic (see commands/youtube.rs) the same way the other 8
     // gate commands already were.
     "load_session",
-    "get_seed_enabled",
+    "p2p_choices",
     // The mood tabs boot path: `src/recommendations/mood-service.ts` used to
     // invoke `list_moods`/`create_mood`/`delete_mood`, none of which existed.
     // Gated so a rename on either side fails here instead of silently in a
@@ -115,7 +115,7 @@ pub fn mock_app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         crate::commands::mood::record_track_signal,
         crate::history::set_track_like,
         crate::commands::playlists::load_session,
-        crate::commands::youtube::get_seed_enabled,
+        crate::p2p_consent::p2p_choices,
         crate::recommend::list_mood_channels,
         crate::commands::mood::list_tag_weights,
         crate::radio::radio_now_playing,

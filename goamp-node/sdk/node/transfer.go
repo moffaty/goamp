@@ -145,7 +145,7 @@ func (s *Switch) Share(ctx context.Context, f sdk.SharedFile) (string, error) {
 	if s.cfg.Library == nil {
 		return "", errors.New("no library configured")
 	}
-	id, err := s.cfg.Library.Add(f.Path, content.Manifest{
+	id, err := s.cfg.Library.Add(ctx, f.Path, content.Manifest{
 		Artist: f.Artist, Title: f.Title, Duration: f.Duration, Format: f.Format,
 	}, f.Keys)
 	if err != nil {
@@ -168,6 +168,14 @@ func (s *Switch) Unshare(file string) error {
 	return s.cfg.Library.Remove(file)
 }
 
+// Keep takes back all files but those at paths, and answers which are there.
+func (s *Switch) Keep(paths []string) ([]string, error) {
+	if s.cfg.Library == nil {
+		return []string{}, nil
+	}
+	return s.cfg.Library.Keep(paths)
+}
+
 // Lookup asks both halves, as far as they are on, who has files under these
 // keys. It is told what is looked for, so it is only for what the user asked.
 func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
@@ -178,6 +186,7 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 	files := map[string]*found{}
 	missed := map[peer.ID]bool{}
 	reached := map[peer.ID]bool{}
+	var internet atomic.Bool
 	var wg sync.WaitGroup
 	for _, half := range s.halves() {
 		h := half.Load()
@@ -185,6 +194,12 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 			continue
 		}
 		wg.Go(func() {
+			if h.internet {
+				if !h.ready(ctx) {
+					return
+				}
+				internet.Store(true)
+			}
 			for _, id := range s.finds.choose(h.providers(ctx, keys)) {
 				wg.Go(func() {
 					got, err := h.offers(ctx, id, keys)
@@ -213,7 +228,7 @@ func (s *Switch) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 	}
 	wg.Wait()
 	s.finds.keep(files)
-	out := sdk.Found{Offers: []sdk.Offer{}}
+	out := sdk.Found{Offers: []sdk.Offer{}, Internet: internet.Load()}
 	for file, f := range files {
 		out.Offers = append(out.Offers, sdk.Offer{
 			File: file, Artist: f.m.Artist, Title: f.m.Title, Duration: f.m.Duration,

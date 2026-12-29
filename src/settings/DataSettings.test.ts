@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => false) }));
+const off = { internet: false, share: "none", upload: 5, on_play: false };
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (command: string, args?: { choices: unknown }) =>
+    command === "p2p_choices" ? { internet: false, share: "none", upload: 5, on_play: false } : command === "p2p_choose" ? args!.choices : false),
+}));
 
 import { invoke } from "@tauri-apps/api/core";
 import { mountDataSettings } from "./DataSettings";
@@ -20,18 +24,18 @@ describe("Data settings", () => {
   });
   afterEach(() => root.remove());
 
-  it("enables seeding only after consent", async () => {
+  it("looks for others over the internet only after consent", async () => {
     mountDataSettings(root);
-    const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
-    seed.click();
+    const internet = root.querySelector<HTMLInputElement>("#if-internet")!;
+    internet.click();
     answer("Cancel");
     await Promise.resolve();
-    expect(seed.checked).toBe(false);
-    expect(invoke).not.toHaveBeenCalledWith("set_seed_enabled", expect.anything());
-    seed.click();
-    answer("Enable");
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("set_seed_enabled", { enabled: true }));
-    expect(seed.checked).toBe(true);
+    expect(internet.checked).toBe(false);
+    expect(invoke).not.toHaveBeenCalledWith("p2p_choose", expect.anything());
+    internet.click();
+    answer("Turn on");
+    await vi.waitFor(() => expect(internet.checked).toBe(true));
+    expect(invoke).toHaveBeenCalledWith("p2p_choose", { choices: { ...off, internet: true } });
   });
 
   it("shares the taste only after consent", async () => {

@@ -31,6 +31,10 @@ import { exportToMusic } from "../youtube/youtube-service";
 import { findAll, MISSING } from "../youtube/external-import";
 import { closesOnEscape, isFrontWindow } from "../lib/ui-utils";
 import { listKeys } from "../lib/list-keys";
+import { NETWORK } from "../p2p/network";
+import { takeOffers } from "../p2p/playlist-offers";
+import { openNetworkSearch } from "../p2p/NetworkPanel";
+import { invoke } from "@tauri-apps/api/core";
 const tr = t;
 
 /** On the phone, a downloaded file in GOAMP's storage can be copied to Music. */
@@ -68,6 +72,8 @@ function sourceLabel(source: string): string {
       return "URL";
     case MISSING:
       return "?";
+    case NETWORK:
+      return "P2P";
     default:
       return t("File");
   }
@@ -491,6 +497,8 @@ async function renderTracks(playlistId: string) {
         <span class="gr-row-meta">${formatDuration(t.duration)}</span>
         <span class="gr-row-actions">
           ${canExport(t) ? `<button class="gr-btn gr-btn--icon pl-track-export" title="${tr("Export to Music")}" aria-label="${tr("Export to Music")}"><span class="gr-icon">${retroIcon("down")}</span></button>` : ""}
+          ${t.source === MISSING && !isMobile() ? `<button class="gr-btn gr-btn--icon pl-track-net" title="${tr("Search the network")}" aria-label="${tr("Search the network")}"><span class="gr-icon">${retroIcon("search")}</span></button>` : ""}
+          ${t.source === NETWORK ? `<button class="gr-btn gr-btn--icon pl-track-wrong" title="${tr("Not this song")}" aria-label="${tr("Not this song")}"><span class="gr-icon">${retroIcon("refresh")}</span></button>` : ""}
           <button class="gr-btn gr-btn--icon pl-track-rename" title="${tr("Rename")}" aria-label="${tr("Rename")}"><span class="gr-icon">${retroIcon("edit")}</span></button>
           <button class="gr-btn gr-btn--icon pl-track-del" title="${tr("Remove from playlist")}" aria-label="${tr("Remove from playlist")}"><span class="gr-icon">${retroIcon("close")}</span></button>
         </span>
@@ -515,6 +523,26 @@ async function renderTracks(playlistId: string) {
         } catch (err) {
           trackError(err, { action: "export_to_music" });
           setStatus(tr("Could not copy the track. {v}", { v: errorText(err) }), "error");
+        }
+      });
+
+      row.querySelector(".pl-track-net")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openNetworkSearch({ artist: t.artist, title: t.title, duration: t.duration }, async (path) => {
+          await updateTrackSource(t.id, NETWORK, path);
+          if (panel && currentPlaylistId === playlistId) await renderTracks(playlistId);
+        });
+      });
+
+      row.querySelector(".pl-track-wrong")?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!(await askYes(tr("The file will be deleted and not offered again. The song stays in the playlist to be looked for anew. Delete the file?"), tr("Delete"), { title: tr("Not this song") }))) return;
+        try {
+          await invoke("p2p_not_it", { path: t.source_id });
+          await renderTracks(playlistId);
+        } catch (err) {
+          trackError(err, { action: "p2p_not_it" });
+          setStatus(tr("Could not delete the file. {v}", { v: errorText(err) }), "error");
         }
       });
 
@@ -564,11 +592,16 @@ async function findMissing(playlistId: string, missing: PlaylistTrack[], btn: HT
       missing,
       ({ done, total }) => setStatus(t("Finding tracks: {done} of {total}", { done, total }), "info"),
       undefined,
-      (i, f) => updateTrackSource(missing[i]!.id, f.source, f.source_id),
+      // What the network has waits for the user's word.
+      async (i, f) => { if (!f.offer) await updateTrackSource(missing[i]!.id, f.source, f.source_id); },
     );
-    const n = found.filter(Boolean).length;
+    const offers = missing.flatMap((want, i) => (found[i]?.offer ? [{ trackId: want.id, want, offer: found[i].offer }] : []));
+    const here = found.filter(Boolean).length - offers.length;
+    const n = here + (await takeOffers(offers, { found: here, missing: missing.length - here - offers.length }, (text) => setStatus(text, "info")));
     if (currentPlaylistId === playlistId) await renderTracks(playlistId);
-    setStatus(n ? t("Found {n} of {total}", { n, total: missing.length }) : t("None of the tracks were found"), n ? "ok" : "info");
+    const left = here + offers.length - n;
+    const text = n ? t("Found {n} of {total}", { n, total: missing.length }) : left ? "" : t("None of the tracks were found");
+    setStatus([text, left ? t("Not downloaded from the network: {n}", { n: left }) : ""].filter(Boolean).join(". "), n ? "ok" : "info");
   } catch (e) {
     trackError(e, { action: "find_missing" });
     setStatus(t("Search failed") + ". " + errorText(e), "error");

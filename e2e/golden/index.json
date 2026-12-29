@@ -181,7 +181,6 @@
       "title": "Angel"
     }
   ],
-  "get_seed_enabled": false,
   "get_skip_segments": [
     {
       "category": "music_offtopic",
@@ -324,6 +323,12 @@
       "not-there.mp3"
     ],
     "name": "Sample M3U"
+  },
+  "p2p_choices": {
+    "internet": false,
+    "on_play": false,
+    "share": "none",
+    "upload": 5
   },
   "radio_by_tag": [
     {

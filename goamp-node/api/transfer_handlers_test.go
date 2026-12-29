@@ -22,6 +22,7 @@ type exchangeNode struct {
 	shared  sdk.SharedFile
 	keys    []string
 	offline bool
+	until   time.Time
 	end     chan error
 }
 
@@ -29,8 +30,10 @@ func (n *exchangeNode) Share(_ context.Context, f sdk.SharedFile) (string, error
 	n.shared = f
 	return "f1", nil
 }
-func (n *exchangeNode) Unshare(string) error { n.shared = sdk.SharedFile{}; return nil }
-func (n *exchangeNode) Lookup(_ context.Context, keys []string) (sdk.Found, error) {
+func (n *exchangeNode) Keep(paths []string) ([]string, error) { return paths[:1], nil }
+func (n *exchangeNode) Unshare(string) error                  { n.shared = sdk.SharedFile{}; return nil }
+func (n *exchangeNode) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
+	n.until, _ = ctx.Deadline()
 	n.keys = keys
 	if n.offline {
 		return sdk.Found{}, sdk.ErrOffline
@@ -64,6 +67,12 @@ func TestTransferHandlers(t *testing.T) {
 	assert.Equal(t, "T", n.shared.Title)
 	code, _ = ask(http.MethodPost, "/content/share", `{"path":"a.mp3"}`)
 	assert.Equal(t, http.StatusBadRequest, code)
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/content/keep", strings.NewReader(`{"paths":["/a.mp3","/b.mp3"]}`)))
+	assert.JSONEq(t, `{"held":["/a.mp3"]}`, w.Body.String())
+	// An empty question must not take everything back.
+	code, _ = ask(http.MethodPost, "/content/keep", `{}`)
+	assert.Equal(t, http.StatusBadRequest, code)
 	code, _ = ask(http.MethodDelete, "/content/share/f1", "")
 	assert.Equal(t, http.StatusNoContent, code)
 	assert.Empty(t, n.shared.Path)
@@ -73,6 +82,9 @@ func TestTransferHandlers(t *testing.T) {
 	assert.Len(t, got["offers"], 1)
 	assert.EqualValues(t, 2, got["unreachable"])
 	assert.Equal(t, []string{"a", "b"}, n.keys)
+	assert.Greater(t, time.Until(n.until), time.Minute)
+	_, _ = ask(http.MethodPost, "/content/lookup", `{"keys":["a"],"seconds":5}`)
+	assert.Less(t, time.Until(n.until), 6*time.Second)
 	code, _ = ask(http.MethodPost, "/content/lookup", `{}`)
 	assert.Equal(t, http.StatusBadRequest, code)
 	n.offline = true

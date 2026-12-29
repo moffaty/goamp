@@ -19,6 +19,7 @@ import (
 	dht "github.com/libp2p/go-libp2p-kad-dht"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	ma "github.com/multiformats/go-multiaddr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -233,6 +234,49 @@ func TestTheUploadKeepsItsPace(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	assert.Error(t, wait(ctx, 256<<10))
+}
+
+// The speed is what the user chose, also while the network is on.
+func TestTheUploadSpeedIsChosen(t *testing.T) {
+	ctx := context.Background()
+	entry := []peer.AddrInfo{info(newEntry(t))}
+	sound := noise(t, 4*content.Chunk)
+	from := newBoth(t, entry, shares(t, "k", sound))
+	from.SetInternetSharing(true)
+	from.SetUploadSpeed(content.Chunk * 2 * 8 / 7)
+	require.NoError(t, from.SetNetwork(sdk.Network{Internet: true}))
+	to := newOnline(t, node.AnyAddr(node.Config{Entry: entry}))
+	require.NoError(t, to.Connect(ctx, from.Online().AddrInfo()))
+	took := func() float64 {
+		began := time.Now()
+		got, err := to.Take(ctx, from.ID(), "k")
+		require.NoError(t, err)
+		require.True(t, bytes.Equal(sound, got))
+		return time.Since(began).Seconds()
+	}
+	assert.InDelta(t, 1.6, took(), 0.6, "two pieces a second")
+	from.SetUploadSpeed(0)
+	_ = took() // one piece may still wait for its turn
+	assert.Less(t, took(), 0.5)
+}
+
+// Nobody having a track is something else than nobody being asked.
+func TestALookupTellsWhetherTheInternetWasReached(t *testing.T) {
+	gone := info(newHost(t))
+	n := newBoth(t, []peer.AddrInfo{{ID: gone.ID, Addrs: []ma.Multiaddr{ma.StringCast("/ip4/127.0.0.1/tcp/1")}}}, nil)
+	require.NoError(t, n.SetNetwork(sdk.Network{Internet: true}))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got, err := n.Lookup(ctx, []string{"k"})
+	require.NoError(t, err)
+	assert.False(t, got.Internet)
+
+	n = newBoth(t, []peer.AddrInfo{info(newEntry(t))}, nil)
+	require.NoError(t, n.SetNetwork(sdk.Network{Internet: true}))
+	// At once: it waits for the way in.
+	got, err = n.Lookup(context.Background(), []string{"k"})
+	require.NoError(t, err)
+	assert.True(t, got.Internet)
 }
 
 // An older version has the track, but does not speak the new protocol. That is

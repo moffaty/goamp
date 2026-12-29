@@ -398,7 +398,7 @@ test('settings on the phone show only what works there', async ({ page }) => {
   await settings.getByRole('tab', { name: 'Data' }).tap()
   await expect(settings.locator('#if-stats')).toBeVisible()
   await expect(settings.locator('#if-cache')).toBeVisible()
-  for (const id of ['#if-remote', '#if-seed', '#if-taste', '#if-discord', '#if-log', '#if-remote-msg']) {
+  for (const id of ['#if-remote', '#if-internet', '#if-share', '#if-shared', '#if-upload', '#if-onplay', '#if-taste', '#if-discord', '#if-log', '#if-remote-msg']) {
     await expect(settings.locator(id)).toBeHidden()
   }
   await settings.getByRole('tab', { name: 'Sound' }).tap()

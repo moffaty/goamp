@@ -3,9 +3,10 @@
  * looking their tracks up on YouTube and SoundCloud, YouTube playlists as they are. Used by
  * search, the Playlists window and the YouTube settings.
  */
-import { addTrackToPlaylist, createPlaylist, listPlaylists, youtubeGetPlaylist } from '../lib/tauri-ipc'
+import { addTrackToPlaylist, createPlaylist, getPlaylistTracks, listPlaylists, youtubeGetPlaylist } from '../lib/tauri-ipc'
 import { trackNames } from '../player/track-names'
-import { importExternalPlaylist, isExternalPlaylist } from './external-import'
+import { importExternalPlaylist, isExternalPlaylist, MISSING, type ImportResult } from './external-import'
+import { takeOffers } from '../p2p/playlist-offers'
 import { showStatus } from '../features/autoplay/autoplay-status'
 import { errorText } from '../webamp/retro-ui'
 import { t } from '../i18n'
@@ -56,17 +57,20 @@ async function run(url: string, onProgress: (text: string) => void): Promise<Lin
     const r = await importExternalPlaylist(url, ({ done, total }) =>
       onProgress(t('Finding tracks: {done} of {total}', { done, total })),
     )
-    if (r.added === 0) return { playlistId: null, message: t('None of the tracks were found') }
+    if (r.added + r.offers.length === 0) return { playlistId: null, message: t('None of the tracks were found') }
+    // A new playlist is always last.
+    const added = (await listPlaylists()).slice(-1)[0]
+    const taken = added ? await fromNetwork(added.id, r, onProgress) : 0
     const missing = r.missing.length
       ? ' ' + t('Not found: {list}', {
           list: r.missing.slice(0, 5).map((m) => `${m.artist} – ${m.title}`).join('; ') + (r.missing.length > 5 ? '…' : ''),
         })
       : ''
-    // A new playlist is always last.
-    const added = (await listPlaylists()).slice(-1)[0]
+    const left = r.offers.length - taken
     return {
       playlistId: added?.id ?? null,
-      message: t('Imported {n} tracks into {name}', { n: r.added, name: r.name }) + missing +
+      message: t('Imported {n} tracks into {name}', { n: r.added + taken, name: r.name }) + missing +
+        (left ? '. ' + t('Not downloaded from the network: {n}. "Find missing" in the playlist asks again', { n: left }) : '') +
         (r.shown ? '. ' + t('The site shows only the first {n} tracks, there may be more', { n: r.shown }) : '') +
         (r.failed ? '. ' + t('The connection failed for {n} tracks: "Find missing" in the playlist looks again', { n: r.failed }) : ''),
     }
@@ -86,4 +90,16 @@ async function run(url: string, onProgress: (text: string) => void): Promise<Lin
     })
   }
   return { playlistId: playlist.id, message: t('Imported {n} tracks into {name}', { n: tracks.length, name }) }
+}
+
+/** Tracks only other GOAMP users have, once the user agrees. How many came. */
+async function fromNetwork(playlistId: string, r: ImportResult, say: (text: string) => void): Promise<number> {
+  if (!r.offers.length) return 0
+  const rows = (await getPlaylistTracks(playlistId)).filter((row) => row.source === MISSING)
+  const items = r.offers.flatMap(({ track, offer }) => {
+    // The same song may be there twice.
+    const at = rows.findIndex((row) => row.artist === track.artist && row.title === track.title)
+    return at < 0 ? [] : [{ trackId: rows.splice(at, 1)[0]!.id, want: track, offer }]
+  })
+  return takeOffers(items, { found: r.added, missing: r.missing.length }, say)
 }

@@ -35,7 +35,6 @@
   "get_playlist_tracks": {
     "playlistId": "seed-playlist"
   },
-  "get_seed_enabled": {},
   "get_skip_segments": {
     "videoId": "kJQP7kiw5Fk"
   },
@@ -104,6 +103,7 @@
   "m3u_import": {
     "path": "src/verify/golden/sample.m3u8"
   },
+  "p2p_choices": {},
   "radio_by_tag": {
     "limit": 100,
     "tag": "jazz"

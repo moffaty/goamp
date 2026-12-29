@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	lookupTime = 45 * time.Second
+	lookupTime = 75 * time.Second
 	maxLookup  = 10
 	// jobKept is how long the end of a download can be asked for.
 	jobKept = 10 * time.Minute
@@ -79,10 +79,32 @@ func (s *Server) handleUnshare(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleLookup asks peers for {"keys":[…]} and answers sdk.Found.
+// handleKeep takes back every file that is not in {"paths":[…]} and answers
+// {"held":[…]}, the paths that are offered already.
+func (s *Server) handleKeep(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Paths *[]string `json:"paths"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Paths == nil {
+		http.Error(w, "paths required", http.StatusBadRequest)
+		return
+	}
+	if x, ok := s.exchange(w); ok {
+		held, err := x.Keep(*body.Paths)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		reply(w, map[string][]string{"held": held})
+	}
+}
+
+// handleLookup asks peers for {"keys":[…]} and answers sdk.Found. With
+// "seconds" it answers by then with what came.
 func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Keys []string `json:"keys"`
+		Keys    []string `json:"keys"`
+		Seconds int      `json:"seconds"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Keys) == 0 || len(body.Keys) > maxLookup {
 		http.Error(w, "keys required", http.StatusBadRequest)
@@ -92,7 +114,11 @@ func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), lookupTime)
+	limit := lookupTime
+	if body.Seconds > 0 {
+		limit = min(limit, time.Duration(body.Seconds)*time.Second)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	found, err := x.Lookup(ctx, body.Keys)
 	if errors.Is(err, sdk.ErrOffline) {
@@ -190,6 +216,7 @@ func (s *Server) handleDownloadStop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) registerTransferRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /content/share", s.handleShare)
+	mux.HandleFunc("POST /content/keep", s.handleKeep)
 	mux.HandleFunc("DELETE /content/share/{file}", s.handleUnshare)
 	mux.HandleFunc("POST /content/lookup", s.handleLookup)
 	mux.HandleFunc("POST /content/download", s.handleDownload)

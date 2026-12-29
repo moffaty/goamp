@@ -87,9 +87,9 @@ test('J finds a track in the queue and plays it', async ({ page }) => {
 test('what leaves the computer has a tab of its own', async ({ page }) => {
   await start(page)
   await page.keyboard.press('Control+Comma')
-  await expect(page.locator('#settings-pane-interface #if-seed')).toHaveCount(0)
+  await expect(page.locator('#settings-pane-interface #if-share')).toHaveCount(0)
   await page.locator('#settings-tab-data').click()
-  for (const id of ['if-seed', 'if-taste', 'if-stats', 'if-discord', 'if-log']) await expect(page.locator(`#settings-pane-data #${id}`)).toBeVisible()
+  for (const id of ['if-internet', 'if-share', 'if-upload', 'if-onplay', 'if-taste', 'if-stats', 'if-discord', 'if-log']) await expect(page.locator(`#settings-pane-data #${id}`)).toBeVisible()
 })
 
 test('the text of a foreign site never becomes part of the page', async ({ page }) => {

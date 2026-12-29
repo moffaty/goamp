@@ -7,6 +7,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { findTrack, type Found } from './find-track'
 import type { Wanted } from './match'
+import type { Offer } from '../p2p/network'
 import { logError } from '../lib/errors'
 import { t } from '../i18n'
 
@@ -42,6 +43,8 @@ export interface ImportProgress {
 export interface ImportResult {
   name: string
   added: number
+  /** Kept in the playlist without a source until the user agrees to get them. */
+  offers: { track: ImportedTrack; offer: Offer }[]
   missing: ImportedTrack[]
   /** Tracks the service showed, when that may not be all of them; otherwise 0. */
   shown: number
@@ -102,11 +105,12 @@ export async function importExternalPlaylist(
   const list = await fetchList(url)
   const stats = { failed: 0 }
   const found = await findAll(list.tracks, onProgress, deps.find, undefined, stats)
-  const added = found.filter(Boolean).length
+  const offers = list.tracks.flatMap((track, i) => (found[i]?.offer ? [{ track, offer: found[i].offer }] : []))
+  const added = found.filter(Boolean).length - offers.length
   const service = { spotify: 'Spotify', yandex: t('Yandex Music'), vk: 'VK' }[list.service]
   const name = `${list.name} (${service})`
-  if (added) await save(name, list.tracks.map((track, i) => ({ track, found: found[i] ?? null })))
-  return { name, added, missing: list.tracks.filter((_, i) => !found[i]), shown: list.partial ? list.tracks.length : 0, failed: stats.failed }
+  if (added || offers.length) await save(name, list.tracks.map((track, i) => ({ track, found: found[i] ?? null })))
+  return { name, added, offers, missing: list.tracks.filter((_, i) => !found[i]), shown: list.partial ? list.tracks.length : 0, failed: stats.failed }
 }
 
 async function savePlaylist(name: string, tracks: Entry[]): Promise<void> {
@@ -118,7 +122,7 @@ async function savePlaylist(name: string, tracks: Entry[]): Promise<void> {
       title: track.title,
       artist: track.artist,
       duration: found?.duration ?? track.duration,
-      source: found?.source ?? MISSING,
+      source: found && !found.offer ? found.source : MISSING,
       source_id: found?.source_id ?? '',
       genre: found?.genre ?? '',
     })

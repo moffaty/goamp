@@ -56,10 +56,29 @@ export function showAutoplayStatus(text: string, sticky = false): void {
   showStatus(t("Autoplay: {text}", { text }), sticky)
 }
 
-/** Show a message in the status line, without the autoplay prefix. */
-export function showStatus(text: string, sticky = false): void {
+/**
+ * Show a message in the status line, without the autoplay prefix. An `action`
+ * is a button beside it, and the message stays long enough to press it.
+ */
+export function showStatus(text: string, sticky = false, action?: { label: string; run: () => void }): void {
   const e = ensureEl()
-  e.textContent = text
+  const old = e.querySelector('button')
+  // Progress changes the text many times: a click must not miss the button.
+  if (action && old?.textContent === action.label && old.previousSibling) {
+    old.previousSibling.textContent = text
+    old.onclick = press(action.run)
+  } else {
+    e.textContent = text
+    if (action) {
+      const b = document.createElement('button')
+      b.className = 'gr-btn gr-btn--sm'
+      b.style.cssText = 'display:block;margin-top:4px;'
+      b.textContent = action.label
+      b.onclick = press(action.run)
+      e.append(b)
+    }
+  }
+  e.style.pointerEvents = action ? 'auto' : 'none'
   e.style.display = 'block'
   placeByPlayer(e)
   if (hideTimer) {
@@ -69,8 +88,13 @@ export function showStatus(text: string, sticky = false): void {
   if (!sticky) {
     hideTimer = setTimeout(() => {
       if (el) el.style.display = 'none'
-    }, 5000)
+    }, action ? 15_000 : 5000)
   }
+}
+
+const press = (run: () => void) => () => {
+  hideAutoplayStatus()
+  run()
 }
 
 export function hideAutoplayStatus(): void {

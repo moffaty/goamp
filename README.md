@@ -28,9 +28,9 @@ files, learns your taste, and pretends it's 1999.
 - **Your music**: pick genres and artists at the first start or in Settings; the radio starts from them, their new releases show up
 - **Internet radio**, **playlists**, **scrobbling** (Last.fm / ListenBrainz)
 - **P2P node** — Go-based libp2p sidecar for peer-based recommendations, taste
-  gossip, and peer-to-peer transfer of downloaded track audio. Peers are found
-  on the local network only, not over the internet yet. Seeding is
-  **off by default** and takes explicit consent; the archive stays within quota.
+  gossip, and peer-to-peer transfer of tracks, on the local network and over the
+  internet. Searching and sharing are **off by default**, each with a question of
+  its own; Settings → Data has the list of what is shared and the upload speed.
   While nothing is shared, the node opens nothing to the network and looks for nobody
 - **Modular architecture** — sources, renderers, features all plug in via
   `IFeature` / `ISource` / `IRenderer` interfaces
@@ -213,8 +213,9 @@ failed check rather than a silent update.
   guard (`verify::registration`): it proves every `#[tauri::command]` fn is
   actually wired into `lib.rs`'s handler, not that the command *works*. Radio
   (beyond `radio_now_playing`/`radio_list_cached`), moods (beyond
-  `list_mood_channels`/`list_tag_weights`), YouTube (beyond `get_seed_enabled`),
-  settings (beyond `feature_flags_list`), surveys, downloads, and P2P are not
+  `list_mood_channels`/`list_tag_weights`), YouTube,
+  settings (beyond `feature_flags_list`), surveys, downloads, and P2P (beyond
+  `p2p_choices`) are not
   invoked by anything in this gate.
 - **Seven commands are permanently outside the gate.** `download_track`,
   `extract_audio`, `extract_audio_url` and `extract_audio_stream_url` spawn
@@ -260,11 +261,20 @@ goamp-node/           Go P2P sidecar (libp2p, mDNS, GossipSub)
 
 GOAMP sends usage statistics to Aptabase: which features are used and which
 errors happen, without track names, searches, playlist names or file paths.
-Turn it off in Settings → Interface.
+Turn it off in Settings → Data.
 
-Nothing goes to other GOAMP users until you allow it there: seeding your
-downloads and sharing your taste (liked and most played tracks, with names)
-are two separate switches, both off by default.
+Nothing goes to other GOAMP users until you allow it there. These are separate
+switches, all off by default:
+
+- **Searching over the internet.** Others see your IP address, the permanent
+  number of your GOAMP and the songs you look for: by the button and when you
+  import a playlist.
+- **Searching while playing.** The same for every YouTube track you play.
+- **Sharing tracks** on the local network or with everybody. Only the list in
+  "What is shared" is given away; downloads join it, tracks that came from the
+  network do not. Anybody can check whether you have a song they know.
+- **Sharing your taste** (liked and most played tracks, with names), on the
+  local network only.
 
 ## License
 

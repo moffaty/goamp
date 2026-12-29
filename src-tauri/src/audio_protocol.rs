@@ -131,8 +131,22 @@ async fn serve(app: &AppHandle, uri: &str, range: Option<&str>) -> Response<Cow<
     let mut last = err(502, "no answer");
     for _ in 0..2 {
         // 2. Resolve the direct CDN URL (in-memory cached; yt-dlp -g with retry).
-        let cdn = match resolve_url(app, &video_id).await {
-            Ok(u) => u,
+        let sound = crate::commands::youtube::first_sound(
+            // Goes on when the network is faster: yt-dlp cleans up after itself.
+            site_url(app, &video_id),
+            from_network(app, &video_id, parse_range(range).0),
+        )
+        .await;
+        let cdn = match sound {
+            Ok((url, false)) => url,
+            Ok((file, true)) => {
+                let range = range.map(String::from);
+                return tauri::async_runtime::spawn_blocking(move || {
+                    serve_file(&file, range.as_deref())
+                })
+                .await
+                .unwrap_or_else(|e| err(500, &format!("cache read: {e}")));
+            }
             Err(e) => return err(502, &format!("resolve failed: {e}")),
         };
 
@@ -173,15 +187,39 @@ fn total_of(content_range: Option<String>) -> Option<u64> {
     content_range?.rsplit('/').next()?.trim().parse().ok()
 }
 
+async fn site_url(app: &AppHandle, video_id: &str) -> Result<String, String> {
+    if let Some(url) = known_url(video_id) {
+        return Ok(url);
+    }
+    let (app, id) = (app.clone(), video_id.to_string());
+    tauri::async_runtime::spawn(async move { resolve_url(&app, &id).await })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Asks the network for a track that is played. A phone has no P2P node.
+async fn from_network(app: &AppHandle, video_id: &str, start: u64) -> Option<String> {
+    #[cfg(desktop)]
+    return crate::p2p_search::for_playing(app, video_id, start).await;
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, video_id, start);
+        None
+    }
+}
+
+fn known_url(video_id: &str) -> Option<String> {
+    let cache = URL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .get(video_id)
+        .filter(|c| c.at.elapsed() < URL_TTL)
+        .map(|c| c.url.clone())
+}
+
 /// yt-dlp -g with an in-memory URL cache and one retry.
 async fn resolve_url(app: &AppHandle, video_id: &str) -> Result<String, String> {
-    {
-        let cache = URL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = cache.get(video_id) {
-            if c.at.elapsed() < URL_TTL {
-                return Ok(c.url.clone());
-            }
-        }
+    if let Some(url) = known_url(video_id) {
+        return Ok(url);
     }
 
     let mut last_err = String::from("unknown error");

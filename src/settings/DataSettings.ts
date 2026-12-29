@@ -6,7 +6,8 @@ import { isDiscordEnabled, setDiscordEnabled, discordAvailable } from "../media/
 import { flushLog } from "../lib/event-log";
 import { isAnalyticsEnabled, setAnalyticsEnabled } from "../lib/analytics";
 import { askTasteSharing, getTasteSharing, setTasteSharing } from "../recommendations/taste-sharing";
-import { getSeedEnabled, setSeedEnabled } from "../youtube/seeding-service";
+import { askInternet, askOnPlay, askShare, choose, getChoices, mayAsk, type Choices, type Share } from "../p2p/choices";
+import { refreshSharedPanel, sharedList, toggleSharedPanel } from "../p2p/SharedPanel";
 import { askYes } from "../webamp/ask";
 import { setTone, errorText } from "../webamp/retro-ui";
 import { isMobile } from "../lib/platform";
@@ -16,10 +17,31 @@ export function mountDataSettings(root: HTMLElement): () => void {
   root.innerHTML = `
     <section class="gr-section">
       <label class="gr-row gr-check" data-desktop>
-        <input id="if-seed" type="checkbox" />
+        <input id="if-internet" type="checkbox" />
         <span class="gr-check-text">
-          <span>${t("Seed downloads (P2P)")}</span>
-          <span class="gr-hint">${t("Shares your downloaded tracks with GOAMP users on your local network and shows Peers in the menu")}</span>
+          <span>${t("Search the network over the internet (P2P)")}</span>
+          <span class="gr-hint">${t("Finds tracks at other GOAMP users when YouTube does not have them. They see your IP address and what you look for")}</span>
+        </span>
+      </label>
+      <div class="gr-row-inline" data-desktop style="gap:8px">
+        <label for="if-share" class="gr-label" style="white-space:nowrap">${t("Share my tracks")}</label>
+        <select id="if-share" class="gr-select" style="width:176px;flex:none">
+          <option value="none">${t("With nobody")}</option>
+          <option value="lan">${t("On the local network")}</option>
+          <option value="all">${t("With everybody")}</option>
+        </select>
+        <button id="if-shared" type="button" class="gr-btn gr-btn--sm">${t("What is shared")}</button>
+      </div>
+      <label class="gr-row-inline" data-desktop style="gap:8px">
+        <span class="gr-label" style="white-space:nowrap">${t("Upload speed, Mbit/s")}</span>
+        <input id="if-upload" class="gr-input" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="${t("no limit")}" style="width:96px;flex:none" />
+      </label>
+      <span class="gr-hint" data-desktop>${t("For the internet only, all users together. Empty is no limit. The local network has none")}</span>
+      <label class="gr-row gr-check" data-desktop>
+        <input id="if-onplay" type="checkbox" />
+        <span class="gr-check-text">
+          <span>${t("Search the network while playing")}</span>
+          <span class="gr-hint">${t("A second source for tracks from YouTube. Other users see each one you play")}</span>
         </span>
       </label>
       <label class="gr-row gr-check" data-desktop>
@@ -29,7 +51,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
           <span class="gr-hint">${t("Sends your liked and most played tracks to GOAMP users on your local network for shared charts and recommendations")}</span>
         </span>
       </label>
-      <span class="gr-hint">${t("While both P2P boxes are off, GOAMP does not look for other users or answer them")}</span>
+      <span class="gr-hint" data-desktop>${t("While all of this is off, GOAMP does not look for other users or answer them")}</span>
       <label class="gr-row gr-check">
         <input id="if-stats" type="checkbox" ${isAnalyticsEnabled() ? "checked" : ""} />
         <span class="gr-check-text">
@@ -80,17 +102,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
 
   const notSaved = (e: unknown) =>
     setTone(root.querySelector("#if-share-msg"), t("Could not save the setting. {v}", { v: errorText(e) }), "error");
-  const seed = root.querySelector<HTMLInputElement>("#if-seed")!;
-  seed.addEventListener("change", async () => {
-    // Informed consent before sharing any downloaded audio with peers.
-    if (seed.checked) {
-      seed.checked = false;
-      if (!(await askYes(t("Seeding shares your downloaded tracks with GOAMP users on your local network and asks them for tracks you play, so they can see what you look for. You are responsible for the content you share. Enable seeding?"), t("Enable")))) return;
-      seed.checked = true;
-    }
-    const on = seed.checked;
-    setSeedEnabled(on).catch((e) => { seed.checked = !on; notSaved(e); });
-  });
+  const drawP2P = mountP2P(root, notSaved);
 
   const taste = root.querySelector<HTMLInputElement>("#if-taste")!;
   taste.addEventListener("change", async () => {
@@ -134,9 +146,75 @@ export function mountDataSettings(root: HTMLElement): () => void {
   return () => {
     void showCache("audio_cache_size");
     if (!phone) void drawRemote();
-    getSeedEnabled().then((v) => { seed.checked = v; }).catch(() => {});
+    if (!phone) void drawP2P();
     getTasteSharing().then((v) => { taste.checked = v; }).catch(() => {});
   };
+}
+
+/** The network of GOAMP users: each choice is asked about before it is made. */
+function mountP2P(root: HTMLElement, notSaved: (e: unknown) => void): () => Promise<void> {
+  const internet = root.querySelector<HTMLInputElement>("#if-internet")!;
+  const share = root.querySelector<HTMLSelectElement>("#if-share")!;
+  const upload = root.querySelector<HTMLInputElement>("#if-upload")!;
+  const onPlay = root.querySelector<HTMLInputElement>("#if-onplay")!;
+  let now: Choices = { internet: false, share: "none", upload: 5, on_play: false };
+  const draw = (c: Choices) => {
+    now = c;
+    internet.checked = c.internet;
+    share.value = c.share;
+    // Not while it is being typed.
+    if (document.activeElement !== upload) upload.value = c.upload ? String(c.upload) : "";
+    onPlay.checked = c.on_play;
+    onPlay.disabled = !mayAsk(c);
+  };
+  const save = async (change: Partial<Choices>) => {
+    try {
+      draw(await choose(change));
+      refreshSharedPanel();
+      setTone(root.querySelector("#if-share-msg"), "");
+    } catch (e) {
+      draw(now);
+      notSaved(e);
+    }
+  };
+
+  internet.addEventListener("change", async () => {
+    const on = internet.checked;
+    internet.checked = now.internet;
+    if (on && !(await askInternet())) return;
+    await save({ internet: on });
+  });
+  share.addEventListener("change", async () => {
+    const to = share.value as Share;
+    share.value = now.share;
+    if (to === now.share) return;
+    // Less than before needs no question.
+    if (to === "none" || (to === "lan" && now.share === "all")) return save({ share: to });
+    try {
+      if (to === "all" && !now.internet && !(await askInternet())) return;
+      if (!(await askShare(to, (await sharedList()).total))) return;
+    } catch (e) {
+      return notSaved(e);
+    }
+    await save(to === "all" ? { share: to, internet: true } : { share: to });
+  });
+  root.querySelector("#if-shared")!.addEventListener("click", () => toggleSharedPanel());
+  upload.addEventListener("change", () => {
+    const text = upload.value.trim();
+    const n = Math.round(Number(text));
+    // What is not a speed must not become "no limit": only an empty field is.
+    const bad = upload.validity.badInput || Number(text) < 0 || (text !== "" && !Number.isFinite(n));
+    const to = bad ? now.upload : text === "" ? 0 : Math.min(Math.max(n, 1), 10_000);
+    upload.value = to ? String(to) : "";
+    if (to !== now.upload) void save({ upload: to });
+  });
+  onPlay.addEventListener("change", async () => {
+    const on = onPlay.checked;
+    onPlay.checked = now.on_play;
+    if (on && !(await askOnPlay())) return;
+    await save({ on_play: on });
+  });
+  return () => getChoices().then(draw).catch(() => {});
 }
 
 interface RemoteStatus {

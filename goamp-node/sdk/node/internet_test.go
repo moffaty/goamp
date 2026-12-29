@@ -64,7 +64,7 @@ func shares(t *testing.T, key string, sound []byte) *content.Library {
 	path := filepath.Join(t.TempDir(), "track.mp3")
 	require.NoError(t, os.WriteFile(path, sound, 0o600))
 	l := content.Open(t.TempDir())
-	_, err := l.Add(path, content.Manifest{Artist: "Artist", Title: "Title", Duration: 3, Format: "mp3"}, []string{key})
+	_, err := l.Add(context.Background(), path, content.Manifest{Artist: "Artist", Title: "Title", Duration: 3, Format: "mp3"}, []string{key})
 	require.NoError(t, err)
 	return l
 }
