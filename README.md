@@ -269,7 +269,7 @@ switches, all off by default:
 - **Searching over the internet.** Others see your IP address, the permanent
   number of your GOAMP and the songs you look for: by the button and when you
   import a playlist.
-- **Searching while playing.** The same for every track you play.
+- **Searching while playing.** The same for every YouTube track you play.
 - **Sharing tracks** on the local network or with everybody. Only the list in
   "What is shared" is given away; downloads join it, tracks that came from the
   network do not. Anybody can check whether you have a song they know.

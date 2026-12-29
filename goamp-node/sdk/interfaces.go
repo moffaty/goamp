@@ -87,17 +87,11 @@ type Found struct {
 	Internet bool `json:"internet"`
 }
 
-// Shared is a file that is offered now.
-type Shared struct {
-	File string `json:"file"`
-	Path string `json:"path"`
-}
-
 // Exchange passes described files between peers.
 type Exchange interface {
 	Share(ctx context.Context, f SharedFile) (file string, err error)
 	Unshare(file string) error
-	Shared() []Shared
+	Keep(paths []string) (held []string, err error)
 	Lookup(ctx context.Context, keys []string) (Found, error)
 	Download(ctx context.Context, file, path string, progress func(done, total int64)) error
 }

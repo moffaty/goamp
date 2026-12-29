@@ -140,7 +140,13 @@ async fn fetch(
         .await
         .map_err(|_| "the network is off".to_string())?;
     if !answer.status().is_success() {
-        return Err(answer.text().await.unwrap_or_default().trim().to_string());
+        let why = answer.text().await.unwrap_or_default();
+        eprintln!("[goamp] from the network: {}", why.trim());
+        return Err(if why.contains("being written") {
+            "this track is being downloaded already".into()
+        } else {
+            "the network is off".into()
+        });
     }
     let body: serde_json::Value = answer.json().await.map_err(|e| e.to_string())?;
     let job = Job(body["job"].as_str().ok_or("no download began")?.to_string());
@@ -194,17 +200,32 @@ fn mark_wrong(db: &Db, file: &str) {
     let _ = conn.execute("INSERT OR IGNORE INTO p2p_wrong (file) VALUES (?1)", [file]);
 }
 
+/// Whether the file at `path` still is the one that came, not another in its
+/// place.
+fn is_still(path: &str, size: i64, sum: &str) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() as i64 == size)
+        && sha256_of(path).as_deref() == Some(sum)
+}
+
 /// Where the file is already, if it was got before and still is there.
-fn have(db: &Db, file: &str) -> Option<String> {
-    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-    let paths: Vec<String> = conn
-        .prepare("SELECT path FROM p2p_got WHERE file = ?1")
-        .ok()?
-        .query_map([file], |r| r.get(0))
-        .ok()?
-        .flatten()
-        .collect();
-    paths.into_iter().find(|p| Path::new(p).is_file())
+async fn have(db: &Db, file: &str) -> Option<String> {
+    let rows: Vec<(String, i64, String)> = {
+        let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut q = conn
+            .prepare("SELECT path, size, sha256 FROM p2p_got WHERE file = ?1")
+            .ok()?;
+        let rows = q
+            .query_map([file], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .ok()?;
+        rows.flatten().collect()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        rows.into_iter()
+            .find(|(path, size, sum)| is_still(path, *size, sum))
+            .map(|r| r.0)
+    })
+    .await
+    .ok()?
 }
 
 /// A name in `dir` that is free.
@@ -263,7 +284,7 @@ pub async fn p2p_get<R: tauri::Runtime>(
         .as_ref()
         .and_then(|o| o.get(&file).cloned())
         .ok_or("this file was not found yet")?;
-    if let Some(path) = have(&db, &file) {
+    if let Some(path) = have(&db, &file).await {
         return Ok(path);
     }
     let parts = app
@@ -297,21 +318,12 @@ pub async fn p2p_get<R: tauri::Runtime>(
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let sum = sha256_of(&part.to_string_lossy()).ok_or("the file is gone")?;
         let dest = free_name(&dir, &stem, &format);
-        put(&part, &dest).map_err(|e| e.to_string())?;
         let path = dest.to_string_lossy().to_string();
-        // Before anybody plays it: without the row it could be shared further.
-        let saved = {
-            let db = app2.state::<Db>();
-            let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-            conn.execute(
-                "INSERT OR REPLACE INTO p2p_got (path, file, size, sha256) VALUES (?1, ?2, ?3, ?4)",
-                rusqlite::params![path, file, offer.size as i64, sum],
-            )
-        };
-        if let Err(e) = saved {
-            let _ = std::fs::remove_file(&dest);
-            return Err(e.to_string());
-        }
+        let size = std::fs::metadata(&part).map_err(|e| e.to_string())?.len() as i64;
+        // Before the file is there: without the note it could be shared further.
+        let db = app2.state::<Db>();
+        crate::p2p_shared::came(&db, &path, &file, size, &sum).map_err(|e| e.to_string())?;
+        put(&part, &dest).map_err(|e| e.to_string())?;
         Ok(path)
     })
     .await
@@ -328,70 +340,123 @@ pub fn p2p_stop(file: String) {
 /// "Not this song": removes a file that came from the network and never offers
 /// it again. Playlists look for the song anew. Other files are not touched.
 #[tauri::command]
-pub fn p2p_not_it<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
-    let db = app.state::<Db>();
-    let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
-    let file: String = conn
-        .query_row("SELECT file FROM p2p_got WHERE path = ?1", [&path], |r| {
-            r.get(0)
-        })
+pub async fn p2p_not_it<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    path: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || not_it(&app.state::<Db>(), &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn not_it(db: &Db, path: &str) -> Result<(), String> {
+    let lock = || db.0.lock().unwrap_or_else(|e| e.into_inner());
+    let (file, size, sum): (String, i64, String) = lock()
+        .query_row(
+            "SELECT file, size, sha256 FROM p2p_got WHERE path = ?1",
+            [path],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .map_err(|_| "this file did not come from the network".to_string())?;
-    match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-        _ => {}
+    // The user may have put a file of their own there.
+    if is_still(path, size, &sum) {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }
-    conn.execute(
+    let mut conn = lock();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "INSERT OR IGNORE INTO p2p_wrong (file) VALUES (?1)",
         [&file],
     )
-    .and_then(|_| conn.execute("DELETE FROM p2p_got WHERE path = ?1", [&path]))
-    .and_then(|_| conn.execute("DELETE FROM p2p_shared WHERE path = ?1", [&path]))
+    .and_then(|_| tx.execute("DELETE FROM p2p_got WHERE path = ?1", [path]))
     .and_then(|_| {
-        conn.execute(
+        tx.execute(
             "UPDATE playlist_tracks SET source = 'missing', source_id = ''
                  WHERE source = 'network' AND source_id = ?1",
-            [&path],
+            [path],
         )
     })
-    .map(|_| ())
+    .and_then(|_| tx.commit())
     .map_err(|e| e.to_string())
 }
 
 /// How long a track that is played is looked for.
 const PLAY_SECONDS: u64 = 20;
 
-/// The sound of a track that is being played, put into the cache at `base`.
-/// None unless the user chose to search the network for everything played.
+/// And how long it may take to come: the listener waits.
+const PLAY_FETCH: Duration = Duration::from_secs(45);
+
+/// A place for a download. It is removed only when the node has let go of the
+/// file: Windows does not remove an open one.
+struct Place(Option<crate::commands::youtube::WorkDir>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let work = self.0.take();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            drop(work);
+        });
+    }
+}
+
+/// The sound of a video that is being played, from byte `start` on. None unless
+/// the user chose to search the network for everything played. Nobody looked at
+/// what comes, so it is used until GOAMP closes and not kept with the rest.
 pub(crate) async fn for_playing<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    key: &str,
-    base: &Path,
+    video_id: &str,
+    start: u64,
 ) -> Option<String> {
     let db = app.state::<Db>();
     if !Choices::read(&db).on_play {
         return None;
     }
-    let length = known_length(&db, key);
-    let found = lookup(&db, &[key.to_string()], PLAY_SECONDS).await.ok()?;
-    let mut offers = found.offers;
-    // Nobody looks at what is taken here, so the length must fit.
-    offers.retain(|o| length.is_none_or(|d| crate::audio_check::close(o.duration, d)));
-    sort(&mut offers, length.unwrap_or(0.0));
+    let cache = crate::commands::youtube::cache_dir(app);
+    let dir = cache.join("network");
+    static NEW: std::sync::Once = std::sync::Once::new();
+    NEW.call_once(|| {
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+    let base = dir.join(video_id);
+    if let Some(path) = crate::commands::youtube::find_cached_file(&base) {
+        return Some(path);
+    }
+    // A track that began at its site cannot go on from another file.
+    if start > 0 {
+        return None;
+    }
+    let key = format!("youtube:{video_id}");
+    // An offer is told from another song only by its length.
+    let length = known_length(&db, &key)?;
+    let mut offers = lookup(&db, &[key], PLAY_SECONDS).await.ok()?.offers;
+    offers.retain(|o| crate::audio_check::close(o.duration, length));
+    sort(&mut offers, length);
     let offer = offers.first()?;
-    let work = crate::commands::youtube::WorkDir::new(base.parent()?).ok()?;
-    let at = work.0.join("track");
-    fetch(&offer.file, &at, |_, _| {}, || false).await.ok()?;
+    let work = Place(Some(crate::commands::youtube::WorkDir::new(&cache).ok()?));
+    let at = work.0.as_ref()?.0.join("track");
+    tokio::time::timeout(PLAY_FETCH, fetch(&offer.file, &at, |_, _| {}, || false))
+        .await
+        .ok()?
+        .ok()?;
     let format = checked(&db, offer, &at).await.ok()?;
-    let named = work.0.join(format!("track.{format}"));
-    std::fs::rename(&at, &named).ok()?;
-    crate::commands::youtube::publish(&named, base).ok()
+    std::fs::create_dir_all(&dir).ok()?;
+    let to = dir.join(format!("{video_id}.{format}"));
+    std::fs::rename(&at, &to).ok()?;
+    Some(to.to_string_lossy().into_owned())
 }
 
 fn known_length(db: &Db, key: &str) -> Option<f64> {
+    if let Some(d) = crate::commands::youtube::listed_length(key) {
+        return Some(d);
+    }
     let (source, id) = key.split_once(':')?;
     let conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
     conn.query_row(
-        "SELECT duration FROM track_identity WHERE source = ?1 AND source_id = ?2 AND duration > 0",
+        "SELECT duration FROM track_identity WHERE source = ?1 AND source_id = ?2 AND duration > 0
+         UNION ALL
+         SELECT duration FROM playlist_tracks WHERE source = ?1 AND source_id = ?2 AND duration > 0
+         LIMIT 1",
         [source, id],
         |r| r.get(0),
     )
@@ -443,6 +508,42 @@ mod tests {
         for bad in ["", "../../x", &"g".repeat(64), &"a".repeat(63)] {
             assert!(!is_number(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_the_file_that_came_is_thrown_out() {
+        let dir = std::env::temp_dir().join(format!("goamp-net-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = test_db();
+        let path = dir.join("a.mp3").to_string_lossy().to_string();
+        std::fs::write(&path, b"theirs").unwrap();
+        assert!(not_it(&db, &path).is_err());
+        let sum = sha256_of(&path).unwrap();
+        crate::p2p_shared::came(&db, &path, "f", 6, &sum).unwrap();
+        // Another file of the same size took its place.
+        std::fs::write(&path, b"my own").unwrap();
+        not_it(&db, &path).unwrap();
+        assert!(Path::new(&path).exists());
+        std::fs::write(&path, b"theirs").unwrap();
+        crate::p2p_shared::came(&db, &path, "f", 6, &sum).unwrap();
+        not_it(&db, &path).unwrap();
+        assert!(!Path::new(&path).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_length_comes_from_the_playlists_too() {
+        let db = test_db();
+        assert_eq!(known_length(&db, "youtube:nowhere"), None);
+        db.0.lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO playlists (id, name, created_at, updated_at) VALUES ('p', 'P', 0, 0);
+                 INSERT INTO playlist_tracks (id, playlist_id, position, title, artist, duration, source, source_id)
+                 VALUES ('t', 'p', 0, 'T', 'A', 200, 'youtube', 'abc')",
+            )
+            .unwrap();
+        assert_eq!(known_length(&db, "youtube:abc"), Some(200.0));
     }
 
     #[test]

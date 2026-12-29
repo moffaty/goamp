@@ -5,11 +5,10 @@
 use crate::db::Db;
 use crate::track_id::name_keys;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
 
 pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -31,6 +30,11 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
             file TEXT NOT NULL,
             size INTEGER NOT NULL,
             sha256 TEXT NOT NULL
+        );
+        -- The same, but never forgotten: a file may be moved or copied.
+        CREATE TABLE IF NOT EXISTS p2p_got_sums (
+            sha256 TEXT PRIMARY KEY,
+            size INTEGER NOT NULL
         );
         -- Files that were not the song they said to be.
         CREATE TABLE IF NOT EXISTS p2p_wrong (file TEXT PRIMARY KEY);
@@ -67,6 +71,24 @@ struct List {
     nameless: usize,
 }
 
+/// Notes a file as one that came from the network.
+#[cfg(desktop)]
+pub fn came(db: &Db, path: &str, file: &str, size: i64, sum: &str) -> Result<(), rusqlite::Error> {
+    let mut conn = db.0.lock().unwrap_or_else(|e| e.into_inner());
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT OR IGNORE INTO p2p_got_sums (sha256, size) VALUES (?1, ?2)",
+        params![sum, size],
+    )?;
+    tx.execute(
+        "INSERT OR REPLACE INTO p2p_got (path, file, size, sha256) VALUES (?1, ?2, ?3, ?4)",
+        params![path, file, size, sum],
+    )?;
+    // A choice for another file that was there.
+    tx.execute("DELETE FROM p2p_shared WHERE path = ?1", [path])?;
+    tx.commit()
+}
+
 /// The shared files. `hash` reads the hash of a file that may have come from the
 /// network; the database is not locked then.
 fn list(db: &Db, hash: impl Fn(&str) -> Option<String>) -> Result<List, rusqlite::Error> {
@@ -101,21 +123,32 @@ fn list(db: &Db, hash: impl Fn(&str) -> Option<String>) -> Result<List, rusqlite
             })
         })?
         .collect::<Result<_, _>>()?;
-    let came: Vec<(String, i64, String)> = conn
-        .prepare("SELECT path, size, sha256 FROM p2p_got")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let got_paths: HashSet<String> = conn
+        .prepare("SELECT path FROM p2p_got")?
+        .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    let came: Vec<(i64, String)> = conn
+        .prepare("SELECT size, sha256 FROM p2p_got_sums")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let library: Vec<String> = crate::library::list_folders(&conn)?
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
     drop(conn);
     let mut got: HashMap<i64, HashSet<String>> = HashMap::new();
-    let mut got_paths = HashSet::new();
-    for (path, size, sum) in came {
-        got_paths.insert(path);
+    for (size, sum) in came {
         got.entry(size).or_default().insert(sum);
     }
 
     from_folders.retain(|t| {
         let path = Path::new(&t.path);
-        folders.iter().any(|f| path.starts_with(f))
+        // Of folders within each other the inner one decides.
+        library
+            .iter()
+            .filter(|f| path.starts_with(f))
+            .max_by_key(|f| Path::new(f).components().count())
+            .is_some_and(|f| folders.contains(f))
             && !decided.contains(&t.path)
             && !got_paths.contains(&t.path)
             // Moved or copied, it is still not the user's own file.
@@ -161,26 +194,31 @@ async fn list_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<List, 
 
 // --- the node ---
 
-#[derive(Deserialize)]
-struct Held {
-    file: String,
-    path: String,
-}
-
 /// Which list is being given to the node; an older one stops.
-static TURN: AtomicU64 = AtomicU64::new(0);
-/// Held while one file is given, so that it cannot slip in after its removal.
-static GIVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+#[cfg(desktop)]
+static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(not(desktop))]
+pub async fn tell_node<R: tauri::Runtime>(_: &tauri::AppHandle<R>) -> Result<(), String> {
+    Ok(())
+}
 
 /// Makes the node forget what is not shared any more, or fails. New files are
 /// given to it in the background: it reads each one whole.
+#[cfg(desktop)]
 pub async fn tell_node<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    #[derive(serde::Deserialize)]
+    struct Kept {
+        held: HashSet<String>,
+    }
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
-    let _given = GIVING.lock().await;
     let tracks = list_now(app).await?.tracks;
-    let wait = std::time::Duration::from_secs(15);
-    let held: Vec<Held> = crate::node_addr::get("/content/share")
-        .timeout(wait)
+    let paths: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+    let there: Kept = crate::node_addr::post("/content/keep")
+        // It looks at every file.
+        .timeout(std::time::Duration::from_secs(120))
+        .json(&serde_json::json!({ "paths": paths }))
         .send()
         .await
         .and_then(|r| r.error_for_status())
@@ -188,19 +226,8 @@ pub async fn tell_node<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    let wanted: HashSet<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
-    for h in held.iter().filter(|h| !wanted.contains(h.path.as_str())) {
-        crate::node_addr::delete(&format!("/content/share/{}", h.file))
-            .timeout(wait)
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| e.to_string())?;
-    }
-    let there: HashSet<String> = held.into_iter().map(|h| h.path).collect();
     tauri::async_runtime::spawn(async move {
-        for t in tracks.into_iter().filter(|t| !there.contains(&t.path)) {
-            let _one = GIVING.lock().await;
+        for t in tracks.into_iter().filter(|t| !there.held.contains(&t.path)) {
             if TURN.load(Ordering::SeqCst) != turn {
                 return;
             }
@@ -212,6 +239,7 @@ pub async fn tell_node<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
     Ok(())
 }
 
+#[cfg(desktop)]
 async fn give(t: &Shared) -> Result<(), String> {
     let path = t.path.clone();
     let sound =
@@ -426,6 +454,25 @@ mod tests {
         .unwrap();
     }
 
+    fn folder(db: &Db, path: &str) {
+        let conn = db.0.lock().unwrap();
+        conn.execute("INSERT INTO library_folders (path) VALUES (?1)", [path])
+            .unwrap();
+    }
+
+    #[test]
+    fn an_inner_folder_decides_for_itself() {
+        let db = test_db();
+        folder(&db, "/music");
+        folder(&db, "/music/private");
+        library(&db, "/music/a.mp3", "A", 1);
+        library(&db, "/music/private/b.mp3", "B", 1);
+        sql(&db, "INSERT INTO p2p_folders VALUES ('/music')");
+        assert_eq!(paths(&db), ["/music/a.mp3"]);
+        sql(&db, "UPDATE p2p_folders SET path = '/music/private'");
+        assert_eq!(paths(&db), ["/music/private/b.mp3"]);
+    }
+
     fn sql(db: &Db, text: &str) {
         db.0.lock().unwrap().execute_batch(text).unwrap();
     }
@@ -439,6 +486,7 @@ mod tests {
     #[test]
     fn a_folder_is_shared_only_when_picked() {
         let db = test_db();
+        folder(&db, "/music");
         library(&db, "/music/a.mp3", "A", 1);
         library(&db, "/musical/b.mp3", "B", 1);
         assert!(paths(&db).is_empty());
@@ -449,6 +497,7 @@ mod tests {
     #[test]
     fn do_not_share_is_stronger_than_the_folder() {
         let db = test_db();
+        folder(&db, "/music");
         library(&db, "/music/a.mp3", "A", 1);
         library(&db, "/music/b.mp3", "B", 1);
         sql(
@@ -462,15 +511,18 @@ mod tests {
     #[test]
     fn what_came_from_the_network_goes_no_further() {
         let db = test_db();
+        folder(&db, "/m");
         for (path, size) in [("/m/got.mp3", 5), ("/m/copy.mp3", 5), ("/m/own.mp3", 5)] {
             library(&db, path, "A", size);
         }
-        sql(
-            &db,
-            "INSERT INTO p2p_folders VALUES ('/m');
-             INSERT INTO p2p_got VALUES ('/m/got.mp3', 'f', 5, 'same')",
-        );
+        sql(&db, "INSERT INTO p2p_folders VALUES ('/m')");
+        came(&db, "/m/got.mp3", "f", 5, "same").unwrap();
         assert_eq!(paths(&db), ["/m/own.mp3"]);
+        // Also after another file took its place and that one was thrown out.
+        came(&db, "/m/got.mp3", "g", 9, "other").unwrap();
+        sql(&db, "DELETE FROM p2p_got");
+        assert!(!paths(&db).contains(&"/m/copy.mp3".into()));
+        came(&db, "/m/got.mp3", "f", 5, "same").unwrap();
         // Unless the user picks this very file.
         sql(
             &db,
@@ -482,6 +534,7 @@ mod tests {
     #[test]
     fn files_nobody_could_find_are_counted() {
         let db = test_db();
+        folder(&db, "/m");
         library(&db, "/m/a.mp3", "", 1);
         sql(
             &db,

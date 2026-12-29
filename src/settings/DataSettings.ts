@@ -7,7 +7,7 @@ import { flushLog } from "../lib/event-log";
 import { isAnalyticsEnabled, setAnalyticsEnabled } from "../lib/analytics";
 import { askTasteSharing, getTasteSharing, setTasteSharing } from "../recommendations/taste-sharing";
 import { askInternet, askOnPlay, askShare, choose, getChoices, mayAsk, type Choices, type Share } from "../p2p/choices";
-import { sharedList, toggleSharedPanel } from "../p2p/SharedPanel";
+import { refreshSharedPanel, sharedList, toggleSharedPanel } from "../p2p/SharedPanel";
 import { askYes } from "../webamp/ask";
 import { setTone, errorText } from "../webamp/retro-ui";
 import { isMobile } from "../lib/platform";
@@ -25,7 +25,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
       </label>
       <div class="gr-row-inline" data-desktop style="gap:8px">
         <label for="if-share" class="gr-label" style="white-space:nowrap">${t("Share my tracks")}</label>
-        <select id="if-share" class="gr-select" style="width:150px;flex:none">
+        <select id="if-share" class="gr-select" style="width:176px;flex:none">
           <option value="none">${t("With nobody")}</option>
           <option value="lan">${t("On the local network")}</option>
           <option value="all">${t("With everybody")}</option>
@@ -41,7 +41,7 @@ export function mountDataSettings(root: HTMLElement): () => void {
         <input id="if-onplay" type="checkbox" />
         <span class="gr-check-text">
           <span>${t("Search the network while playing")}</span>
-          <span class="gr-hint">${t("A second source for every track you play. Other users see all of them")}</span>
+          <span class="gr-hint">${t("A second source for tracks from YouTube. Other users see each one you play")}</span>
         </span>
       </label>
       <label class="gr-row gr-check" data-desktop>
@@ -170,6 +170,7 @@ function mountP2P(root: HTMLElement, notSaved: (e: unknown) => void): () => Prom
   const save = async (change: Partial<Choices>) => {
     try {
       draw(await choose(change));
+      refreshSharedPanel();
       setTone(root.querySelector("#if-share-msg"), "");
     } catch (e) {
       draw(now);
@@ -199,8 +200,13 @@ function mountP2P(root: HTMLElement, notSaved: (e: unknown) => void): () => Prom
   });
   root.querySelector("#if-shared")!.addEventListener("click", () => toggleSharedPanel());
   upload.addEventListener("change", () => {
-    const n = Math.round(Number(upload.value));
-    void save({ upload: upload.value.trim() === "" || !(n >= 0) ? 0 : Math.min(n, 10_000) });
+    const text = upload.value.trim();
+    const n = Math.round(Number(text));
+    // What is not a speed must not become "no limit": only an empty field is.
+    const bad = upload.validity.badInput || Number(text) < 0 || (text !== "" && !Number.isFinite(n));
+    const to = bad ? now.upload : text === "" ? 0 : Math.min(Math.max(n, 1), 10_000);
+    upload.value = to ? String(to) : "";
+    if (to !== now.upload) void save({ upload: to });
   });
   onPlay.addEventListener("change", async () => {
     const on = onPlay.checked;

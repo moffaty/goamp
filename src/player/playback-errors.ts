@@ -9,6 +9,7 @@ import { errorReason } from '../lib/errors'
 import { logEvent } from '../lib/event-log'
 import { isMobile } from '../lib/platform'
 import { openNetworkSearch } from '../p2p/NetworkPanel'
+import { savedStation } from '../radio/radio-queue'
 import { t } from '../i18n'
 
 const ABORTED = 1
@@ -91,7 +92,7 @@ export function initPlaybackErrors(webamp: Webamp): void {
 
       // Other users may have what its site has no more.
       const song = { artist: String(track?.artist ?? ''), title: String(track?.title ?? ''), duration: Number(track?.duration) || 0 }
-      const search = online && !isMobile() && song.artist && song.title
+      const search = online && !savedStation(url) && !isMobile() && song.artist && song.title
         ? { label: t('Search the network'), run: () => openNetworkSearch(song) }
         : undefined
       void streamReason(online ? url : '').then((why) =>

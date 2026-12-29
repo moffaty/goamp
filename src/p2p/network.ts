@@ -31,6 +31,7 @@ export const findInNetwork = (want: Wanted, seconds: number) =>
   invoke<NetworkFound>('p2p_find', { artist: want.artist, title: want.title, duration: want.duration, seconds })
 
 export const megabytes = (bytes: number) => {
+  if (!bytes) return 0
   const mb = bytes / 1024 / 1024
   return mb < 10 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb)
 }

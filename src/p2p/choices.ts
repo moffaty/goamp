@@ -49,7 +49,7 @@ export const askInternet = () =>
 export const askShare = (share: 'lan' | 'all', tracks: number) =>
   share === 'lan'
     ? askYes(
-        t('GOAMP users on your local network will be able to get the tracks of your list, now {n}, and those you download later. You are responsible for what you share. Turn on?', { n: tracks }),
+        t('GOAMP users on your local network will be able to get the tracks of your list, now {n}, and those you download later. GOAMP will also look for tracks at them: they see which songs you look for, those of playlists you import too. You are responsible for what you share. Turn on?', { n: tracks }),
         t('Share'),
         { title: t('Share on the local network') },
       )

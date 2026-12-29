@@ -79,10 +79,23 @@ func (s *Server) handleUnshare(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleShared answers what is offered now: [{"file","path"}].
-func (s *Server) handleShared(w http.ResponseWriter, _ *http.Request) {
+// handleKeep takes back every file that is not in {"paths":[…]} and answers
+// {"held":[…]}, the paths that are offered already.
+func (s *Server) handleKeep(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Paths *[]string `json:"paths"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Paths == nil {
+		http.Error(w, "paths required", http.StatusBadRequest)
+		return
+	}
 	if x, ok := s.exchange(w); ok {
-		reply(w, x.Shared())
+		held, err := x.Keep(*body.Paths)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		reply(w, map[string][]string{"held": held})
 	}
 }
 
@@ -203,7 +216,7 @@ func (s *Server) handleDownloadStop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) registerTransferRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /content/share", s.handleShare)
-	mux.HandleFunc("GET /content/share", s.handleShared)
+	mux.HandleFunc("POST /content/keep", s.handleKeep)
 	mux.HandleFunc("DELETE /content/share/{file}", s.handleUnshare)
 	mux.HandleFunc("POST /content/lookup", s.handleLookup)
 	mux.HandleFunc("POST /content/download", s.handleDownload)

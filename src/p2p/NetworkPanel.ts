@@ -41,6 +41,9 @@ export function openNetworkSearch(song: Partial<Wanted> = {}, got?: (path: strin
     say(t('A track is still being downloaded. Stop it or wait'))
     return
   }
+  // An answer for the song before is not for this one.
+  turn++
+  el<HTMLButtonElement>('net-go').disabled = false
   want = { artist: '', title: '', duration: 0, ...song }
   onGot = got
   el<HTMLInputElement>('net-artist').value = want.artist
@@ -151,9 +154,9 @@ function draw(offers: Offer[]): void {
     get.title = t('Download')
     get.setAttribute('aria-label', t('Download'))
     get.innerHTML = `<span class="gr-icon">${retroIcon('down')}</span>`
-    const press = () => void take(o, get)
-    get.addEventListener('click', (e) => { e.stopPropagation(); press() })
-    row.addEventListener('click', press)
+    // Only the button stops, and not by the second click of a double one.
+    get.addEventListener('click', (e) => { e.stopPropagation(); if (!going || e.detail < 2) void take(o, get) })
+    row.addEventListener('click', () => { if (!going) void take(o, get) })
     row.append(names, about, get)
     return row
   }))

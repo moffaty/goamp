@@ -145,7 +145,7 @@ func (s *Switch) Share(ctx context.Context, f sdk.SharedFile) (string, error) {
 	if s.cfg.Library == nil {
 		return "", errors.New("no library configured")
 	}
-	id, err := s.cfg.Library.Add(f.Path, content.Manifest{
+	id, err := s.cfg.Library.Add(ctx, f.Path, content.Manifest{
 		Artist: f.Artist, Title: f.Title, Duration: f.Duration, Format: f.Format,
 	}, f.Keys)
 	if err != nil {
@@ -168,12 +168,12 @@ func (s *Switch) Unshare(file string) error {
 	return s.cfg.Library.Remove(file)
 }
 
-// Shared lists what is offered.
-func (s *Switch) Shared() []sdk.Shared {
+// Keep takes back all files but those at paths, and answers which are there.
+func (s *Switch) Keep(paths []string) ([]string, error) {
 	if s.cfg.Library == nil {
-		return []sdk.Shared{}
+		return []string{}, nil
 	}
-	return s.cfg.Library.List()
+	return s.cfg.Library.Keep(paths)
 }
 
 // Lookup asks both halves, as far as they are on, who has files under these

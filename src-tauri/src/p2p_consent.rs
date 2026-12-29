@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
 /// Who gets the shared tracks.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Share {
     None,
@@ -95,10 +95,20 @@ pub async fn p2p_choose<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     choices: Choices,
 ) -> Result<Choices, String> {
+    let before = Choices::read(&app.state::<Db>());
     choices.settled().save(&app.state::<Db>());
     let now = Choices::read(&app.state::<Db>());
     if now != choices.settled() {
         return Err("the settings were not saved".into());
+    }
+    if now.share < before.share || !now.internet && before.internet {
+        // At once: `push` may wait for a list that is being made.
+        let stop = Choices {
+            share: Share::None,
+            ..now
+        };
+        let lan = lan(&app.state::<Db>());
+        send(&crate::node_addr::base(), stop, lan).await;
     }
     list_changed();
     push(&app).await;
@@ -128,17 +138,23 @@ pub async fn push<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
-    let (mut choices, lan) = {
-        let db = app.state::<Db>();
-        (Choices::read(&db), lan(&db))
-    };
-    if choices.share != Share::None && LIST_CHANGED.swap(false, Ordering::Relaxed) {
+    let shares = || Choices::read(&app.state::<Db>()).share != Share::None;
+    let mut told = true;
+    if shares() && LIST_CHANGED.swap(false, Ordering::Relaxed) {
         // What the user took back is gone before anything is served.
         if let Err(e) = crate::p2p_shared::tell_node(app).await {
             eprintln!("[goamp] the node did not take the list: {e}");
             list_changed();
-            choices.share = Share::None;
+            told = false;
         }
+    }
+    // Read only now: it may have changed while the list was made.
+    let (mut choices, lan) = {
+        let db = app.state::<Db>();
+        (Choices::read(&db), lan(&db))
+    };
+    if !told {
+        choices.share = Share::None;
     }
     send(&crate::node_addr::base(), choices, lan).await;
 }

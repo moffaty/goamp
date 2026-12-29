@@ -254,8 +254,6 @@ async fn exec_ytdlp<R: tauri::Runtime>(
 
     let output = new_command(&ytdlp)
         .args(args)
-        // Another source was faster: nobody waits for this one.
-        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| format!("Failed to run yt-dlp ({}): {}", ytdlp.display(), e))?;
@@ -392,6 +390,7 @@ fn parse_entry(line: &str, src: &str) -> Option<YoutubeResult> {
         .or_else(|| entry.categories.and_then(|c| c.into_iter().next()))
         .unwrap_or_default();
 
+    know_length(&content_id(src, &id), duration);
     Some(YoutubeResult {
         id,
         title,
@@ -402,6 +401,24 @@ fn parse_entry(line: &str, src: &str) -> Option<YoutubeResult> {
         webpage_url,
         genre,
     })
+}
+
+/// Lengths of the tracks that were listed since the start, by content id: what
+/// the network offers for them is measured by it.
+static LENGTHS: std::sync::Mutex<Option<std::collections::HashMap<String, f64>>> =
+    std::sync::Mutex::new(None);
+
+fn know_length(key: &str, seconds: f64) {
+    if seconds > 0.0 {
+        let mut all = LENGTHS.lock().unwrap_or_else(|e| e.into_inner());
+        all.get_or_insert_default().insert(key.into(), seconds);
+    }
+}
+
+#[cfg(desktop)]
+pub(crate) fn listed_length(key: &str) -> Option<f64> {
+    let all = LENGTHS.lock().unwrap_or_else(|e| e.into_inner());
+    all.as_ref()?.get(key).copied()
 }
 
 /// Parse a full yt-dlp `--dump-json` stdout (one JSON object per line).
@@ -515,22 +532,6 @@ pub(crate) async fn first_sound(
     }
 }
 
-/// Asks the network for a track that is played. A phone has no P2P node.
-pub(crate) async fn from_network<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    source: &str,
-    native: &str,
-    base: &std::path::Path,
-) -> Option<String> {
-    #[cfg(desktop)]
-    return crate::p2p_search::for_playing(app, &content_id(source, native), base).await;
-    #[cfg(not(desktop))]
-    {
-        let _ = (app, source, native, base);
-        None
-    }
-}
-
 /// Where `download_track` saves files: the OS Downloads folder on desktop;
 /// on Android GOAMP's own storage (`files/Music`), which needs no storage
 /// permission and plays offline. "Export to Music" copies a file out of it.
@@ -641,12 +642,7 @@ pub async fn extract_audio_url<R: tauri::Runtime>(
         crate::audio_cache::used_now(&path);
         return Ok(path);
     }
-    first_sound(
-        download_to_cache(&app, url.clone(), &base, &[]),
-        from_network(&app, "soundcloud", &url, &base),
-    )
-    .await
-    .map(|s| s.0)
+    download_to_cache(&app, url, &base, &[]).await
 }
 
 pub(crate) fn fnv_hash(input: &str) -> u64 {
@@ -676,7 +672,7 @@ pub(crate) const CACHED_EXTS: [&str; 9] = [
     "opus", "m4a", "mp3", "webm", "ogg", "wav", "aac", "flac", "mp4",
 ];
 
-fn find_cached_file(base: &std::path::Path) -> Option<String> {
+pub(crate) fn find_cached_file(base: &std::path::Path) -> Option<String> {
     CACHED_EXTS
         .iter()
         .map(|ext| with_ext(base, ext))
@@ -764,26 +760,12 @@ pub async fn extract_audio<R: tauri::Runtime>(
     video_id: String,
 ) -> Result<String, String> {
     let base = cache_dir(&app).join(&video_id);
-    first_sound(
-        cache_video(&app, &video_id),
-        from_network(&app, "youtube", &video_id, &base),
-    )
-    .await
-    .map(|s| s.0)
-}
-
-/// The sound of a video in the cache, from YouTube only.
-pub(crate) async fn cache_video<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    video_id: &str,
-) -> Result<String, String> {
-    let base = cache_dir(app).join(video_id);
     if let Some(path) = find_cached_file(&base) {
         crate::audio_cache::used_now(&path);
         return Ok(path);
     }
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
-    download_to_cache(app, url, &base, &["--no-playlist", "--fixup", "never"]).await
+    download_to_cache(&app, url, &base, &["--no-playlist", "--fixup", "never"]).await
 }
 
 /// Extract a directly streamable audio URL WITHOUT downloading the file.
@@ -1015,6 +997,7 @@ pub async fn youtube_get_playlist<R: tauri::Runtime>(
                 .or_else(|| entry.categories.and_then(|c| c.into_iter().next()))
                 .unwrap_or_default();
 
+            know_length(&content_id("youtube", &id), duration);
             Some(YoutubeResult {
                 id,
                 title,

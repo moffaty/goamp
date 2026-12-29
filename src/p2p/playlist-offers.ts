@@ -4,7 +4,8 @@ import { logError } from '../lib/errors'
 import { askYes } from '../webamp/ask'
 import { t } from '../i18n'
 import type { Wanted } from '../youtube/match'
-import { download, megabytes, NETWORK, type Offer } from './network'
+import { hideAutoplayStatus, showStatus } from '../features/autoplay/autoplay-status'
+import { download, megabytes, NETWORK, stopDownload, type Offer } from './network'
 
 export interface PlaylistOffer {
   /** The row of the playlist. */
@@ -21,7 +22,7 @@ export async function takeOffers(
   items: PlaylistOffer[],
   others: { found: number; missing: number },
   say: (text: string) => void,
-  deps = { ask: askYes, download, update: updateTrackSource },
+  deps = { ask: askYes, download, update: updateTrackSource, stop: stopDownload },
 ): Promise<number> {
   if (!items.length) return 0
   const mb = megabytes(items.reduce((sum, i) => sum + i.offer.size, 0))
@@ -32,15 +33,29 @@ export async function takeOffers(
   )
   if (!yes) return 0
   let taken = 0
+  let current: Offer | null = null
+  let stopped = false
+  const stop = () => {
+    stopped = true
+    if (current) void deps.stop(current).catch(() => {})
+  }
   for (const [i, { trackId, want, offer }] of items.entries()) {
-    const step = (percent: number) => say(t('From the network: {i} of {n}, {percent} %', { i: i + 1, n: items.length, percent }))
+    if (stopped) break
+    current = offer
+    const step = (percent: number) => {
+      const text = t('From the network: {i} of {n}, {percent} %', { i: i + 1, n: items.length, percent })
+      say(text)
+      // Seen, and can be stopped, also when the window is closed.
+      if (!stopped) showStatus(text, true, { label: t('Stop'), run: stop })
+    }
     step(0)
     try {
       await deps.update(trackId, NETWORK, await deps.download(offer, want, step))
       taken++
     } catch (e) {
-      logError(e, 'p2p.playlist')
+      if (!stopped) logError(e, 'p2p.playlist')
     }
   }
+  hideAutoplayStatus()
   return taken
 }

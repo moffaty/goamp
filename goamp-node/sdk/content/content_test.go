@@ -2,6 +2,7 @@ package content_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func write(t *testing.T, size int) string {
 func TestAFileIsSharedInPieces(t *testing.T) {
 	path := write(t, content.Chunk+10)
 	l := content.Open(t.TempDir())
-	id, err := l.Add(path, about, []string{"youtube:x", "name:v1:y"})
+	id, err := l.Add(context.Background(), path, about, []string{"youtube:x", "name:v1:y"})
 	require.NoError(t, err)
 	for _, k := range []string{"youtube:x", "name:v1:y", content.FileKey(id)} {
 		assert.Equal(t, []string{id}, l.ByKey(k), k)
@@ -56,7 +57,7 @@ func TestAFileIsSharedInPieces(t *testing.T) {
 
 func TestTheListSurvivesARestart(t *testing.T) {
 	dir, path := t.TempDir(), write(t, 100)
-	id, err := content.Open(dir).Add(path, about, []string{"youtube:x"})
+	id, err := content.Open(dir).Add(context.Background(), path, about, []string{"youtube:x"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, strings.Repeat("0", 64)+".json"), []byte("{"), 0o600))
 	l := content.Open(dir)
@@ -69,7 +70,7 @@ func TestTheListSurvivesARestart(t *testing.T) {
 func TestAChangedFileIsNoLongerShared(t *testing.T) {
 	path := write(t, 100)
 	l := content.Open(t.TempDir())
-	id, err := l.Add(path, about, []string{"youtube:x"})
+	id, err := l.Add(context.Background(), path, about, []string{"youtube:x"})
 	require.NoError(t, err)
 	v := l.Version()
 	require.NoError(t, os.Chtimes(path, time.Now(), time.Now().Add(time.Hour)))
@@ -79,10 +80,10 @@ func TestAChangedFileIsNoLongerShared(t *testing.T) {
 	assert.NotEqual(t, v, l.Version())
 
 	// Shared again as it is now, once.
-	_, err = l.Add(path, about, []string{"youtube:x"})
+	_, err = l.Add(context.Background(), path, about, []string{"youtube:x"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, []byte("another"), 0o600))
-	again, err := l.Add(path, about, []string{"youtube:x"})
+	again, err := l.Add(context.Background(), path, about, []string{"youtube:x"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{again}, l.ByKey("youtube:x"))
 }
@@ -92,18 +93,18 @@ func TestNotEverythingIsShared(t *testing.T) {
 	big := filepath.Join(t.TempDir(), "big.mp3")
 	require.NoError(t, os.WriteFile(big, nil, 0o600))
 	for name, add := range map[string]func() error{
-		"empty":   func() error { _, err := l.Add(big, about, nil); return err },
-		"folder":  func() error { _, err := l.Add(t.TempDir(), about, nil); return err },
-		"missing": func() error { _, err := l.Add(big+"x", about, nil); return err },
+		"empty":   func() error { _, err := l.Add(context.Background(), big, about, nil); return err },
+		"folder":  func() error { _, err := l.Add(context.Background(), t.TempDir(), about, nil); return err },
+		"missing": func() error { _, err := l.Add(context.Background(), big+"x", about, nil); return err },
 		"format": func() error {
 			m := about
 			m.Format = "exe"
-			_, err := l.Add(write(t, 10), m, nil)
+			_, err := l.Add(context.Background(), write(t, 10), m, nil)
 			return err
 		},
 		"large": func() error {
 			require.NoError(t, os.Truncate(big, content.MaxFile+1))
-			_, err := l.Add(big, about, nil)
+			_, err := l.Add(context.Background(), big, about, nil)
 			return err
 		},
 	} {
@@ -114,7 +115,7 @@ func TestNotEverythingIsShared(t *testing.T) {
 
 func TestALyingDescriptionIsRefused(t *testing.T) {
 	l := content.Open(t.TempDir())
-	id, err := l.Add(write(t, content.Chunk+10), about, nil)
+	id, err := l.Add(context.Background(), write(t, content.Chunk+10), about, nil)
 	require.NoError(t, err)
 	raw := l.Manifest(id)
 	_, err = content.Parse(raw, strings.Repeat("0", 64))
@@ -144,7 +145,7 @@ func TestALyingDescriptionIsRefused(t *testing.T) {
 func TestOtherBytesAreNotGiven(t *testing.T) {
 	path := write(t, 100)
 	l := content.Open(t.TempDir())
-	id, err := l.Add(path, about, []string{"youtube:x"})
+	id, err := l.Add(context.Background(), path, about, []string{"youtube:x"})
 	require.NoError(t, err)
 	i, err := os.Stat(path)
 	require.NoError(t, err)
@@ -158,11 +159,52 @@ func TestOtherBytesAreNotGiven(t *testing.T) {
 func TestAnEntryThatCannotBeDeletedIsForgotten(t *testing.T) {
 	dir := t.TempDir()
 	l := content.Open(dir)
-	id, err := l.Add(write(t, 100), about, []string{"youtube:x"})
+	id, err := l.Add(context.Background(), write(t, 100), about, []string{"youtube:x"})
 	require.NoError(t, err)
 	require.NoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	require.NoError(t, l.Remove(id))
 	assert.Empty(t, content.Open(dir).ByKey("youtube:x"))
 	assert.Error(t, l.Remove("../../a"))
+}
+
+func TestKeepTakesBackWhatIsNotWanted(t *testing.T) {
+	dir, state := t.TempDir(), t.TempDir()
+	put := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(text), 0o600))
+		return p
+	}
+	a, b, twin := put("a", "one"), put("b", "two"), put("twin", "one")
+	m := content.Manifest{Artist: "A", Title: "T", Duration: 1, Format: "mp3"}
+	l := content.Open(state)
+	for _, p := range []string{a, b, twin} {
+		_, err := l.Add(context.Background(), p, m, []string{"k:" + filepath.Base(p)})
+		require.NoError(t, err)
+	}
+	held, err := l.Keep([]string{a, b, twin})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{a, b, twin}, held, "copies do not push each other out")
+
+	// One copy goes, the other is still given.
+	require.NoError(t, os.Remove(a))
+	require.Len(t, l.ByKey("k:a"), 1)
+	// A changed file is not held any more, so that it is given anew.
+	put("b", "other")
+	held, err = l.Keep([]string{a, b, twin})
+	require.NoError(t, err)
+	assert.Equal(t, []string{twin}, held)
+
+	held, err = l.Keep([]string{})
+	require.NoError(t, err)
+	assert.Empty(t, held)
+	assert.Empty(t, l.ByKey("k:twin"))
+	assert.Empty(t, content.Open(state).ByKey("k:twin"), "also after a restart")
+	// What was being added meanwhile does not come back.
+	_, err = l.Add(context.Background(), twin, m, nil)
+	require.Error(t, err)
+	ended, end := context.WithCancel(context.Background())
+	end()
+	_, err = content.Open(state).Add(ended, twin, m, nil)
+	require.ErrorIs(t, err, context.Canceled)
 }

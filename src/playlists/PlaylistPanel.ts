@@ -599,7 +599,9 @@ async function findMissing(playlistId: string, missing: PlaylistTrack[], btn: HT
     const here = found.filter(Boolean).length - offers.length;
     const n = here + (await takeOffers(offers, { found: here, missing: missing.length - here - offers.length }, (text) => setStatus(text, "info")));
     if (currentPlaylistId === playlistId) await renderTracks(playlistId);
-    setStatus(n ? t("Found {n} of {total}", { n, total: missing.length }) : t("None of the tracks were found"), n ? "ok" : "info");
+    const left = here + offers.length - n;
+    const text = n ? t("Found {n} of {total}", { n, total: missing.length }) : left ? "" : t("None of the tracks were found");
+    setStatus([text, left ? t("Not downloaded from the network: {n}", { n: left }) : ""].filter(Boolean).join(". "), n ? "ok" : "info");
   } catch (e) {
     trackError(e, { action: "find_missing" });
     setStatus(t("Search failed") + ". " + errorText(e), "error");

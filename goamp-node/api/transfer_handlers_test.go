@@ -30,10 +30,8 @@ func (n *exchangeNode) Share(_ context.Context, f sdk.SharedFile) (string, error
 	n.shared = f
 	return "f1", nil
 }
-func (n *exchangeNode) Shared() []sdk.Shared {
-	return []sdk.Shared{{File: "f1", Path: n.shared.Path}}
-}
-func (n *exchangeNode) Unshare(string) error { n.shared = sdk.SharedFile{}; return nil }
+func (n *exchangeNode) Keep(paths []string) ([]string, error) { return paths[:1], nil }
+func (n *exchangeNode) Unshare(string) error                  { n.shared = sdk.SharedFile{}; return nil }
 func (n *exchangeNode) Lookup(ctx context.Context, keys []string) (sdk.Found, error) {
 	n.until, _ = ctx.Deadline()
 	n.keys = keys
@@ -70,8 +68,11 @@ func TestTransferHandlers(t *testing.T) {
 	code, _ = ask(http.MethodPost, "/content/share", `{"path":"a.mp3"}`)
 	assert.Equal(t, http.StatusBadRequest, code)
 	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/content/share", nil))
-	assert.JSONEq(t, `[{"file":"f1","path":"/a.mp3"}]`, w.Body.String())
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/content/keep", strings.NewReader(`{"paths":["/a.mp3","/b.mp3"]}`)))
+	assert.JSONEq(t, `{"held":["/a.mp3"]}`, w.Body.String())
+	// An empty question must not take everything back.
+	code, _ = ask(http.MethodPost, "/content/keep", `{}`)
+	assert.Equal(t, http.StatusBadRequest, code)
 	code, _ = ask(http.MethodDelete, "/content/share/f1", "")
 	assert.Equal(t, http.StatusNoContent, code)
 	assert.Empty(t, n.shared.Path)

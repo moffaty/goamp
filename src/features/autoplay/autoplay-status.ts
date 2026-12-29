@@ -62,19 +62,23 @@ export function showAutoplayStatus(text: string, sticky = false): void {
  */
 export function showStatus(text: string, sticky = false, action?: { label: string; run: () => void }): void {
   const e = ensureEl()
-  e.textContent = text
-  e.style.pointerEvents = action ? 'auto' : 'none'
-  if (action) {
-    const b = document.createElement('button')
-    b.className = 'gr-btn gr-btn--sm'
-    b.style.cssText = 'display:block;margin-top:4px;'
-    b.textContent = action.label
-    b.addEventListener('click', () => {
-      hideAutoplayStatus()
-      action.run()
-    })
-    e.append(b)
+  const old = e.querySelector('button')
+  // Progress changes the text many times: a click must not miss the button.
+  if (action && old?.textContent === action.label && old.previousSibling) {
+    old.previousSibling.textContent = text
+    old.onclick = press(action.run)
+  } else {
+    e.textContent = text
+    if (action) {
+      const b = document.createElement('button')
+      b.className = 'gr-btn gr-btn--sm'
+      b.style.cssText = 'display:block;margin-top:4px;'
+      b.textContent = action.label
+      b.onclick = press(action.run)
+      e.append(b)
+    }
   }
+  e.style.pointerEvents = action ? 'auto' : 'none'
   e.style.display = 'block'
   placeByPlayer(e)
   if (hideTimer) {
@@ -86,6 +90,11 @@ export function showStatus(text: string, sticky = false, action?: { label: strin
       if (el) el.style.display = 'none'
     }, action ? 15_000 : 5000)
   }
+}
+
+const press = (run: () => void) => () => {
+  hideAutoplayStatus()
+  run()
 }
 
 export function hideAutoplayStatus(): void {

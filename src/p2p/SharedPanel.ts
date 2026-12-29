@@ -40,6 +40,11 @@ export function toggleSharedPanel(onChange: () => void = () => {}): void {
   if (visible) void draw()
 }
 
+/** The choices changed elsewhere: the window must not say what was before. */
+export function refreshSharedPanel(): void {
+  if (visible) void draw()
+}
+
 function create(): void {
   const close = () => { if (visible) toggleSharedPanel(changed) }
   const win = retroPanel({

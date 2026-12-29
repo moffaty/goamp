@@ -63,6 +63,13 @@ test('the upload speed is the listener\'s, empty is no limit', async ({ page }) 
   await speed.fill('')
   await speed.press('Tab')
   await expect.poll(() => calls(page, 'p2p_choose')).toEqual([{ choices: { ...off, upload: 20 } }, { choices: { ...off, upload: 0 } }])
+  // Too little is not "no limit".
+  await speed.fill('0.3')
+  await speed.press('Tab')
+  await expect(speed).toHaveValue('1')
+  await speed.fill('-4')
+  await speed.press('Tab')
+  await expect(speed).toHaveValue('1')
 })
 
 test('any track can be taken out of what is shared', async ({ page }) => {
@@ -97,6 +104,18 @@ test('a missing track is found in the network after a yes, and lands in the play
   expect(await calls(page, 'update_track_source')).toEqual([
     expect.objectContaining({ source: 'network' }),
   ])
+})
+
+test('a double click does not stop what the first one began', async ({ page }) => {
+  await start(page, {
+    list_playlists: [list], get_playlist_tracks: [row(0, 'missing')], p2p_choices: { ...off, internet: true },
+    p2p_find: { offers: [offer(1)], unreachable: 0, internet: true }, p2p_get: '/downloads/GOAMP/Band - Rare Song.mp3',
+  })
+  await openMix(page)
+  await page.locator('.pl-track-net').click()
+  await page.locator('.net-row').dblclick()
+  await expect(page.locator('#net-status')).toContainText('Saved to')
+  expect(await calls(page, 'p2p_stop')).toHaveLength(0)
 })
 
 test('an empty answer says which of the reasons it is', async ({ page }) => {

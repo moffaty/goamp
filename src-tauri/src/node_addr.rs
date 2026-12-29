@@ -56,6 +56,7 @@ pub fn post(path: &str) -> reqwest::RequestBuilder {
         .header(TOKEN_HEADER, token())
 }
 
+#[cfg(desktop)]
 pub fn delete(path: &str) -> reqwest::RequestBuilder {
     crate::http::CLIENT
         .delete(format!("{}{path}", base()))
